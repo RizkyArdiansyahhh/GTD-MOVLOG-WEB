@@ -1,6 +1,6 @@
 import React from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { ChevronRight, ArrowLeft, Shield, User as UserIcon, Lock, CheckCircle2 } from 'lucide-react';
+import { ChevronRight, ArrowLeft, Shield, User as UserIcon, Lock, CheckCircle2, Building2 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import type { PageProps } from '@/types';
 
@@ -11,6 +11,9 @@ interface CompanyOption {
     id: string;
     name: string;
     company_name?: string;
+    email?: string;
+    pic_name?: string;
+    phone?: string;
 }
 
 interface UserEditData {
@@ -81,6 +84,7 @@ export default function Edit({ user, companies = [] }: EditUserProps) {
 
     // Derived flag: is the currently selected role "customer"?
     const isCustomer = isCustomerRole(data.role);
+    const selectedCompany = companies.find((c) => c.id === data.customer_id);
 
     // When the role dropdown changes, clear customer_id if switching away from Customer
     const handleRoleChange = (selectedRole: string) => {
@@ -89,6 +93,17 @@ export default function Edit({ user, companies = [] }: EditUserProps) {
             ...prev,
             role:        selectedRole,
             customer_id: nextIsCustomer ? prev.customer_id : '',
+        }));
+    };
+
+    const handleCompanyChange = (companyId: string) => {
+        const chosen = companies.find((c) => c.id === companyId);
+        setData((prev) => ({
+            ...prev,
+            customer_id: companyId,
+            email: prev.email || chosen?.email || '',
+            phone: prev.phone || chosen?.phone || '',
+            name: prev.name || chosen?.pic_name || chosen?.name || '',
         }));
     };
 
@@ -243,40 +258,6 @@ export default function Edit({ user, companies = [] }: EditUserProps) {
                                 )}
                             </div>
 
-                            {/* Company Name — shown only when role is Customer */}
-                            {isCustomer && (
-                                <div>
-                                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                                        Company Name <span className="text-red-500">*</span>
-                                    </label>
-                                    <select
-                                        id="customer_id"
-                                        value={data.customer_id}
-                                        onChange={(e) => setData('customer_id', e.target.value)}
-                                        className={`w-full rounded-xl border px-3.5 py-2.5 text-sm bg-white transition-all focus:outline-none focus:ring-2 ${
-                                            companyError
-                                                ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
-                                                : 'border-slate-200 focus:border-[#F6C343] focus:ring-[#F6C343]/20'
-                                        }`}
-                                    >
-                                        <option value="">Select Company</option>
-                                        {companies.map((company) => (
-                                            <option key={company.id} value={company.id}>
-                                                {company.name || company.company_name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    {companies.length === 0 && (
-                                        <p className="text-xs text-amber-600 mt-1">
-                                            No companies available. Please create a company in Submit Berkas first.
-                                        </p>
-                                    )}
-                                    {companyError && (
-                                        <p className="mt-1 text-xs text-red-500 font-medium">{companyError}</p>
-                                    )}
-                                </div>
-                            )}
-
                             {/* Status */}
                             <div>
                                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -299,6 +280,50 @@ export default function Edit({ user, companies = [] }: EditUserProps) {
                                     <p className="mt-1 text-xs text-red-500 font-medium">{errors.status}</p>
                                 )}
                             </div>
+
+                            {/* Company Name — shown only when role is Customer */}
+                            {isCustomer && (
+                                <div className="sm:col-span-2 p-4 rounded-xl border border-amber-200 bg-amber-50/60 space-y-3">
+                                    <div className="flex items-center gap-2">
+                                        <Building2 size={16} className="text-amber-700" />
+                                        <label className="block text-xs font-bold text-amber-950">
+                                            Perusahaan / PT Customer (Data Submit Dokumen) <span className="text-red-500">*</span>
+                                        </label>
+                                    </div>
+                                    <select
+                                        id="customer_id"
+                                        value={data.customer_id || ''}
+                                        onChange={(e) => handleCompanyChange(e.target.value)}
+                                        className={`w-full rounded-xl border px-3.5 py-2.5 text-sm bg-white transition-all focus:outline-none focus:ring-2 ${
+                                            companyError
+                                                ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
+                                                : 'border-slate-200 focus:border-[#F6C343] focus:ring-[#F6C343]/20'
+                                        }`}
+                                    >
+                                        <option value="">-- Pilih PT dari Halaman Submit Dokumen --</option>
+                                        {companies.map((company) => (
+                                            <option key={company.id} value={company.id}>
+                                                {company.name || company.company_name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {companies.length === 0 && (
+                                        <p className="text-xs text-amber-600 mt-1">
+                                            No companies available. Please create a customer in Submit Berkas first.
+                                        </p>
+                                    )}
+                                    {companyError && (
+                                        <p className="mt-1 text-xs text-red-500 font-medium">{companyError}</p>
+                                    )}
+                                    {selectedCompany && (
+                                        <div className="p-3 bg-white/80 rounded-lg border border-amber-100 text-xs text-amber-900 flex flex-wrap gap-x-4 gap-y-1">
+                                            <span><strong>PIC:</strong> {selectedCompany.pic_name || '-'}</span>
+                                            <span><strong>Email PT:</strong> {selectedCompany.email || '-'}</span>
+                                            <span><strong>No. Telp:</strong> {selectedCompany.phone || '-'}</span>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
 

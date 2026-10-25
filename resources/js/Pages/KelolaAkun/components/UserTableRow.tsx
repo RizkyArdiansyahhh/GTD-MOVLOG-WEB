@@ -1,3 +1,4 @@
+import { Building2 } from 'lucide-react';
 import type { KelolaAkunUser } from '../types';
 import UserRoleBadge from './UserRoleBadge';
 import UserStatusToggle from './UserStatusToggle';
@@ -20,8 +21,8 @@ export default function UserTableRow({
 }: UserTableRowProps) {
     return (
         <tr className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors duration-100">
-            {/* Pengguna (Avatar + Nama + Email) */}
-            <td className="px-6 py-3.5 whitespace-nowrap">
+            {/* Pengguna (Avatar + Nama) */}
+            <td className="px-5 py-3.5 whitespace-nowrap">
                 <div className="flex items-center gap-3">
                     <img
                         src={user.avatarUrl}
@@ -36,7 +37,9 @@ export default function UserTableRow({
                         >
                             {user.name}
                         </p>
-                        <p className="text-xs text-slate-400 truncate">{user.email}</p>
+                        {user.phone && (
+                            <p className="text-xs text-slate-400 truncate">{user.phone}</p>
+                        )}
                     </div>
                 </div>
             </td>
@@ -46,9 +49,25 @@ export default function UserTableRow({
                 <UserRoleBadge role={user.role} />
             </td>
 
+            {/* Perusahaan / PT */}
+            <td className="px-4 py-3.5 whitespace-nowrap">
+                {user.companyName ? (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-900">
+                        <Building2 size={14} className="text-amber-600 shrink-0" />
+                        <span className="text-xs font-semibold max-w-[200px] truncate" title={user.companyName}>
+                            {user.companyName}
+                        </span>
+                    </div>
+                ) : (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium text-slate-400 bg-slate-100">
+                        Internal GTD
+                    </span>
+                )}
+            </td>
+
             {/* Email */}
             <td className="px-4 py-3.5 whitespace-nowrap">
-                <span className="text-sm text-slate-500">{user.email}</span>
+                <span className="text-xs text-slate-600 font-mono">{user.email}</span>
             </td>
 
             {/* Status (Toggle Switch) */}
@@ -61,7 +80,7 @@ export default function UserTableRow({
             </td>
 
             {/* Aksi */}
-            <td className="px-6 py-3.5 whitespace-nowrap">
+            <td className="px-5 py-3.5 whitespace-nowrap">
                 <UserActionButtons
                     userId={user.id}
                     onEdit={onEditClick ? () => onEditClick(user) : undefined}

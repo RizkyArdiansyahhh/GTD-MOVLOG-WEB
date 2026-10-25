@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Web;
 
 use App\DTOs\UserDTO;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
 use App\Models\Customer;
+use App\Models\User;
+use App\Notifications\CustomerAccountCreatedNotification;
 use App\Services\UserService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -33,7 +38,7 @@ class UserController extends Controller
      */
     public function index(): Response
     {
-        Gate::authorize('viewAny', \App\Models\User::class);
+        Gate::authorize('viewAny', User::class);
 
         $users = $this->userService->list(
             perPage: (int) request()->query('per_page', 15),
@@ -52,9 +57,32 @@ class UserController extends Controller
      */
     public function create(): Response
     {
-        Gate::authorize('create', \App\Models\User::class);
+        Gate::authorize('create', User::class);
 
-        return Inertia::render('Users/Create');
+        $availableRoles = collect(UserRole::cases())->map(fn (UserRole $role) => [
+            'value' => $role->value,
+            'label' => $role->label(),
+        ])->values()->all();
+
+        $companies = Customer::orderBy('company_name', 'asc')
+            ->get(['id', 'company_name', 'email', 'pic_name', 'phone'])
+            ->unique('company_name')
+            ->values()
+            ->map(fn (Customer $customer) => [
+                'id'           => (string) $customer->id,
+                'name'         => $customer->company_name,
+                'company_name' => $customer->company_name,
+                'email'        => $customer->email,
+                'pic_name'     => $customer->pic_name,
+                'phone'        => $customer->phone,
+            ])
+            ->all();
+
+        return Inertia::render('Users/Create', [
+            'availableRoles' => $availableRoles,
+            'companies'      => $companies,
+            'customers'      => $companies,
+        ]);
     }
 
     /**
@@ -63,9 +91,39 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $this->userService->create(UserDTO::from($request->validated()));
+        $plainPassword = (string) $request->input('password');
+        $user = $this->userService->create(UserDTO::from($request->validated()));
 
-        return redirect()->route('users.index')
+        $isCustomer = in_array(strtolower((string) $request->input('role')), [
+            UserRole::Customer->value,
+            'customer',
+        ], true) || !empty($user->customer_id);
+
+        if ($isCustomer && !empty($user->email)) {
+            try {
+                $customer = $user->customer_id ? Customer::find($user->customer_id) : null;
+                $companyName = $customer ? $customer->company_name : '';
+
+                $notification = new CustomerAccountCreatedNotification(
+                    name: $user->name,
+                    email: $user->email,
+                    plainPassword: $plainPassword,
+                    companyName: $companyName,
+                );
+
+                $user->notify($notification);
+
+                // Jika PT memiliki email resmi terdaftar dan berbeda dari email user,
+                // kirimkan juga ke email PT tersebut agar pasti sampai ke PT.
+                if ($customer && !empty($customer->email) && strcasecmp($customer->email, $user->email) !== 0) {
+                    Notification::route('mail', $customer->email)->notify($notification);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Failed to send CustomerAccountCreatedNotification: ' . $e->getMessage());
+            }
+        }
+
+        return redirect()->route('kelola-akun')
             ->with('success', 'User created successfully.');
     }
 
@@ -98,13 +156,16 @@ class UserController extends Controller
         $userData->loadMissing('customer');
 
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email', 'pic_name', 'phone'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id'           => (string) $customer->id,
                 'name'         => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email'        => $customer->email,
+                'pic_name'     => $customer->pic_name,
+                'phone'        => $customer->phone,
             ])
             ->all();
 
@@ -141,7 +202,7 @@ class UserController extends Controller
     public function destroy(string $user)
     {
         $request = request();
-        $userModel = \App\Models\User::find($user);
+        $userModel = User::find($user);
 
         if (!$userModel) {
             if ($request->expectsJson() && !$request->header('X-Inertia')) {

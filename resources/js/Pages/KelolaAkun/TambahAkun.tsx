@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ChevronRight, Save, X, Eye, EyeOff } from 'lucide-react';
+import { ChevronRight, Save, X, Eye, EyeOff, Sparkles, Info, Building2, CheckCircle2 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import type { PageProps } from '@/types';
 import ToastNotification, { type ToastMessage } from './components/ToastNotification';
@@ -17,6 +17,9 @@ interface CompanyOption {
     id: string;
     name: string;
     company_name?: string;
+    email?: string;
+    pic_name?: string;
+    phone?: string;
 }
 
 interface TambahAkunProps extends PageProps {
@@ -67,6 +70,7 @@ export default function TambahAkun() {
     };
 
     const isCustomer = isCustomerRole(form.role);
+    const selectedCompanyObj = companies.find((c) => c.id === form.company_id);
 
     const handleChange = (field: keyof FormData, value: string) => {
         setForm((prev) => ({ ...prev, [field]: value }));
@@ -98,6 +102,57 @@ export default function TambahAkun() {
         });
     };
 
+    const handleCompanyChange = (companyId: string) => {
+        const selectedCompany = companies.find((c) => c.id === companyId);
+        setForm((prev) => ({
+            ...prev,
+            company_id: companyId,
+            // If selecting a company and role is empty, automatically assign customer role
+            role: companyId && !prev.role ? 'customer' : prev.role || 'customer',
+            // Pre-fill email, phone, and name from customer data if not yet filled or matching previous prefill
+            email: selectedCompany?.email || prev.email,
+            phone: selectedCompany?.phone || prev.phone,
+            name: selectedCompany?.pic_name || selectedCompany?.name || prev.name,
+        }));
+
+        if (clientErrors.company_id) {
+            setClientErrors((prev) => {
+                const next = { ...prev };
+                delete next.company_id;
+                return next;
+            });
+        }
+    };
+
+    const generateRandomPassword = () => {
+        const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        const lower = 'abcdefghijkmnpqrstuvwxyz';
+        const numbers = '23456789';
+        const special = '!@#$%^&*';
+        const all = upper + lower + numbers + special;
+        let pwd = '';
+        pwd += upper[Math.floor(Math.random() * upper.length)];
+        pwd += lower[Math.floor(Math.random() * lower.length)];
+        pwd += numbers[Math.floor(Math.random() * numbers.length)];
+        pwd += special[Math.floor(Math.random() * special.length)];
+        for (let i = 0; i < 8; i++) {
+            pwd += all[Math.floor(Math.random() * all.length)];
+        }
+        const shuffled = pwd.split('').sort(() => 0.5 - Math.random()).join('');
+        setForm((prev) => ({
+            ...prev,
+            password: shuffled,
+            password_confirmation: shuffled,
+        }));
+        setShowPassword(true);
+        setShowConfirmPassword(true);
+        setToast({
+            id: String(Date.now()),
+            type: 'success',
+            message: 'Generated random secure password!',
+        });
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
 
@@ -110,7 +165,7 @@ export default function TambahAkun() {
             setToast({
                 id: String(Date.now()),
                 type: 'error',
-                message: 'Company Name is required when the selected role is Customer.',
+                message: 'Pilih PT / Perusahaan untuk akun customer ini.',
             });
             return;
         }
@@ -177,7 +232,7 @@ export default function TambahAkun() {
                 Add Account
             </h1>
             <p className="text-sm text-slate-500 mt-1 mb-6">
-                Create a new system account with role and access.
+                Buat akun pengguna baru dengan role, relasi PT customer (dari Submit Dokumen), dan kredensial login.
             </p>
 
             {/* ── Form Card ── */}
@@ -185,13 +240,94 @@ export default function TambahAkun() {
                 <form onSubmit={handleSubmit}>
                     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
 
-                        {/* ── Section: Data Pribadi ── */}
+                        {/* ── Section: Hubungkan ke Perusahaan / PT (Data Submit Dokumen) ── */}
+                        <div className="p-6 sm:p-8 bg-slate-50/50 border-b border-slate-100">
+                            <div className="flex items-center gap-2.5 mb-1.5">
+                                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                                    <Building2 size={18} />
+                                </div>
+                                <div>
+                                    <h2
+                                        className="text-base font-bold"
+                                        style={{ color: '#06283A' }}
+                                    >
+                                        Hubungkan ke PT / Perusahaan Customer
+                                    </h2>
+                                    <p className="text-xs text-slate-500">
+                                        Data PT berasal dari pendaftaran di halaman <strong>Submit Dokumen</strong>.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="mt-4">
+                                <label
+                                    htmlFor="company_id"
+                                    className="block text-sm font-medium mb-1.5"
+                                    style={{ color: '#06283A' }}
+                                >
+                                    Pilih PT / Perusahaan {isCustomer && <span className="text-red-500">*</span>}
+                                </label>
+                                <select
+                                    id="company_id"
+                                    value={form.company_id}
+                                    onChange={(e) => handleCompanyChange(e.target.value)}
+                                    className={`w-full rounded-xl px-4 text-sm text-slate-700 border outline-none cursor-pointer transition-all duration-150 focus:ring-2 focus:ring-amber-100 ${
+                                        companyError
+                                            ? 'border-red-300 focus:border-red-400'
+                                            : 'border-slate-200 focus:border-amber-300'
+                                    }`}
+                                    style={{ height: 44, backgroundColor: '#FFFFFF' }}
+                                >
+                                    <option value="">-- Pilih PT dari Halaman Submit Dokumen --</option>
+                                    {companies.map((company) => (
+                                        <option key={company.id} value={company.id}>
+                                            {company.name || company.company_name}
+                                        </option>
+                                    ))}
+                                </select>
+                                {companies.length === 0 && (
+                                    <p className="text-xs text-amber-600 mt-1.5">
+                                        Belum ada PT terdaftar. Silakan daftarkan PT baru terlebih dahulu melalui form customer di halaman{' '}
+                                        <Link href="/submit-berkas" className="underline font-semibold hover:text-amber-800">
+                                            Submit Dokumen
+                                        </Link>.
+                                    </p>
+                                )}
+                                {companyError && (
+                                    <p className="text-xs text-red-500 mt-1">{companyError}</p>
+                                )}
+
+                                {/* Selected PT Details Preview Card */}
+                                {selectedCompanyObj && (
+                                    <div className="mt-3.5 p-4 rounded-xl border border-amber-200 bg-amber-50/70 text-xs text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                        <div className="space-y-1">
+                                            <p className="font-bold text-sm text-amber-950 flex items-center gap-1.5">
+                                                <Building2 size={16} className="text-amber-700" />
+                                                {selectedCompanyObj.name || selectedCompanyObj.company_name}
+                                            </p>
+                                            <p className="text-amber-800">
+                                                <strong>PIC:</strong> {selectedCompanyObj.pic_name || '-'} &nbsp;|&nbsp; <strong>Email PT:</strong> {selectedCompanyObj.email || '-'} &nbsp;|&nbsp; <strong>No. Telp:</strong> {selectedCompanyObj.phone || '-'}
+                                            </p>
+                                            <p className="text-emerald-700 font-medium flex items-center gap-1">
+                                                <CheckCircle2 size={13} />
+                                                Akun ini akan diidentifikasi sebagai perwakilan resmi dari PT ini.
+                                            </p>
+                                        </div>
+                                        <span className="shrink-0 px-2.5 py-1 rounded-md bg-amber-200/80 font-semibold text-amber-900">
+                                            Data PT Terpilih
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* ── Section: Data Pribadi & Kontak ── */}
                         <div className="p-6 sm:p-8">
                             <h2
                                 className="text-base font-bold mb-5"
                                 style={{ color: '#06283A' }}
                             >
-                                Data Pribadi
+                                Data Akun & Kontak
                             </h2>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
@@ -202,14 +338,14 @@ export default function TambahAkun() {
                                         className="block text-sm font-medium mb-1.5"
                                         style={{ color: '#06283A' }}
                                     >
-                                        Nama Lengkap <span className="text-red-500">*</span>
+                                        Nama Lengkap Akun / PIC <span className="text-red-500">*</span>
                                     </label>
                                     <input
                                         id="name"
                                         type="text"
                                         value={form.name}
                                         onChange={(e) => handleChange('name', e.target.value)}
-                                        placeholder="Masukkan nama lengkap"
+                                        placeholder="Masukkan nama lengkap akun atau PIC"
                                         className={`w-full rounded-xl px-4 text-sm text-slate-700 placeholder-slate-400 border outline-none transition-all duration-150 focus:ring-2 focus:ring-amber-100 ${
                                             serverErrors.name
                                                 ? 'border-red-300 focus:border-red-400'
@@ -229,14 +365,14 @@ export default function TambahAkun() {
                                         className="block text-sm font-medium mb-1.5"
                                         style={{ color: '#06283A' }}
                                     >
-                                        Email <span className="text-red-500">*</span>
+                                        Email Login PT <span className="text-red-500">*</span>
                                     </label>
                                     <input
                                         id="email"
                                         type="email"
                                         value={form.email}
                                         onChange={(e) => handleChange('email', e.target.value)}
-                                        placeholder="contoh@email.com"
+                                        placeholder="contoh@perusahaan.co.id"
                                         className={`w-full rounded-xl px-4 text-sm text-slate-700 placeholder-slate-400 border outline-none transition-all duration-150 focus:ring-2 focus:ring-amber-100 ${
                                             serverErrors.email
                                                 ? 'border-red-300 focus:border-red-400'
@@ -256,7 +392,7 @@ export default function TambahAkun() {
                                         className="block text-sm font-medium mb-1.5"
                                         style={{ color: '#06283A' }}
                                     >
-                                        Nomor Telepon
+                                        Nomor Telepon / WhatsApp
                                     </label>
                                     <input
                                         id="phone"
@@ -281,24 +417,24 @@ export default function TambahAkun() {
                         {/* ── Divider ── */}
                         <div className="border-t border-slate-100" />
 
-                        {/* ── Section: Akses Sistem ── */}
+                        {/* ── Section: Akses Sistem & Role ── */}
                         <div className="p-6 sm:p-8">
                             <h2
                                 className="text-base font-bold mb-5"
                                 style={{ color: '#06283A' }}
                             >
-                                Akses Sistem
+                                Role & Password
                             </h2>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
                                 {/* Role */}
-                                <div className={isCustomer ? "md:col-span-1" : "md:col-span-2"}>
+                                <div className="md:col-span-2">
                                     <label
                                         htmlFor="role"
                                         className="block text-sm font-medium mb-1.5"
                                         style={{ color: '#06283A' }}
                                     >
-                                        Role <span className="text-red-500">*</span>
+                                        Role Pengguna <span className="text-red-500">*</span>
                                     </label>
                                     <select
                                         id="role"
@@ -311,7 +447,7 @@ export default function TambahAkun() {
                                         }`}
                                         style={{ height: 44, backgroundColor: '#F8FAFC' }}
                                     >
-                                        <option value="">Select Role</option>
+                                        <option value="">-- Pilih Role --</option>
                                         {availableRoles?.map((role) => (
                                             <option key={role.value} value={role.value}>
                                                 {role.label}
@@ -325,61 +461,45 @@ export default function TambahAkun() {
                                     )}
                                 </div>
 
-                                {/* Company Name (Dynamically displayed when Role is Customer) */}
+                                {/* Customer Email Notification Notice Banner */}
                                 {isCustomer && (
-                                    <div className="md:col-span-1">
-                                        <label
-                                            htmlFor="company_id"
-                                            className="block text-sm font-medium mb-1.5"
-                                            style={{ color: '#06283A' }}
-                                        >
-                                            Company Name <span className="text-red-500">*</span>
-                                        </label>
-                                        <select
-                                            id="company_id"
-                                            value={form.company_id}
-                                            onChange={(e) => handleChange('company_id', e.target.value)}
-                                            className={`w-full rounded-xl px-4 text-sm text-slate-700 border outline-none cursor-pointer transition-all duration-150 focus:ring-2 focus:ring-amber-100 ${
-                                                companyError
-                                                    ? 'border-red-300 focus:border-red-400'
-                                                    : 'border-slate-200 focus:border-amber-300'
-                                            }`}
-                                            style={{ height: 44, backgroundColor: '#F8FAFC' }}
-                                        >
-                                            <option value="">Select Company</option>
-                                            {companies.map((company) => (
-                                                <option key={company.id} value={company.id}>
-                                                    {company.name || company.company_name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        {companies.length === 0 && (
-                                            <p className="text-xs text-amber-600 mt-1">
-                                                No companies available. Please create a company in Submit Berkas first.
+                                    <div className="md:col-span-2 flex items-start gap-3 p-4 bg-amber-50/80 border border-amber-200 rounded-xl text-amber-900 text-xs leading-relaxed">
+                                        <Info size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                                        <div>
+                                            <p className="font-semibold text-amber-900">Notifikasi Email Otomatis</p>
+                                            <p className="text-amber-800 mt-0.5">
+                                                Setelah akun ini dibuat, sistem akan otomatis mengirimkan email ke <strong>{form.email || 'alamat email customer'}</strong> yang berisi detail login (email & password sementara) beserta link akses ke GTD MoveLog.
                                             </p>
-                                        )}
-                                        {companyError && (
-                                            <p className="text-xs text-red-500 mt-1">{companyError}</p>
-                                        )}
+                                        </div>
                                     </div>
                                 )}
 
-                                {/* Temporary Password */}
+                                {/* Temporary Password with Auto-generate Button */}
                                 <div>
-                                    <label
-                                        htmlFor="password"
-                                        className="block text-sm font-medium mb-1.5"
-                                        style={{ color: '#06283A' }}
-                                    >
-                                        Temporary Password <span className="text-red-500">*</span>
-                                    </label>
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label
+                                            htmlFor="password"
+                                            className="block text-sm font-medium"
+                                            style={{ color: '#06283A' }}
+                                        >
+                                            Temporary Password <span className="text-red-500">*</span>
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={generateRandomPassword}
+                                            className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-800 transition-colors cursor-pointer"
+                                        >
+                                            <Sparkles size={13} />
+                                            Generate Random
+                                        </button>
+                                    </div>
                                     <div className="relative">
                                         <input
                                             id="password"
                                             type={showPassword ? 'text' : 'password'}
                                             value={form.password}
                                             onChange={(e) => handleChange('password', e.target.value)}
-                                            placeholder="Min. 8 characters"
+                                            placeholder="Min. 8 characters (mixed case, number)"
                                             className={`w-full rounded-xl px-4 pr-11 text-sm text-slate-700 placeholder-slate-400 border outline-none transition-all duration-150 focus:ring-2 focus:ring-amber-100 ${
                                                 serverErrors.password
                                                     ? 'border-red-300 focus:border-red-400'
@@ -403,13 +523,15 @@ export default function TambahAkun() {
 
                                 {/* Confirm Password */}
                                 <div>
-                                    <label
-                                        htmlFor="password_confirmation"
-                                        className="block text-sm font-medium mb-1.5"
-                                        style={{ color: '#06283A' }}
-                                    >
-                                        Confirm Password <span className="text-red-500">*</span>
-                                    </label>
+                                    <div className="mb-1.5">
+                                        <label
+                                            htmlFor="password_confirmation"
+                                            className="block text-sm font-medium"
+                                            style={{ color: '#06283A' }}
+                                        >
+                                            Confirm Password <span className="text-red-500">*</span>
+                                        </label>
+                                    </div>
                                     <div className="relative">
                                         <input
                                             id="password_confirmation"

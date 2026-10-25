@@ -30,6 +30,9 @@ export default function UserTable({
                                 Role
                             </th>
                             <th className="px-5 py-3 text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                                Perusahaan / PT
+                            </th>
+                            <th className="px-5 py-3 text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">
                                 Email
                             </th>
                             <th className="px-5 py-3 text-[11px] font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">
@@ -43,7 +46,7 @@ export default function UserTable({
                     <tbody>
                         {users.length === 0 ? (
                             <tr>
-                                <td colSpan={5}>
+                                <td colSpan={6}>
                                     <EmptyState />
                                 </td>
                             </tr>

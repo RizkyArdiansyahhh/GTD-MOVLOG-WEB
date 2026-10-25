@@ -35,10 +35,20 @@ interface PaginatedUsers {
     to: number | null;
 }
 
+interface CompanyOption {
+    id: string;
+    name: string;
+    company_name?: string;
+    email?: string;
+    pic_name?: string;
+    phone?: string;
+}
+
 interface Filters {
     search?: string;
     role?: string;
     status?: string;
+    company_id?: string;
     per_page?: string;
 }
 
@@ -46,6 +56,7 @@ interface KelolaAkunProps extends PageProps {
     users?: PaginatedUsers;
     stats?: StatsData;
     availableRoles?: string[];
+    companies?: CompanyOption[];
     filters?: Filters;
     flash?: {
         success?: string;
@@ -60,7 +71,7 @@ const ITEMS_PER_PAGE = 5;
 // ─────────────────────────────────────────────
 export default function Index() {
     const pageProps = usePage<KelolaAkunProps>().props;
-    const { users, stats, availableRoles, filters, auth } = pageProps;
+    const { users, stats, availableRoles, companies = [], filters, auth } = pageProps;
 
     // ── Access control ──
     const isSuperAdmin = useMemo(() => {
@@ -70,8 +81,6 @@ export default function Index() {
     }, [auth]);
 
     // Determine if server data is present (even when result set is empty).
-    // Previously `users.data.length > 0` caused empty search results to fall
-    // back to local seeder mock data — hiding the true "not found" state.
     const hasServerData = Boolean(users && Array.isArray(users.data));
 
     // Base user list: server data if available, otherwise exact AdminUserSeeder data
@@ -82,14 +91,12 @@ export default function Index() {
     const [search, setSearch] = useState(filters?.search ?? '');
     const [roleFilter, setRoleFilter] = useState(filters?.role ?? 'All Roles');
     const [statusFilter, setStatusFilter] = useState(filters?.status ?? 'All Statuses');
+    const [companyFilter, setCompanyFilter] = useState(filters?.company_id ?? '');
     const [currentPage, setCurrentPage] = useState(users?.current_page ?? 1);
     const [isSearching, setIsSearching] = useState(false);
     const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Skips the debounced fetch on first mount — the initial props already
-    // reflect the URL filters, so an immediate request would be redundant.
+
     const isFirstFilterRunRef = useRef(true);
-    // Set when a handler already fired its request immediately, so the
-    // state updates it caused don't produce a second (debounced) request.
     const skipNextFilterEffectRef = useRef(false);
 
     const cancelPendingSearch = () => {
@@ -99,7 +106,7 @@ export default function Index() {
         }
     };
 
-    const fetchFiltered = (params: { search: string; role: string; status: string; page?: string | number }) => {
+    const fetchFiltered = (params: { search: string; role: string; status: string; company_id?: string; page?: string | number }) => {
         router.get('/kelola-akun', params, {
             preserveState: true,
             preserveScroll: true,
@@ -109,10 +116,7 @@ export default function Index() {
         });
     };
 
-    // Single debounced server search (400ms) for search + role + status.
-    // Collapsing all three filters into one effect guarantees the request
-    // always carries the latest values (no stale closure) and that rapid
-    // changes produce exactly one request.
+    // Single debounced server search (400ms) for search + role + status + company.
     useEffect(() => {
         if (!hasServerData) return;
         if (isFirstFilterRunRef.current) {
@@ -125,18 +129,14 @@ export default function Index() {
         }
         cancelPendingSearch();
         searchDebounceRef.current = setTimeout(() => {
-            fetchFiltered({ search, role: roleFilter, status: statusFilter });
+            fetchFiltered({ search, role: roleFilter, status: statusFilter, company_id: companyFilter });
         }, 400);
         return () => {
             cancelPendingSearch();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [search, roleFilter, statusFilter]);
+    }, [search, roleFilter, statusFilter, companyFilter]);
 
-    // Keep local state in sync with server-provided filters/page so the
-    // browser back/forward buttons and external navigation update the UI.
-    // React bails out when the value is identical, so this never triggers
-    // a redundant fetch loop.
     const serverPage = users?.current_page;
     useEffect(() => {
         setCurrentPage(serverPage ?? 1);
@@ -157,6 +157,11 @@ export default function Index() {
         if (serverStatus !== undefined) setStatusFilter(serverStatus);
     }, [serverStatus]);
 
+    const serverCompany = filters?.company_id;
+    useEffect(() => {
+        if (serverCompany !== undefined) setCompanyFilter(serverCompany);
+    }, [serverCompany]);
+
     // State for Status Confirmation Modal, Delete Confirmation Modal & Toast
     const [modalUser, setModalUser] = useState<KelolaAkunUser | null>(null);
     const [isSubmittingStatus, setIsSubmittingStatus] = useState(false);
@@ -164,10 +169,6 @@ export default function Index() {
     const [deleteModalUser, setDeleteModalUser] = useState<KelolaAkunUser | null>(null);
     const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
     const [toast, setToast] = useState<ToastMessage | null>(null);
-
-    // NOTE: flash.success/error is rendered by the global <Toast /> in
-    // DashboardLayout. Do NOT mirror it into the local ToastNotification —
-    // that was the source of the double popup after create/status/delete.
 
     // Filtered users (works for both server fallback and local client filter)
     const filteredUsers = useMemo(() => {
@@ -177,7 +178,8 @@ export default function Index() {
             const matchSearch =
                 search === '' ||
                 user.name.toLowerCase().includes(search.toLowerCase()) ||
-                user.email.toLowerCase().includes(search.toLowerCase());
+                user.email.toLowerCase().includes(search.toLowerCase()) ||
+                (user.companyName && user.companyName.toLowerCase().includes(search.toLowerCase()));
 
             const matchRole =
                 roleFilter === 'All Roles' || roleFilter === 'Semua Role' || user.role === roleFilter;
@@ -185,9 +187,12 @@ export default function Index() {
             const matchStatus =
                 statusFilter === 'All Statuses' || statusFilter === 'Semua Status' || user.status === statusFilter || (statusFilter === 'Active' && (user.status === 'Active' || user.status === 'Aktif')) || (statusFilter === 'Inactive' && (user.status === 'Inactive' || user.status === 'Tidak Aktif'));
 
-            return matchSearch && matchRole && matchStatus;
+            const matchCompany =
+                !companyFilter || user.customerId === companyFilter || user.companyName === companyFilter;
+
+            return matchSearch && matchRole && matchStatus && matchCompany;
         });
-    }, [baseUsers, search, roleFilter, statusFilter, hasServerData]);
+    }, [baseUsers, search, roleFilter, statusFilter, companyFilter, hasServerData]);
 
     // Computed stats
     const displayStats: StatsData = useMemo(() => {
@@ -213,42 +218,40 @@ export default function Index() {
         : Array.from(defaultRoleOptions);
 
     // Handlers
-    const hasActiveFilters = search !== '' || (roleFilter !== 'All Roles' && roleFilter !== 'Semua Role') || (statusFilter !== 'All Statuses' && statusFilter !== 'Semua Status');
+    const hasActiveFilters = search !== '' || (roleFilter !== 'All Roles' && roleFilter !== 'Semua Role') || (statusFilter !== 'All Statuses' && statusFilter !== 'Semua Status') || companyFilter !== '';
 
     const handleSearchChange = (value: string) => {
         setSearch(value);
-        // Server fetch is handled by the debounced effect above.
     };
 
     const handleSearchSubmit = () => {
         if (!hasServerData) return;
-        // Flush immediately instead of waiting for the debounce timer,
-        // and cancel the pending timer so only one request fires.
         cancelPendingSearch();
-        fetchFiltered({ search, role: roleFilter, status: statusFilter });
+        fetchFiltered({ search, role: roleFilter, status: statusFilter, company_id: companyFilter });
     };
 
     const handleRoleChange = (value: string) => {
         setRoleFilter(value);
-        // Server fetch is handled by the debounced effect above.
     };
 
     const handleStatusChange = (value: string) => {
         setStatusFilter(value);
-        // Server fetch is handled by the debounced effect above.
+    };
+
+    const handleCompanyFilterChange = (value: string) => {
+        setCompanyFilter(value);
     };
 
     const handleReset = () => {
         cancelPendingSearch();
-        // The state updates below would re-trigger the debounced effect
-        // with identical values — skip it since we fetch immediately.
         skipNextFilterEffectRef.current = true;
         setSearch('');
         setRoleFilter('All Roles');
         setStatusFilter('All Statuses');
+        setCompanyFilter('');
         setCurrentPage(1);
         if (hasServerData) {
-            fetchFiltered({ search: '', role: 'All Roles', status: 'All Statuses' });
+            fetchFiltered({ search: '', role: 'All Roles', status: 'All Statuses', company_id: '' });
         } else {
             skipNextFilterEffectRef.current = false;
         }
@@ -257,11 +260,8 @@ export default function Index() {
     const handlePageChange = (page: number) => {
         setCurrentPage(page);
         if (hasServerData) {
-            // An explicit page navigation takes precedence over any
-            // pending debounced filter request (which carries the same
-            // latest filter values anyway).
             cancelPendingSearch();
-            fetchFiltered({ search, role: roleFilter, status: statusFilter, page: String(page) });
+            fetchFiltered({ search, role: roleFilter, status: statusFilter, company_id: companyFilter, page: String(page) });
         }
     };
 
@@ -286,7 +286,6 @@ export default function Index() {
         };
 
         if (hasServerData) {
-            // Server-side status update request via Inertia router.patch
             router.patch(
                 `/kelola-akun/${modalUser.id}/status`,
                 { status: nextStatus },
@@ -294,32 +293,25 @@ export default function Index() {
                     preserveScroll: true,
                     preserveState: false,
                     onSuccess: () => {
-                        // Success flash from the server redirect is rendered
-                        // by the global <Toast /> — no local toast here.
                         updateLocal();
                         setIsSubmittingStatus(false);
                         setUpdatingUserId(null);
                         setModalUser(null);
                     },
-                    onError: (errors) => {
+                    onError: (errs) => {
                         setIsSubmittingStatus(false);
                         setUpdatingUserId(null);
                         setModalUser(null);
-                        const errMessage = errors?.status || `Failed to update account status for ${modalUser.name}.`;
+                        const msg = (errs as Record<string, string>)?.status || 'Failed to update account status.';
                         setToast({
                             id: String(Date.now()),
                             type: 'error',
-                            message: errMessage,
+                            message: msg,
                         });
-                    },
-                    onFinish: () => {
-                        setIsSubmittingStatus(false);
-                        setUpdatingUserId(null);
                     },
                 }
             );
         } else {
-            // Local state fallback update
             setTimeout(() => {
                 updateLocal();
                 setIsSubmittingStatus(false);
@@ -328,7 +320,7 @@ export default function Index() {
                 setToast({
                     id: String(Date.now()),
                     type: 'success',
-                    message: `Account status for ${modalUser.name} has been ${actionLabel}.`,
+                    message: `✅ Account ${modalUser.name} has been ${actionLabel}.`,
                 });
             }, 300);
         }
@@ -353,24 +345,19 @@ export default function Index() {
                 preserveScroll: true,
                 preserveState: false,
                 onSuccess: () => {
-                    // Success flash from the server redirect is rendered
-                    // by the global <Toast /> — no local toast here.
                     updateLocal();
                     setIsSubmittingDelete(false);
                     setDeleteModalUser(null);
                 },
-                onError: (errors) => {
+                onError: (errs) => {
                     setIsSubmittingDelete(false);
                     setDeleteModalUser(null);
-                    const errMessage = errors?.error || errors?.message || (typeof errors === 'string' ? errors : Object.values(errors)[0]) || '';
+                    const msg = (errs as Record<string, string>)?.error || (errs as Record<string, string>)?.message || 'Failed to delete user.';
                     setToast({
                         id: String(Date.now()),
                         type: 'error',
-                        message: `❌ Failed to delete user.${errMessage ? ` ${errMessage}` : ''}`,
+                        message: msg,
                     });
-                },
-                onFinish: () => {
-                    setIsSubmittingDelete(false);
                 },
             });
         } else {
@@ -436,7 +423,7 @@ export default function Index() {
                     <div className="mb-6">
                         <PageHeader
                             title="Account Management"
-                            subtitle="Manage all user accounts including roles, status, and recent activity."
+                            subtitle="Manage all user accounts including roles, PT/Perusahaan association, status, and recent activity."
                             actions={
                                 <Link
                                     href="/kelola-akun/tambah"
@@ -493,11 +480,14 @@ export default function Index() {
                         onSearchSubmit={handleSearchSubmit}
                         roleFilter={roleFilter}
                         onRoleFilterChange={handleRoleChange}
+                        companyFilter={companyFilter}
+                        onCompanyFilterChange={handleCompanyFilterChange}
                         statusFilter={statusFilter}
                         onStatusFilterChange={handleStatusChange}
                         onReset={handleReset}
                         hasActiveFilters={hasActiveFilters}
                         roleOptions={roleOptions}
+                        companies={companies}
                     />
 
                     {/* ── User Table ── */}

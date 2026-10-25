@@ -12,10 +12,13 @@ use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\ToggleUserStatusRequest;
 use App\Models\Customer;
 use App\Models\User;
+use App\Notifications\CustomerAccountCreatedNotification;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -32,11 +35,11 @@ class KelolaAkunController extends Controller
      * Map Spatie role names to Indonesian display labels.
      */
     private const ROLE_MAP = [
-        'super-admin' => 'Super Admin',
-        'supervisor' => 'Supervisor',
-        'staff' => 'Staff',
+        'super-admin'  => 'Super Admin',
+        'supervisor'   => 'Supervisor',
+        'staff'        => 'Staff',
+        'customer'     => 'Customer',
         'field-worker' => 'Field Worker',
-        'customer' => 'Customer',
     ];
 
     public function __construct(
@@ -45,15 +48,15 @@ class KelolaAkunController extends Controller
 
     /**
      * GET /kelola-akun
-     * Display the account management page with paginated users and stats.
+     * Display the account management listing page.
      */
     public function index(Request $request): Response
     {
-        $perPage = (int) $request->query('per_page', 5);
+        $perPage = (int) $request->input('per_page', 10);
 
         // Delegate filtering/pagination to Service → Repository (layered architecture).
         $users = $this->userService->listFiltered(
-            $request->only(['search', 'role', 'status']),
+            $request->only(['search', 'role', 'status', 'company_id']),
             $perPage
         );
 
@@ -93,6 +96,21 @@ class KelolaAkunController extends Controller
         // Available display labels for filter dropdown
         $availableRoles = array_values(self::ROLE_MAP);
 
+        // Available companies list (from registered customers in Submit Berkas)
+        $companies = Customer::orderBy('company_name', 'asc')
+            ->get(['id', 'company_name', 'email', 'pic_name', 'phone'])
+            ->unique('company_name')
+            ->values()
+            ->map(fn (Customer $customer) => [
+                'id' => (string) $customer->id,
+                'name' => $customer->company_name,
+                'company_name' => $customer->company_name,
+                'email' => $customer->email,
+                'pic_name' => $customer->pic_name,
+                'phone' => $customer->phone,
+            ])
+            ->all();
+
         return Inertia::render('KelolaAkun/Index', [
             'users' => $transformedUsers,
             'stats' => [
@@ -103,7 +121,8 @@ class KelolaAkunController extends Controller
                 'inactiveAccounts' => $inactiveUsers,
             ],
             'availableRoles' => $availableRoles,
-            'filters' => $request->only(['search', 'role', 'status', 'per_page']),
+            'companies' => $companies,
+            'filters' => $request->only(['search', 'role', 'status', 'company_id', 'per_page']),
         ]);
     }
 
@@ -147,13 +166,16 @@ class KelolaAkunController extends Controller
     public function getCompanies(): JsonResponse
     {
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email', 'pic_name', 'phone'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id' => (string) $customer->id,
                 'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email' => $customer->email,
+                'pic_name' => $customer->pic_name,
+                'phone' => $customer->phone,
             ])
             ->all();
 
@@ -172,13 +194,16 @@ class KelolaAkunController extends Controller
         ])->values()->all();
 
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email', 'pic_name', 'phone'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id' => (string) $customer->id,
                 'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email' => $customer->email,
+                'pic_name' => $customer->pic_name,
+                'phone' => $customer->phone,
             ])
             ->all();
 
@@ -194,7 +219,37 @@ class KelolaAkunController extends Controller
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $this->userService->create(UserDTO::from($request->validated()));
+        $plainPassword = (string) $request->input('password');
+        $user = $this->userService->create(UserDTO::from($request->validated()));
+
+        $isCustomer = in_array(strtolower((string) $request->input('role')), [
+            UserRole::Customer->value,
+            'customer',
+        ], true) || !empty($user->customer_id);
+
+        if ($isCustomer && !empty($user->email)) {
+            try {
+                $customer = $user->customer_id ? Customer::find($user->customer_id) : null;
+                $companyName = $customer ? $customer->company_name : '';
+
+                $notification = new CustomerAccountCreatedNotification(
+                    name: $user->name,
+                    email: $user->email,
+                    plainPassword: $plainPassword,
+                    companyName: $companyName,
+                );
+
+                $user->notify($notification);
+
+                // Jika PT memiliki email resmi terdaftar dan berbeda dari email user,
+                // kirimkan juga ke email PT tersebut agar pasti sampai.
+                if ($customer && !empty($customer->email) && strcasecmp($customer->email, $user->email) !== 0) {
+                    Notification::route('mail', $customer->email)->notify($notification);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Failed to send CustomerAccountCreatedNotification: ' . $e->getMessage());
+            }
+        }
 
         return redirect()->route('kelola-akun')
             ->with('success', 'New account created successfully.');

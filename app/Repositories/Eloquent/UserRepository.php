@@ -55,7 +55,10 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
         return $this->model->newQuery()
             ->where(function ($query) use ($pattern) {
                 $query->whereRaw("name ILIKE ? ESCAPE '\\'", [$pattern])
-                    ->orWhereRaw("email ILIKE ? ESCAPE '\\'", [$pattern]);
+                    ->orWhereRaw("email ILIKE ? ESCAPE '\\'", [$pattern])
+                    ->orWhereHas('customer', function ($cq) use ($pattern) {
+                        $cq->whereRaw("company_name ILIKE ? ESCAPE '\\'", [$pattern]);
+                    });
             })
             ->orderBy('created_at', 'desc')
             ->paginate($perPage);
@@ -74,7 +77,10 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
             $keyword = strtolower(str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search));
             $query->where(function ($q) use ($keyword) {
                 $q->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", ["%{$keyword}%"])
-                    ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '\\'", ["%{$keyword}%"]);
+                    ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '\\'", ["%{$keyword}%"])
+                    ->orWhereHas('customer', function ($cq) use ($keyword) {
+                        $cq->whereRaw("LOWER(company_name) LIKE ? ESCAPE '\\'", ["%{$keyword}%"]);
+                    });
             });
         }
 
@@ -105,6 +111,11 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
             if ($statusValue) {
                 $query->where('status', $statusValue);
             }
+        }
+
+        $companyId = $filters['company_id'] ?? $filters['customer_id'] ?? null;
+        if ($companyId && $companyId !== 'All Companies') {
+            $query->where('customer_id', $companyId);
         }
 
         return $query->paginate($perPage)->withQueryString();

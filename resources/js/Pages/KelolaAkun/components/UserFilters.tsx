@@ -2,17 +2,26 @@ import { Search, RotateCcw } from 'lucide-react';
 
 const statusOptions = ['All Statuses', 'Active', 'Inactive'];
 
+interface CompanyOption {
+    id: string;
+    name: string;
+    company_name?: string;
+}
+
 interface UserFiltersProps {
     search: string;
     onSearchChange: (value: string) => void;
     onSearchSubmit: () => void;
     roleFilter: string;
     onRoleFilterChange: (value: string) => void;
+    companyFilter?: string;
+    onCompanyFilterChange?: (value: string) => void;
     statusFilter: string;
     onStatusFilterChange: (value: string) => void;
     onReset: () => void;
     hasActiveFilters: boolean;
     roleOptions: string[];
+    companies?: CompanyOption[];
 }
 
 export default function UserFilters({
@@ -21,11 +30,14 @@ export default function UserFilters({
     onSearchSubmit,
     roleFilter,
     onRoleFilterChange,
+    companyFilter = '',
+    onCompanyFilterChange,
     statusFilter,
     onStatusFilterChange,
     onReset,
     hasActiveFilters,
     roleOptions,
+    companies = [],
 }: UserFiltersProps) {
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter') {
@@ -47,10 +59,27 @@ export default function UserFilters({
                         value={search}
                         onChange={(e) => onSearchChange(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder="Search users..."
+                        placeholder="Search nama, email, atau PT..."
                         className="flex-1 bg-transparent text-sm text-slate-700 placeholder-slate-400 outline-none"
                     />
                 </div>
+
+                {/* Filter Perusahaan / PT */}
+                {companies && companies.length > 0 && (
+                    <select
+                        value={companyFilter}
+                        onChange={(e) => onCompanyFilterChange?.(e.target.value)}
+                        className="w-full sm:w-48 rounded-xl px-3.5 text-sm text-slate-600 border border-slate-200 outline-none cursor-pointer transition-all duration-150 focus:border-amber-300 focus:ring-2 focus:ring-amber-100"
+                        style={{ height: 42, backgroundColor: '#F8FAFC' }}
+                    >
+                        <option value="">Semua Perusahaan (PT)</option>
+                        {companies.map((company) => (
+                            <option key={company.id} value={company.id}>
+                                {company.name || company.company_name}
+                            </option>
+                        ))}
+                    </select>
+                )}
 
                 {/* Filter Role */}
                 <select

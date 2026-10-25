@@ -14,6 +14,8 @@ export interface KelolaAkunUser {
     status: UserStatus;
     avatarUrl: string;
     phone?: string | null;
+    companyName?: string | null;
+    customerId?: string | null;
     createdAt?: string;
 }
 
