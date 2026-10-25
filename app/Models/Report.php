@@ -27,6 +27,8 @@ class Report extends Model
         'longitude',
         'created_by',
         'sync_status',
+        'version',
+        'scope',
     ];
 
     protected function casts(): array
@@ -42,6 +44,7 @@ class Report extends Model
 
             'report_type' => ReportType::class,
             'sync_status' => SyncStatus::class,
+            'version' => 'integer',
 
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -95,6 +98,13 @@ class Report extends Model
     {
         return $this->hasMany(
             ReportPhoto::class
+        );
+    }
+
+    public function dischargeProgressLogs(): HasMany
+    {
+        return $this->hasMany(
+            DischargeProgressLog::class
         );
     }
 }

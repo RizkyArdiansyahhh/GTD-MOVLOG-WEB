@@ -124,12 +124,27 @@ class ReportPhotoApiTest extends TestCase
         $this->step4->update(['pic_user_id' => $this->workerPicStep3->id]);
 
         // Register initial Tongkang in Step 1
+        $barge1 = \App\Models\Barge::create([
+            'name' => 'Tongkang Bahari 01',
+            'capacity_ton' => 5000,
+            'status' => 'active',
+        ]);
         $this->tongkang1 = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Bahari 01'],
+            [
+                'barge_id' => $barge1->id,
+                'movement_name' => 'Tongkang Bahari 01',
+            ],
             $this->superAdmin->id
         );
+
+        \App\Models\CiqpRecord::where('session_checkpoint_id', $this->step1->id)
+            ->where('movement_id', $this->tongkang1->id)
+            ->update([
+                'status'     => 'CLEARED',
+                'cleared_at' => now(),
+            ]);
     }
 
     // ─── 1. AUTHENTICATION & AUTHORIZATION (Tests 1-8) ───────────────────
@@ -147,32 +162,24 @@ class ReportPhotoApiTest extends TestCase
             ->assertStatus(401);
     }
 
-    public function test_super_admin_can_upload_and_delete_photo(): void
+    public function test_super_admin_cannot_upload_or_delete_photo(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
         $file = UploadedFile::fake()->image('equipment.jpg', 600, 400);
 
-        // Upload
+        // Upload rejected with 403
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
             'photo'     => $file,
             'field_key' => 'foto_equipment_lct',
             'caption'   => 'Equipment di atas tongkang',
         ]);
 
-        $response->assertStatus(201)
-            ->assertJsonPath('data.field_key', 'foto_equipment_lct')
-            ->assertJsonPath('data.caption', 'Equipment di atas tongkang');
+        $response->assertStatus(403);
 
-        $photoId = $response->json('data.id');
-        $this->assertDatabaseHas('report_photos', ['id' => $photoId]);
-
-        // Delete
-        $deleteResp = $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/{$photoId}");
-        $deleteResp->assertStatus(200)
-            ->assertJson(['success' => true]);
-
-        $this->assertDatabaseMissing('report_photos', ['id' => $photoId]);
+        // Delete rejected with 403
+        $deleteResp = $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/01fakeid000000000000000000");
+        $deleteResp->assertStatus(403);
     }
 
     public function test_field_worker_pic_can_upload_and_delete_photo(): void
@@ -294,15 +301,23 @@ class ReportPhotoApiTest extends TestCase
         $file = UploadedFile::fake()->image('test.jpg');
         $resp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
             'photo'     => $file,
-            'field_key' => 'foto_equipment_lct',
+            'field_key' => 'foto_sandar_longside',
         ]);
         $photoId = $resp->json('data.id');
 
         // Create Tongkang 2
+        $barge2 = \App\Models\Barge::create([
+            'name' => 'Tongkang Bahari 02',
+            'capacity_ton' => 5000,
+            'status' => 'active',
+        ]);
         $tongkang2 = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Bahari 02'],
+            [
+                'barge_id' => $barge2->id,
+                'movement_name' => 'Tongkang Bahari 02',
+            ],
             $this->superAdmin->id
         );
 
@@ -465,15 +480,23 @@ class ReportPhotoApiTest extends TestCase
             'longitude' => 116.831200,
             'event_at'  => '2026-09-03T10:00:00Z',
             'fields'    => [
-                'nama_mv'       => 'MV Oceanic Pioneer',
-                'nama_tongkang' => 'Tongkang Oceanic 01',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Oceanic Pioneer',
+                'nama_tongkang'        => 'Tongkang Oceanic 01',
+                'ciqp_status'          => 'CLEARED',
+                'kapasitas_tongkang'   => 5000,
+                'sandar_longside'      => '2026-09-03T08:00:00Z',
+                'status_bongkar'       => 'FINISHED',
+                'jumlah_dipindah_sesi' => 1000,
+                'satuan'               => 'TON',
+                'total_dipindah'       => 1000,
+                'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
             'photos'    => [
                 ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/equip.jpg'],
                 ['field_key' => 'foto_ciqp_approval', 'photo_url' => 'https://s3/ciqp.jpg'],
                 ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
                 ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
+                ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
             ],
         ])->assertStatus(200);
 
@@ -484,13 +507,13 @@ class ReportPhotoApiTest extends TestCase
         $file = UploadedFile::fake()->image('late.jpg');
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
             'photo'     => $file,
-            'field_key' => 'foto_equipment_lct',
+            'field_key' => 'foto_sandar_longside',
         ]);
 
         $response->assertStatus(422)
             ->assertJson([
                 'success'    => false,
-                'error_code' => 'BUSINESS_RULE_VIOLATION',
+                'error_code' => 'REPORT_ALREADY_COMPLETED',
             ]);
     }
 
@@ -502,7 +525,7 @@ class ReportPhotoApiTest extends TestCase
         $file = UploadedFile::fake()->image('test.jpg');
         $resp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
             'photo'     => $file,
-            'field_key' => 'foto_equipment_lct',
+            'field_key' => 'foto_sandar_longside',
         ]);
         $photoId = $resp->json('data.id');
 
@@ -512,14 +535,22 @@ class ReportPhotoApiTest extends TestCase
             'longitude' => 116.831200,
             'event_at'  => '2026-09-03T10:00:00Z',
             'fields'    => [
-                'nama_mv'       => 'MV Oceanic Pioneer',
-                'nama_tongkang' => 'Tongkang Oceanic 01',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Oceanic Pioneer',
+                'nama_tongkang'        => 'Tongkang Oceanic 01',
+                'ciqp_status'          => 'CLEARED',
+                'kapasitas_tongkang'   => 5000,
+                'sandar_longside'      => '2026-09-03T08:00:00Z',
+                'status_bongkar'       => 'FINISHED',
+                'jumlah_dipindah_sesi' => 1000,
+                'satuan'               => 'TON',
+                'total_dipindah'       => 1000,
+                'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
             'photos'    => [
                 ['field_key' => 'foto_ciqp_approval', 'photo_url' => 'https://s3/ciqp.jpg'],
                 ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
                 ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
+                ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
             ],
         ])->assertStatus(200);
 
@@ -532,7 +563,7 @@ class ReportPhotoApiTest extends TestCase
         $response->assertStatus(422)
             ->assertJson([
                 'success'    => false,
-                'error_code' => 'BUSINESS_RULE_VIOLATION',
+                'error_code' => 'REPORT_ALREADY_COMPLETED',
             ]);
     }
 
@@ -563,10 +594,17 @@ class ReportPhotoApiTest extends TestCase
     public function test_step4_photo_upload_is_isolated_from_step3(): void
     {
         // Create Truck in Step 3
+        $truckModel = \App\Models\Truck::create([
+            'license_plate' => 'B 9999 XX',
+            'vendor_name'   => 'Scania',
+            'capacity_ton'  => 30,
+            'status'        => 'active',
+        ]);
         $truck = $this->movementService->createMovement(
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $truckModel->id,
                 'movement_name'      => 'Truk Scania B 9999 XX',
                 'parent_movement_id' => $this->tongkang1->id,
             ],
@@ -592,4 +630,222 @@ class ReportPhotoApiTest extends TestCase
         // Both photos exist in independent report rows
         $this->assertEquals(2, ReportPhoto::count());
     }
+
+    public function test_deleting_lashing_photo_resets_lashing_status_to_pending(): void
+    {
+        Sanctum::actingAs($this->workerPicStep1);
+
+        // 1. Upload lashing photo
+        $file = UploadedFile::fake()->image('lashing.jpg');
+        $resp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => $file,
+            'field_key' => 'foto_lashing_tongkang',
+        ]);
+        $resp->assertStatus(201);
+        $photoId = $resp->json('data.id');
+
+        // Verify Lashing record is COMPLETED
+        $lashing = \App\Models\Lashing::where('movement_id', $this->tongkang1->id)
+            ->where('checkpoint_sequence', 1)
+            ->first();
+        $this->assertNotNull($lashing);
+        $this->assertEquals('COMPLETED', $lashing->status);
+
+        // 2. Delete the lashing photo
+        $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/{$photoId}")
+            ->assertStatus(200);
+
+        // 3. Verify Lashing record status was reset to PENDING and photo_url cleared
+        $lashing->refresh();
+        $this->assertEquals('PENDING', $lashing->status);
+        $this->assertNull($lashing->photo_url);
+    }
+
+    public function test_deleting_one_of_multiple_lashing_photos_preserves_completed_status_with_remaining_photo(): void
+    {
+        Sanctum::actingAs($this->workerPicStep1);
+
+        // 1. Upload two photos for lashing
+        $file1 = UploadedFile::fake()->image('lashing1.jpg');
+        $resp1 = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'          => $file1,
+            'field_key'      => 'foto_lashing_tongkang',
+            'allow_multiple' => true,
+        ])->assertStatus(201);
+        $photo1Id = $resp1->json('data.id');
+        $photo1Url = $resp1->json('data.photo_url');
+
+        $file2 = UploadedFile::fake()->image('lashing2.jpg');
+        $resp2 = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'          => $file2,
+            'field_key'      => 'foto_lashing_tongkang',
+            'allow_multiple' => true,
+        ])->assertStatus(201);
+        $photo2Id = $resp2->json('data.id');
+        $photo2Url = $resp2->json('data.photo_url');
+
+        $lashing = \App\Models\Lashing::where('movement_id', $this->tongkang1->id)
+            ->where('checkpoint_sequence', 1)
+            ->first();
+        $this->assertEquals('COMPLETED', $lashing->status);
+
+        // 2. Delete photo 1 (photo 2 is still validly in the report!)
+        $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/{$photo1Id}")
+            ->assertStatus(200);
+
+        // Lashing must REMAIN COMPLETED with photo 2
+        $lashing->refresh();
+        $this->assertEquals('COMPLETED', $lashing->status);
+        $this->assertEquals($photo2Url, $lashing->photo_url);
+
+        // 3. Delete photo 2 (now all lashing photos are gone!)
+        $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/{$photo2Id}")
+            ->assertStatus(200);
+
+        // Now Lashing must be reset to PENDING
+        $lashing->refresh();
+        $this->assertEquals('PENDING', $lashing->status);
+        $this->assertNull($lashing->photo_url);
+    }
+
+    public function test_comprehensive_pic_scope_and_photo_authorization_matrix(): void
+    {
+        Storage::fake('public');
+
+        // Create workers with different scopes
+        $workerCiqp = User::factory()->create(['status' => \App\Enums\UserStatus::Active]);
+        $workerCiqp->assignRole(\App\Enums\UserRole::FieldWorker->value);
+
+        $workerDok = User::factory()->create(['status' => \App\Enums\UserStatus::Active]);
+        $workerDok->assignRole(\App\Enums\UserRole::FieldWorker->value);
+
+        $workerQty = User::factory()->create(['status' => \App\Enums\UserStatus::Active]);
+        $workerQty->assignRole(\App\Enums\UserRole::FieldWorker->value);
+
+        $workerAll = User::factory()->create(['status' => \App\Enums\UserStatus::Active]);
+        $workerAll->assignRole(\App\Enums\UserRole::FieldWorker->value);
+
+        $workerLead = User::factory()->create(['status' => \App\Enums\UserStatus::Active]);
+        $workerLead->assignRole(\App\Enums\UserRole::FieldWorker->value);
+
+        // Assign to checkpoint
+        \App\Models\SessionCheckpointPic::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'user_id'               => $workerCiqp->id,
+            'responsibility_scope'  => 'CIQP',
+            'is_primary'            => false,
+            'assigned_at'           => now(),
+        ]);
+
+        \App\Models\SessionCheckpointPic::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'user_id'               => $workerDok->id,
+            'responsibility_scope'  => 'DOKUMENTASI',
+            'is_primary'            => false,
+            'assigned_at'           => now(),
+        ]);
+
+        \App\Models\SessionCheckpointPic::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'user_id'               => $workerQty->id,
+            'responsibility_scope'  => 'QUANTITY',
+            'is_primary'            => false,
+            'assigned_at'           => now(),
+        ]);
+
+        \App\Models\SessionCheckpointPic::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'user_id'               => $workerAll->id,
+            'responsibility_scope'  => 'ALL',
+            'is_primary'            => false,
+            'assigned_at'           => now(),
+        ]);
+
+        \App\Models\SessionCheckpointPic::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'user_id'               => $workerLead->id,
+            'responsibility_scope'  => 'OPERASIONAL',
+            'is_primary'            => true,
+            'assigned_at'           => now(),
+        ]);
+        $this->step1->update(['pic_user_id' => $workerLead->id]);
+
+        $initialPhotosCount = \App\Models\ReportPhoto::count();
+
+        // 1. Unknown / unregistered photo slot rejected with 422 for all roles
+        Sanctum::actingAs($workerLead);
+        $respUnknown = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('invalid.jpg'),
+            'field_key' => 'foto_antah_berantah',
+        ]);
+        $respUnknown->assertStatus(422)
+            ->assertJsonPath('message', "Slot foto 'foto_antah_berantah' tidak terdaftar pada template tahap ini.");
+        $this->assertEquals($initialPhotosCount, \App\Models\ReportPhoto::count());
+        $this->assertEmpty(Storage::disk('public')->files('reports/photos'));
+
+        // 2. Unassigned worker trying to upload valid photo slot -> 403 Forbidden
+        $workerUnassigned = User::factory()->create(['status' => \App\Enums\UserStatus::Active]);
+        $workerUnassigned->assignRole(\App\Enums\UserRole::FieldWorker->value);
+
+        Sanctum::actingAs($workerUnassigned);
+        $respUnassigned = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'      => UploadedFile::fake()->image('unassigned.jpg'),
+            'field_key'  => 'foto_lashing_tongkang',
+        ]);
+        $respUnassigned->assertStatus(403);
+        $this->assertEquals($initialPhotosCount, \App\Models\ReportPhoto::count());
+        $this->assertNull(\App\Models\Lashing::where('movement_id', $this->tongkang1->id)->value('photo_url'));
+
+        // 3. CIQP worker uploading legitimate CIQP photo -> 201 Created
+        Sanctum::actingAs($workerCiqp);
+        $respCiqp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('ciqp.jpg'),
+            'field_key' => 'foto_ciqp_approval',
+        ]);
+        $respCiqp->assertStatus(201);
+        $this->assertEquals($initialPhotosCount + 1, \App\Models\ReportPhoto::count());
+
+        // 4. QUANTITY worker attempting CIQP photo slot outside their scope -> 403 Forbidden
+        Sanctum::actingAs($workerQty);
+        $respQtyForbidden = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('qty.jpg'),
+            'field_key' => 'foto_ciqp_approval',
+        ]);
+        $respQtyForbidden->assertStatus(403);
+
+        // 5. DOKUMENTASI worker uploading CIQP photo outside their scope -> 403 Forbidden
+        Sanctum::actingAs($workerDok);
+        $respDokForbidden = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('ciqp_dok.jpg'),
+            'field_key' => 'foto_ciqp_approval',
+        ]);
+        $respDokForbidden->assertStatus(403);
+
+        // 6. ALL worker uploading Lashing photo -> 201 Created
+        Sanctum::actingAs($workerAll);
+        $respAll = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('lashing_all.jpg'),
+            'field_key' => 'foto_lashing_tongkang',
+        ]);
+        $respAll->assertStatus(201);
+        $this->assertEquals('COMPLETED', \App\Models\Lashing::where('movement_id', $this->tongkang1->id)->value('status'));
+
+        // 7. Lead PIC uploading any valid slot -> 201 Created
+        Sanctum::actingAs($workerLead);
+        $respLead = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('equip_lead.jpg'),
+            'field_key' => 'foto_equipment_lct',
+        ]);
+        $respLead->assertStatus(201);
+
+        // 8. Super Admin uploading any slot is rejected with 403 (Tahap 6.1)
+        Sanctum::actingAs($this->superAdmin);
+        $respSuper = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
+            'photo'     => UploadedFile::fake()->image('super.jpg'),
+            'field_key' => 'foto_barge_cast_off',
+        ]);
+        $respSuper->assertStatus(403);
+    }
 }
+
+

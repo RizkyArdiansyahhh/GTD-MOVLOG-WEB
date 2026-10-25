@@ -122,10 +122,18 @@ class ReportApiTest extends TestCase
         $this->step4->update(['pic_user_id' => $this->workerPicStep3->id]);
 
         // Register initial Tongkang in Step 1
+        $barge1 = \App\Models\Barge::create([
+            'name' => 'Tongkang Oceanic 01',
+            'capacity_ton' => 5000,
+            'status' => 'active',
+        ]);
         $this->tongkang1 = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Oceanic 01'],
+            [
+                'barge_id' => $barge1->id,
+                'movement_name' => 'Tongkang Oceanic 01',
+            ],
             $this->superAdmin->id
         );
     }
@@ -223,7 +231,7 @@ class ReportApiTest extends TestCase
         $response->assertStatus(403);
     }
 
-    public function test_super_admin_can_save_report(): void
+    public function test_super_admin_cannot_save_report(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
@@ -235,10 +243,7 @@ class ReportApiTest extends TestCase
             ],
         ]);
 
-        $response->assertStatus(200)
-            ->assertJsonPath('data.latitude', -1.2653)
-            ->assertJsonPath('data.longitude', 116.8312)
-            ->assertJsonPath('data.values.nama_mv', 'MV Pioneer');
+        $response->assertStatus(403);
     }
 
     public function test_supervisor_cannot_save_report(): void
@@ -341,10 +346,18 @@ class ReportApiTest extends TestCase
             ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 1))
             ->first();
 
+        $bargeOther = \App\Models\Barge::create([
+            'name' => 'Tongkang Sesi Sebelah',
+            'capacity_ton' => 5000,
+            'status' => 'active',
+        ]);
         $otherTongkang = $this->movementService->createMovement(
             $otherSession,
             $otherStep1,
-            ['movement_name' => 'Tongkang Sesi Sebelah'],
+            [
+                'barge_id' => $bargeOther->id,
+                'movement_name' => 'Tongkang Sesi Sebelah',
+            ],
             $this->superAdmin->id
         );
 
@@ -383,10 +396,17 @@ class ReportApiTest extends TestCase
     public function test_step4_reuses_step3_movement_id_with_isolated_report(): void
     {
         // Create Truck in Step 3
+        $truckModel = \App\Models\Truck::create([
+            'license_plate' => 'B 7777 XX',
+            'vendor_name'   => 'Volvo',
+            'capacity_ton'  => 30,
+            'status'        => 'active',
+        ]);
         $truck = $this->movementService->createMovement(
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $truckModel->id,
                 'movement_name'      => 'Truk Volvo B 7777 XX',
                 'parent_movement_id' => $this->tongkang1->id,
             ],
@@ -414,7 +434,7 @@ class ReportApiTest extends TestCase
 
     public function test_invalid_latitude_rejected_with_422(): void
     {
-        Sanctum::actingAs($this->superAdmin);
+        Sanctum::actingAs($this->workerPicStep1);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report", [
             'latitude' => 95.5, // invalid: max is 90
@@ -426,7 +446,7 @@ class ReportApiTest extends TestCase
 
     public function test_invalid_longitude_rejected_with_422(): void
     {
-        Sanctum::actingAs($this->superAdmin);
+        Sanctum::actingAs($this->workerPicStep1);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report", [
             'longitude' => -195.0, // invalid: min is -180
@@ -438,7 +458,7 @@ class ReportApiTest extends TestCase
 
     public function test_valid_gps_and_event_at_stored_successfully(): void
     {
-        Sanctum::actingAs($this->superAdmin);
+        Sanctum::actingAs($this->workerPicStep1);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report", [
             'latitude'  => -1.265386,
@@ -477,9 +497,15 @@ class ReportApiTest extends TestCase
             'longitude' => 116.831200,
             'event_at'  => '2026-09-03T10:00:00Z',
             'fields'    => [
-                'nama_mv'       => 'MV Oceanic Pioneer',
-                'nama_tongkang' => 'Tongkang Oceanic 01',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Oceanic Pioneer',
+                'nama_tongkang'        => 'Tongkang Oceanic 01',
+                'ciqp_status'          => 'CLEARED',
+                'kapasitas_tongkang'   => '5000',
+                'sandar_longside'      => '2026-09-03T08:00:00Z',
+                'status_bongkar'       => 'FINISHED',
+                'jumlah_dipindah_sesi' => '1000',
+                'satuan'               => 'Ton',
+                'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
             'photos'    => [
                 ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/equip.jpg'],
@@ -510,9 +536,15 @@ class ReportApiTest extends TestCase
             'longitude' => 116.831200,
             'event_at'  => '2026-09-03T10:00:00Z',
             'fields'    => [
-                'nama_mv'       => 'MV Oceanic Pioneer',
-                'nama_tongkang' => 'Tongkang Oceanic 01',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Oceanic Pioneer',
+                'nama_tongkang'        => 'Tongkang Oceanic 01',
+                'ciqp_status'          => 'CLEARED',
+                'kapasitas_tongkang'   => '5000',
+                'sandar_longside'      => '2026-09-03T08:00:00Z',
+                'status_bongkar'       => 'FINISHED',
+                'jumlah_dipindah_sesi' => '1000',
+                'satuan'               => 'Ton',
+                'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
             'photos'    => [
                 ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/equip.jpg'],
@@ -533,7 +565,7 @@ class ReportApiTest extends TestCase
         $response->assertStatus(422)
             ->assertJson([
                 'success'    => false,
-                'error_code' => 'BUSINESS_RULE_VIOLATION',
+                'error_code' => 'REPORT_ALREADY_COMPLETED',
             ]);
     }
 }

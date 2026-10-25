@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ReportStatus;
 use App\Enums\UserRole;
 use App\Http\Resources\ReportResource;
 use App\Models\Movement;
@@ -25,6 +26,183 @@ class ReportApiController extends ApiController
     public function __construct(
         private readonly MovementService $movementService,
     ) {}
+
+    /**
+     * GET /api/v1/sessions/{session}/checkpoints/{checkpoint}/general-report
+     */
+    public function showGeneral(
+        Request $request,
+        string $sessionId,
+        string $checkpointId
+    ): JsonResponse {
+        [$session, $checkpoint, $movement, $authError] = $this->resolveAndAuthorize(
+            $request,
+            $sessionId,
+            $checkpointId,
+            movementId: null,
+            isMutation: false
+        );
+
+        if ($authError) {
+            return $authError;
+        }
+
+        $report = $this->movementService->getOrCreateGeneralReport(
+            $session,
+            $checkpoint,
+            (string) $request->user()->id
+        );
+
+        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
+
+        return $this->success(
+            new ReportResource($report),
+            'Laporan umum checkpoint berhasil diambil.'
+        );
+    }
+
+    /**
+     * POST /api/v1/sessions/{session}/checkpoints/{checkpoint}/general-report
+     */
+    public function storeGeneral(
+        Request $request,
+        string $sessionId,
+        string $checkpointId
+    ): JsonResponse {
+        [$session, $checkpoint, $movement, $authError] = $this->resolveAndAuthorize(
+            $request,
+            $sessionId,
+            $checkpointId,
+            movementId: null,
+            isMutation: true
+        );
+
+        if ($authError) {
+            return $authError;
+        }
+
+        $validated = $request->validate([
+            'base_version' => ['nullable', 'integer', 'min:1'],
+            'action_key'   => ['nullable', 'string', 'max:50'],
+            'fields'       => ['nullable', 'array'],
+            'latitude'     => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude'    => ['nullable', 'numeric', 'between:-180,180'],
+            'event_at'     => ['nullable', 'date'],
+            'description'  => ['nullable', 'string', 'max:1000'],
+            'photos'       => ['nullable', 'array'],
+        ]);
+
+        $fieldValues = $validated['fields'] ?? [];
+        $actionKey = $validated['action_key'] ?? null;
+
+        $allKeys = array_keys($fieldValues);
+        if (!empty($validated['photos']) && is_array($validated['photos'])) {
+            foreach ($validated['photos'] as $p) {
+                if (is_array($p) && !empty($p['field_key'])) {
+                    $allKeys[] = (string) $p['field_key'];
+                }
+            }
+        }
+
+        $scopeError = $this->authorizePicResponsibilityScope($request, $checkpoint, $allKeys, $actionKey);
+        if ($scopeError) {
+            return $scopeError;
+        }
+
+        // Verify that all submitted fields/photo slots have scope = CHECKPOINT
+        $snapshotFields = collect($checkpoint->template_snapshot['fields'] ?? [])
+            ->concat($checkpoint->template_snapshot['photo_slots'] ?? [])
+            ->keyBy('field_key');
+
+        foreach ($allKeys as $k) {
+            $sf = $snapshotFields->get((string) $k);
+            $fScope = $sf['scope'] ?? 'MOVEMENT';
+            if ($fScope !== 'CHECKPOINT') {
+                throw new \App\Exceptions\BusinessException(
+                    "Field '{$k}' bukan field laporan umum (scope: {$fScope}). Gunakan endpoint armada.",
+                    422,
+                    'FIELD_SCOPE_MISMATCH'
+                );
+            }
+        }
+
+        $photosData = [];
+        if (!empty($validated['photos']) && is_array($validated['photos'])) {
+            foreach ($validated['photos'] as $key => $p) {
+                if (is_array($p) && !empty($p['photo_url'])) {
+                    $photosData[] = [
+                        'field_key'         => $p['field_key'] ?? (is_string($key) ? $key : null),
+                        'action_key'        => $p['action_key'] ?? $actionKey,
+                        'client_event_id'   => $p['client_event_id'] ?? null,
+                        'template_field_id' => $p['template_field_id'] ?? null,
+                        'photo_url'         => $p['photo_url'],
+                        'caption'           => $p['caption'] ?? null,
+                        'sort_order'        => (int) ($p['sort_order'] ?? 0),
+                        'taken_at'          => !empty($p['taken_at']) ? Carbon::parse($p['taken_at']) : Carbon::now(),
+                    ];
+                }
+            }
+        }
+
+        $report = $this->movementService->saveGeneralCheckpointReportData(
+            $session,
+            $checkpoint,
+            $fieldValues,
+            $photosData,
+            (string) $request->user()->id,
+            isset($validated['latitude']) ? (float) $validated['latitude'] : null,
+            isset($validated['longitude']) ? (float) $validated['longitude'] : null,
+            !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+            $validated['description'] ?? null,
+            isset($validated['base_version']) ? (int) $validated['base_version'] : null
+        );
+
+        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
+
+        return $this->created(
+            new ReportResource($report),
+            'Laporan umum checkpoint berhasil disimpan.'
+        );
+    }
+
+    /**
+     * POST /api/v1/sessions/{session}/checkpoints/{checkpoint}/general-report/complete
+     */
+    public function completeGeneral(
+        Request $request,
+        string $sessionId,
+        string $checkpointId
+    ): JsonResponse {
+        [$session, $checkpoint, $movement, $authError] = $this->resolveAndAuthorize(
+            $request,
+            $sessionId,
+            $checkpointId,
+            movementId: null,
+            isMutation: true
+        );
+
+        if ($authError) {
+            return $authError;
+        }
+
+        $report = $this->movementService->getOrCreateGeneralReport($session, $checkpoint, (string) $request->user()->id);
+
+        if (!$this->movementService->evaluateGeneralReportCompleteness($checkpoint, $report)) {
+            throw new \App\Exceptions\BusinessException(
+                'Laporan umum checkpoint belum lengkap. Seluruh field dan foto wajib tingkat checkpoint harus terisi.',
+                422,
+                'GENERAL_REPORT_INCOMPLETE'
+            );
+        }
+
+        $report->update(['status' => ReportStatus::COMPLETED]);
+        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
+
+        return $this->success(
+            new ReportResource($report),
+            'Laporan umum checkpoint berhasil diselesaikan.'
+        );
+    }
 
     /**
      * GET /api/v1/sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report
@@ -54,7 +232,7 @@ class ReportApiController extends ApiController
             (string) $request->user()->id
         );
 
-        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy']);
+        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
 
         return $this->success(
             new ReportResource($report),
@@ -84,14 +262,179 @@ class ReportApiController extends ApiController
         }
 
         $validated = $request->validate([
-            'fields'    => ['nullable', 'array'],
-            'latitude'  => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
-            'event_at'  => ['nullable', 'date'],
-            'photos'    => ['nullable', 'array'],
+            'base_version'   => ['nullable', 'integer', 'min:1'],
+            'action_key'     => ['nullable', 'string', 'max:50'],
+            'fields'         => ['nullable', 'array'],
+            'latitude'       => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude'      => ['nullable', 'numeric', 'between:-180,180'],
+            'event_at'       => ['nullable', 'date'],
+            'moved_quantity' => ['nullable', 'numeric', 'min:0', 'max:999999999.99', 'decimal:0,2'],
+            'description'    => ['nullable', 'string', 'max:1000'],
+            'photos'         => ['nullable', 'array'],
         ]);
 
         $fieldValues = $validated['fields'] ?? [];
+        $actionKey = $validated['action_key'] ?? null;
+
+        $existingReport = \App\Models\Report::where('movement_id', $movement->id)
+            ->where('session_checkpoint_id', $checkpoint->id)
+            ->first();
+        if ($existingReport && $existingReport->status === ReportStatus::COMPLETED) {
+            throw new \App\Exceptions\BusinessException('Laporan armada yang sudah berstatus COMPLETED tidak dapat diubah lagi.', 422, 'REPORT_ALREADY_COMPLETED');
+        }
+
+        // Snapshot validation: action_key must exist in template_snapshot or domain actions if specified
+        $snapshot = $checkpoint->template_snapshot;
+        $validActions = collect($snapshot['actions'] ?? [])->pluck('key')->all();
+        $fallbackActions = [
+            'preparation', 'persiapan_kapal', 'persiapan_port',
+            'ciqp',
+            'pbm_movement', 'perjalanan_pbm',
+            'discharge_equipment', 'kargo_mv',
+            'berthing', 'jadwal_sandar', 'sandar_longside',
+            'discharge', 'bongkar_mv', 'discharge_port',
+            'storage',
+            'lashing',
+            'cast_off',
+            'custom_inspection',
+            'cargo', 'muat_barang',
+            'vehicle', 'detail_kendaraan',
+            'truk_berangkat',
+            'documentation', 'surat_jalan',
+            'site_delivery', 'penerimaan_site',
+            'trigger_finance',
+            'operational',
+            'quantity',
+        ];
+        $validActions = array_unique(array_merge($validActions, $fallbackActions));
+
+        if ($actionKey !== null && !in_array(strtolower($actionKey), $validActions, true)) {
+            return $this->unprocessable("Bagian laporan '{$actionKey}' tidak valid untuk tahap ini.");
+        }
+
+        // Validate that all submitted fields exist in snapshot or are recognized domain aliases
+        $snapshotFields = collect($snapshot['fields'] ?? [])->keyBy('field_key');
+        $snapshotPhotoSlots = collect($snapshot['photo_slots'] ?? [])->keyBy('field_key');
+        $recognizedDomainKeys = [
+            'nama_mv', 'berth_id', 'storage_location_id', 'driver_id', 'driver_name',
+            'no_polisi', 'plat_nomor', 'nopol', 'cargo_condition',
+            'equipment_notes', 'barge_name', 'vessel_name',
+            'anchorage_arrival', 'mother_vessel_arrival', 'pbm_onboard',
+            'berthing_confirmed', 'cast_off_confirmed', 'laporan_sandar_confirmed',
+            'truck_departure', 'site_arrival',
+            'kesiapan_unit', 'equipment_sts', 'status_ciqp', 'ciqp_status', 'catatan_ciqp',
+            'waktu_mulai_ciqp', 'waktu_selesai_ciqp', 'instansi_ciqp',
+            'pbm_ke_anchorage', 'pbm_tiba_mother_vessel', 'pbm_onboard_mother_vessel',
+            'lokasi_discharge_equipment', 'jumlah_kargo_mv', 'nama_tongkang', 'kapasitas_tongkang',
+            'sandar_longside', 'status_bongkar', 'jumlah_dipindah_sesi', 'satuan', 'total_dipindah',
+            'barge_cast_off', 'equipment_port', 'dermaga_pelindo', 'jadwal_sandar_pelindo',
+            'waktu_sandar', 'jumlah_referensi_sts', 'jumlah_didischarge_sesi', 'status_discharge',
+            'lokasi_storage', 'status_custom_inspection', 'license_plate', 'packing_list_item',
+            'quantity_moved', 'truk_berangkat', 'nama_penerima_site', 'kondisi_barang', 'trigger_finance',
+        ];
+
+        foreach (array_keys($fieldValues) as $fk) {
+            $fieldDef = $snapshotFields->get((string) $fk) ?? $snapshotPhotoSlots->get((string) $fk);
+            $isDynamicOrAlias = str_starts_with((string) $fk, 'equipment_')
+                || str_starts_with((string) $fk, 'foto_equipment_')
+                || in_array((string) $fk, $recognizedDomainKeys, true);
+
+            if (!$fieldDef && !$isDynamicOrAlias) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Bidang data '{$fk}' tidak terdaftar pada template tahap ini.",
+                ], 422);
+            }
+        }
+
+        // Validate that all submitted photo slots exist in snapshot or are recognized dynamic/alias slots
+        $snapshotPhotoSlots = collect($snapshot['photo_slots'] ?? [])->keyBy('field_key');
+        $allPhotoKeys = [];
+        if ($request->hasFile('photos')) {
+            $allPhotoKeys = array_merge($allPhotoKeys, array_keys($request->file('photos')));
+        }
+        if (!empty($validated['photos']) && is_array($validated['photos'])) {
+            foreach ($validated['photos'] as $p) {
+                if (is_array($p) && !empty($p['field_key'])) {
+                    $allPhotoKeys[] = (string) $p['field_key'];
+                }
+            }
+        }
+
+        $recognizedPhotoSlots = [
+            'foto_surat_jalan_pod', 'foto_surat_jalan_ttd_cap', 'foto_truck_depan', 'foto_truck_samping',
+            'foto_sim_supir', 'foto_stnk', 'foto_stnk_truk', 'foto_lashing_truk', 'foto_truk_berangkat',
+            'foto_surat_jalan', 'foto_equipment', 'foto_equipment_lct', 'foto_ciqp_approval',
+            'foto_discharge_equipment', 'foto_kargo_mv', 'foto_sandar_longside', 'foto_progress_bongkar',
+            'foto_lashing_tongkang', 'foto_barge_cast_off', 'foto_crane_sling_prep', 'foto_berthing_pelindo',
+            'foto_discharge_port', 'foto_cargo_temporary_storage', 'foto_custom_inspection', 'foto_truk_depan',
+            'foto_truk_samping',
+        ];
+
+        foreach ($allPhotoKeys as $pk) {
+            $slotDef = $snapshotPhotoSlots->get((string) $pk);
+            $isDynamicOrAlias = str_starts_with((string) $pk, 'foto_equipment_')
+                || str_starts_with((string) $pk, 'equipment_')
+                || in_array((string) $pk, $recognizedPhotoSlots, true);
+            if (!$slotDef && !$isDynamicOrAlias) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Slot foto '{$pk}' tidak terdaftar pada template tahap ini.",
+                ], 422);
+            }
+        }
+
+        // Enforce gate_rule ciqp_cleared
+        $requiresCiqpCleared = false;
+        if ($actionKey !== null) {
+            $actionDef = collect($snapshot['actions'] ?? [])->firstWhere('key', $actionKey);
+            if (($actionDef['gate_rule'] ?? null) === 'ciqp_cleared' || in_array(strtolower($actionKey), ['perjalanan_pbm'], true)) {
+                $requiresCiqpCleared = true;
+            }
+        }
+        foreach (array_keys($fieldValues) as $fk) {
+            $def = $snapshotFields->get((string) $fk) ?? $snapshotPhotoSlots->get((string) $fk);
+            if (($def['gate_rule'] ?? null) === 'ciqp_cleared') {
+                $requiresCiqpCleared = true;
+                break;
+            }
+        }
+        foreach ($allPhotoKeys as $pk) {
+            $def = $snapshotPhotoSlots->get((string) $pk);
+            if (($def['gate_rule'] ?? null) === 'ciqp_cleared') {
+                $requiresCiqpCleared = true;
+                break;
+            }
+        }
+
+        if ($requiresCiqpCleared) {
+            $isClearedInPayload = in_array(strtoupper((string) ($fieldValues['status_ciqp'] ?? $fieldValues['ciqp_status'] ?? '')), ['CLEARED'], true);
+            $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->latest()->first();
+            $isClearedInDb = $ciqp && strtoupper((string) $ciqp->status) === 'CLEARED';
+
+            if (!$isClearedInPayload && !$isClearedInDb) {
+                $hasClearedInReport = \App\Models\ReportValue::whereHas('report', fn ($q) => $q->where('movement_id', $movement->id)->where('session_checkpoint_id', $checkpoint->id))
+                    ->whereIn('field_key', ['status_ciqp', 'ciqp_status'])
+                    ->whereRaw("UPPER(value) = 'CLEARED'")
+                    ->exists();
+
+                if (!$hasClearedInReport) {
+                    return response()->json([
+                        'success'    => false,
+                        'message'    => 'Proses ini terkunci karena CIQP belum berstatus CLEARED.',
+                        'error_code' => 'GATE_RULE_CIQP_NOT_CLEARED',
+                    ], 422);
+                }
+            }
+        }
+
+        // Role-based authorization for FieldWorker: must be assigned as PIC to this checkpoint
+        $allSubmittedKeys = array_unique(array_merge(array_keys($fieldValues), $allPhotoKeys));
+        $scopeError = $this->authorizePicResponsibilityScope($request, $checkpoint, $allSubmittedKeys, $actionKey);
+        if ($scopeError) {
+            return $scopeError;
+        }
+
         $photosData = [];
 
         // 1. Support multipart file uploads keyed by field_key
@@ -101,6 +444,7 @@ class ReportApiController extends ApiController
                     $path = $uploadedFile->store('reports/photos', 'public');
                     $photosData[] = [
                         'field_key'  => (string) $fieldKey,
+                        'action_key' => $actionKey,
                         'photo_url'  => Storage::disk('public')->url($path),
                         'taken_at'   => Carbon::now(),
                         'sort_order' => 0,
@@ -115,6 +459,8 @@ class ReportApiController extends ApiController
                 if (is_array($p) && !empty($p['photo_url'])) {
                     $photosData[] = [
                         'field_key'         => $p['field_key'] ?? (is_string($key) ? $key : null),
+                        'action_key'        => $p['action_key'] ?? $actionKey,
+                        'client_event_id'   => $p['client_event_id'] ?? null,
                         'template_field_id' => $p['template_field_id'] ?? null,
                         'photo_url'         => $p['photo_url'],
                         'caption'           => $p['caption'] ?? null,
@@ -126,19 +472,77 @@ class ReportApiController extends ApiController
             }
         }
 
+        // Interceptor for legacy clients: separate CHECKPOINT-scoped fields & photos
+        $snapshotMap = collect($checkpoint->template_snapshot['fields'] ?? [])
+            ->concat($checkpoint->template_snapshot['photo_slots'] ?? [])
+            ->keyBy('field_key');
+
+        $checkpointFields = [];
+        $movementFields = [];
+        foreach ($fieldValues as $k => $v) {
+            $fScope = $snapshotMap->get((string) $k)['scope'] ?? 'MOVEMENT';
+            if ($fScope === 'CHECKPOINT') {
+                $checkpointFields[$k] = $v;
+            } else {
+                $movementFields[$k] = $v;
+            }
+        }
+
+        $checkpointPhotos = [];
+        $movementPhotos = [];
+        foreach ($photosData as $p) {
+            $pk = $p['field_key'] ?? '';
+            $pScope = $snapshotMap->get((string) $pk)['scope'] ?? 'MOVEMENT';
+            if ($pScope === 'CHECKPOINT') {
+                $checkpointPhotos[] = $p;
+            } else {
+                $movementPhotos[] = $p;
+            }
+        }
+
+        if (!empty($checkpointFields) || !empty($checkpointPhotos)) {
+            \Illuminate\Support\Facades\Log::warning(
+                "[DEPRECATION WARNING] Legacy client submitted CHECKPOINT-scoped fields/photos to movement report endpoint. " .
+                "Redirecting to general checkpoint report. Planned removal: will return 422 FIELD_SCOPE_MISMATCH after transition period.",
+                [
+                    'checkpoint_id'     => $checkpoint->id,
+                    'movement_id'       => $movement->id,
+                    'user_id'           => $request->user()->id,
+                    'checkpoint_fields' => array_keys($checkpointFields),
+                    'checkpoint_photos' => array_column($checkpointPhotos, 'field_key'),
+                ]
+            );
+
+            $this->movementService->saveGeneralCheckpointReportData(
+                $session,
+                $checkpoint,
+                $checkpointFields,
+                $checkpointPhotos,
+                (string) $request->user()->id,
+                isset($validated['latitude']) ? (float) $validated['latitude'] : null,
+                isset($validated['longitude']) ? (float) $validated['longitude'] : null,
+                !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+                $validated['description'] ?? null,
+                null
+            );
+        }
+
         $report = $this->movementService->saveMovementReportData(
             $session,
             $checkpoint,
             $movement,
-            $fieldValues,
-            $photosData,
+            $movementFields,
+            $movementPhotos,
             (string) $request->user()->id,
             isset($validated['latitude']) ? (float) $validated['latitude'] : null,
             isset($validated['longitude']) ? (float) $validated['longitude'] : null,
             !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+            isset($validated['moved_quantity']) ? (float) $validated['moved_quantity'] : null,
+            $validated['description'] ?? null,
+            isset($validated['base_version']) ? (int) $validated['base_version'] : null,
         );
 
-        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy']);
+        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
 
         return $this->success(
             new ReportResource($report),
@@ -167,13 +571,128 @@ class ReportApiController extends ApiController
             return $authError;
         }
 
-        $report = $this->movementService->completeMovementReport($session, $checkpoint, $movement);
+        $validated = $request->validate([
+            'base_version' => ['nullable', 'integer', 'min:1'],
+        ]);
 
-        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy']);
+        $user = $request->user();
+        $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
+            ->where('user_id', $user->id)
+            ->first();
+        $isLead = (string) $checkpoint->pic_user_id === (string) $user->id
+            || ($picAssignment && $picAssignment->is_primary);
+        if (!$isLead) {
+            return $this->forbidden('Hanya Petugas PIC Utama yang berwenang menyelesaikan seluruh laporan armada.');
+        }
+
+        $report = $this->movementService->completeMovementReport(
+            $session,
+            $checkpoint,
+            $movement,
+            (string) $request->user()->id,
+            isset($validated['base_version']) ? (int) $validated['base_version'] : null
+        );
+
+        $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
 
         return $this->success(
             new ReportResource($report),
             'Laporan armada berhasil diselesaikan.'
+        );
+    }
+
+    /**
+     * GET /api/v1/sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress
+     */
+    public function getDischargeProgress(
+        Request $request,
+        string $sessionId,
+        string $checkpointId,
+        string $movementId
+    ): JsonResponse {
+        [$session, $checkpoint, $movement, $authError] = $this->resolveAndAuthorize(
+            $request,
+            $sessionId,
+            $checkpointId,
+            $movementId,
+            isMutation: false
+        );
+
+        if ($authError) {
+            return $authError;
+        }
+
+        $result = $this->movementService->getDischargeProgressLogs($session, $checkpoint, $movement);
+
+        return $this->success(
+            $result,
+            'Riwayat progress pembongkaran berhasil diambil.'
+        );
+    }
+
+    /**
+     * POST /api/v1/sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress
+     */
+    public function storeDischargeProgress(
+        Request $request,
+        string $sessionId,
+        string $checkpointId,
+        string $movementId
+    ): JsonResponse {
+        [$session, $checkpoint, $movement, $authError] = $this->resolveAndAuthorize(
+            $request,
+            $sessionId,
+            $checkpointId,
+            $movementId,
+            isMutation: true
+        );
+
+        if ($authError) {
+            return $authError;
+        }
+
+        $user = $request->user();
+        $isDirectPic = (string) $checkpoint->pic_user_id === (string) $user->id;
+        $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$isDirectPic && !$picAssignment) {
+            return $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.');
+        }
+
+        $validated = $request->validate([
+            'quantity'        => ['required', 'numeric', 'min:0.01', 'max:999999999.99'],
+            'event_at'        => ['nullable', 'date'],
+            'notes'           => ['nullable', 'string', 'max:1000'],
+            'client_event_id' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $log = $this->movementService->recordDischargeProgress(
+            $session,
+            $checkpoint,
+            $movement,
+            (float) $validated['quantity'],
+            !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+            $validated['notes'] ?? null,
+            (string) $request->user()->id,
+            $validated['client_event_id'] ?? null,
+        );
+
+        $summary = $this->movementService->getDischargeProgressLogs($session, $checkpoint, $movement);
+
+        return $this->created(
+            [
+                'log'            => [
+                    'id'              => (string) $log->id,
+                    'quantity'        => (float) $log->quantity,
+                    'event_at'        => $log->event_at?->toISOString(),
+                    'notes'           => $log->notes,
+                    'client_event_id' => $log->client_event_id,
+                ],
+                'total_quantity' => $summary['total_quantity'],
+            ],
+            'Progress bongkar berhasil dicatat.'
         );
     }
 
@@ -186,7 +705,7 @@ class ReportApiController extends ApiController
         Request $request,
         string $sessionId,
         string $checkpointId,
-        string $movementId,
+        ?string $movementId,
         bool $isMutation
     ): array {
         $session = ShippingSession::find($sessionId);
@@ -194,24 +713,23 @@ class ReportApiController extends ApiController
             return [null, null, null, $this->notFound('Sesi pengiriman tidak ditemukan.')];
         }
 
-        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser'])->find($checkpointId);
+        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser', 'pics.user'])->find($checkpointId);
         if (!$checkpoint || (string) $checkpoint->shipping_session_id !== (string) $session->id) {
             return [null, null, null, $this->notFound('Tahap checkpoint tidak ditemukan pada sesi pengiriman ini.')];
         }
 
-        // Domain verification: movement must be legal for this checkpoint & session
-        $movement = $this->movementService->resolveMovementForStage($session, $checkpoint, $movementId);
+        // Domain verification: movement must be legal for this checkpoint & session if specified
+        $movement = null;
+        if ($movementId !== null) {
+            $movement = $this->movementService->resolveMovementForStage($session, $checkpoint, $movementId);
+        }
 
         $user = $request->user();
         $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
         $isSupervisor = $user->hasRole(UserRole::Supervisor->value) || $user->hasRole('supervisor');
         $isStaff = $user->hasRole(UserRole::Staff->value) || $user->hasRole('staff');
 
-        if ($isSuperAdmin) {
-            return [$session, $checkpoint, $movement, null];
-        }
-
-        if ($isSupervisor || $isStaff) {
+        if ($isSuperAdmin || $isSupervisor || $isStaff) {
             if ($isMutation) {
                 return [null, null, null, $this->forbidden('Peran ini hanya memiliki hak akses lihat (read-only) untuk laporan.')];
             }
@@ -219,12 +737,97 @@ class ReportApiController extends ApiController
         }
 
         if ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            if ((string) $checkpoint->pic_user_id !== (string) $user->id) {
+            $isDirectPic = (string) $checkpoint->pic_user_id === (string) $user->id;
+            $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
+                ->where('user_id', $user->id)
+                ->first();
+
+            if (!$isDirectPic && !$picAssignment) {
                 return [null, null, null, $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.')];
             }
+
             return [$session, $checkpoint, $movement, null];
         }
 
         return [null, null, null, $this->forbidden('Anda tidak memiliki akses ke laporan armada ini.')];
     }
+
+    /**
+     * Authorize PIC responsibility scope for submitted fields and photos.
+     * Enforces:
+     * - User without a PIC assignment row is rejected with 403 (FORBIDDEN_NOT_PIC).
+     * - Action key is derived from template_fields per field_key (NOT trusted from client request).
+     * - Exact match only (case-insensitive), NO str_contains.
+     * - Any single field outside responsibility_scope rejects the entire request with 403 (FORBIDDEN_SCOPE).
+     */
+    private function authorizePicResponsibilityScope(
+        Request $request,
+        SessionCheckpoint $checkpoint,
+        array $fieldKeys,
+        ?string $clientActionKey = null
+    ): ?JsonResponse {
+        $user = $request->user();
+
+        $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$picAssignment && (string) $checkpoint->pic_user_id === (string) $user->id) {
+            $picAssignment = \App\Models\SessionCheckpointPic::firstOrCreate(
+                [
+                    'session_checkpoint_id' => $checkpoint->id,
+                    'user_id'               => $user->id,
+                ],
+                [
+                    'is_primary'            => true,
+                    'responsibility_scope'  => 'ALL',
+                ]
+            );
+        }
+
+        if (!$picAssignment) {
+            return response()->json([
+                'success'    => false,
+                'message'    => 'Anda tidak terdaftar sebagai petugas PIC pada tahap checkpoint ini.',
+                'error_code' => 'FORBIDDEN_NOT_PIC',
+            ], 403);
+        }
+
+        $userScope = strtoupper(trim((string) $picAssignment->responsibility_scope));
+        if ($userScope === 'ALL' || $picAssignment->is_primary) {
+            return null;
+        }
+
+        if (empty($fieldKeys)) {
+            return null;
+        }
+
+        $templateId = $checkpoint->checkpoint?->report_template_id;
+        $fieldDefs = \App\Models\TemplateField::whereIn('field_key', $fieldKeys)
+            ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
+            ->get()
+            ->keyBy('field_key');
+
+        $snapshotMap = collect($checkpoint->template_snapshot['fields'] ?? [])
+            ->concat($checkpoint->template_snapshot['photo_slots'] ?? [])
+            ->keyBy('field_key');
+
+        foreach ($fieldKeys as $fk) {
+            $fieldDef = $fieldDefs->get((string) $fk);
+            $actionKey = $fieldDef?->action_key
+                ?? ($snapshotMap->get((string) $fk)['action_key'] ?? null)
+                ?? \App\Services\SessionCheckpointService::inferActionKey((string) $fk);
+
+            if (strtoupper((string) $actionKey) !== $userScope) {
+                return response()->json([
+                    'success'    => false,
+                    'message'    => "Bidang data '{$fk}' berada pada wewenang '{$actionKey}', di luar wewenang PIC Anda ({$userScope}).",
+                    'error_code' => 'FORBIDDEN_SCOPE',
+                ], 403);
+            }
+        }
+
+        return null;
+    }
+
 }

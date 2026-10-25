@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\MovementStatus;
 use App\Enums\SessionCheckpointStatus;
 use App\Enums\ShippingSessionStatus;
 use App\Enums\SyncStatus;
 use App\Exceptions\BusinessException;
 use App\Models\Checkpoint;
 use App\Models\SessionCheckpoint;
+use App\Models\SessionCheckpointPic;
 use App\Models\ShippingSession;
+use App\Models\User;
+use App\Enums\UserStatus;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -46,40 +50,9 @@ class SessionCheckpointService extends BaseService
 
                 // Build immutable template snapshot from active master template
                 $template = $checkpoint->reportTemplates->sortByDesc('created_at')->first();
-                $snapshot = null;
+                $snapshot = $template ? self::buildTemplateSnapshotForTemplate($template) : null;
 
-                if ($template) {
-                    $fields = $template->templateFields->sortBy('sort_order');
-                    $formFields = [];
-                    $photoSlots = [];
-
-                    foreach ($fields as $field) {
-                        $fieldData = [
-                            'field_key'  => $field->field_key ?? $field->field_name,
-                            'label'      => $field->label ?? $field->field_name,
-                            'field_type' => $field->field_type,
-                            'required'   => (bool) $field->required,
-                            'options'    => $field->options,
-                            'sort_order' => (int) $field->sort_order,
-                        ];
-
-                        if ($field->field_type === 'photo') {
-                            $photoSlots[] = $fieldData;
-                        } else {
-                            $formFields[] = $fieldData;
-                        }
-                    }
-
-                    $snapshot = [
-                        'template_id'   => $template->id,
-                        'template_name' => $template->name,
-                        'version'       => 1,
-                        'fields'        => array_values($formFields),
-                        'photo_slots'   => array_values($photoSlots),
-                    ];
-                }
-
-                SessionCheckpoint::create([
+                $sc = SessionCheckpoint::create([
                     'shipping_session_id' => $session->id,
                     'checkpoint_id'       => $checkpoint->id,
                     'pic_user_id'         => $isFirst && !empty($initialAssignment['pic_user_id']) ? $initialAssignment['pic_user_id'] : null,
@@ -88,6 +61,16 @@ class SessionCheckpointService extends BaseService
                     'sync_status'         => SyncStatus::SYNCED,
                     'template_snapshot'   => $snapshot,
                 ]);
+
+                if ($isFirst && !empty($initialAssignment['pic_user_id'])) {
+                    \App\Models\SessionCheckpointPic::create([
+                        'session_checkpoint_id' => $sc->id,
+                        'user_id'               => $initialAssignment['pic_user_id'],
+                        'responsibility_scope'  => 'ALL',
+                        'is_primary'            => true,
+                        'assigned_at'           => $now,
+                    ]);
+                }
 
                 if ($isFirst) {
                     $firstCheckpoint = $checkpoint;
@@ -104,6 +87,159 @@ class SessionCheckpointService extends BaseService
     }
 
     /**
+     * Build an immutable template snapshot array for a ReportTemplate.
+     */
+    public static function buildTemplateSnapshotForTemplate(\App\Models\ReportTemplate $template): array
+    {
+        $fields = $template->templateFields()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->get();
+        $formFields = [];
+        $photoSlots = [];
+
+        $actionTitles = [
+            'persiapan_kapal'     => 'Persiapan Kapal & Unit',
+            'ciqp'                => 'CIQP Clearance',
+            'perjalanan_pbm'      => 'Perjalanan PBM',
+            'discharge_equipment' => 'Discharge Equipment',
+            'kargo_mv'            => 'Kargo on Mother Vessel',
+            'sandar_longside'     => 'Sandar Longside',
+            'bongkar_mv'          => 'Bongkar MV ke Tongkang',
+            'lashing'             => 'Pemeriksaan Lashing',
+            'cast_off'            => 'Barge Cast Off',
+
+            'persiapan_port'      => 'Persiapan Port',
+            'jadwal_sandar'       => 'Jadwal Sandar Pelindo',
+            'berthing'            => 'Berthing & Sandar',
+            'discharge_port'      => 'Pembongkaran (Discharge Port)',
+            'storage'             => 'Temporary Storage Area',
+
+            'custom_inspection'   => 'Custom Inspection',
+            'detail_kendaraan'    => 'Detail Kendaraan & Driver',
+            'muat_barang'         => 'Muat Barang ke Truk',
+            'truk_berangkat'      => 'Truk Berangkat',
+            'surat_jalan'         => 'Dokumentasi & Surat Jalan',
+
+            'penerimaan_site'     => 'Penerimaan Site & POD',
+            'trigger_finance'     => 'Trigger Finance',
+
+            'preparation'         => 'Persiapan & Peralatan',
+            'operational'         => 'Data Operasional',
+            'quantity'            => 'Kuantitas & Muatan',
+            'documentation'       => 'Dokumentasi & Surat Jalan',
+        ];
+
+        $actionsMap = [];
+
+        foreach ($fields as $field) {
+            $actionKey = !empty($field->action_key)
+                ? $field->action_key
+                : self::inferActionKey($field->field_key ?? $field->field_name);
+
+            if (!isset($actionsMap[$actionKey])) {
+                $actionsMap[$actionKey] = [
+                    'key'           => $actionKey,
+                    'title'         => $actionTitles[$actionKey] ?? ucwords(str_replace('_', ' ', $actionKey)),
+                    'scope'         => $field->scope ?? 'MOVEMENT',
+                    'movement_type' => $field->movement_type,
+                    'is_repeatable' => (bool) $field->is_repeatable,
+                    'gate_rule'     => $field->gate_rule,
+                    'fields'        => [],
+                    'photo_slots'   => [],
+                ];
+            } elseif (!empty($field->gate_rule)) {
+                $actionsMap[$actionKey]['gate_rule'] = $field->gate_rule;
+            }
+
+            $isReq = (bool) ($field->is_required ?? $field->required);
+            $fieldData = [
+                'id'             => $field->id,
+                'field_key'      => $field->field_key ?? $field->field_name,
+                'action_key'     => $actionKey,
+                'scope'          => $field->scope ?? 'MOVEMENT',
+                'movement_type'  => $field->movement_type,
+                'label'          => $field->label ?? $field->field_name,
+                'field_type'     => $field->field_type,
+                'input_type'     => $field->input_type ?? $field->field_type,
+                'required'       => $isReq,
+                'is_required'    => $isReq,
+                'allow_multiple' => (bool) $field->allow_multiple,
+                'is_repeatable'  => (bool) $field->is_repeatable,
+                'options'        => $field->options,
+                'options_source' => $field->options_source,
+                'options_json'   => $field->options_json ?? $field->options,
+                'gate_rule'      => $field->gate_rule,
+                'sort_order'     => (int) $field->sort_order,
+            ];
+
+            if ($field->input_type === 'photo_multi' || $field->field_type === 'photo') {
+                $fieldData['min_photos'] = $isReq ? 1 : 0;
+                $fieldData['max_photos'] = $field->allow_multiple ? null : 1;
+                $photoSlots[] = $fieldData;
+                $actionsMap[$actionKey]['photo_slots'][] = $fieldData;
+            } else {
+                $formFields[] = $fieldData;
+                $actionsMap[$actionKey]['fields'][] = $fieldData;
+            }
+        }
+
+        // Keep only actions that have fields or photo slots
+        $activeActions = array_values(array_filter($actionsMap, fn ($a) => !empty($a['fields']) || !empty($a['photo_slots'])));
+
+        return [
+            'template_id'   => $template->id,
+            'template_name' => $template->name,
+            'version'       => 3,
+            'actions'       => $activeActions,
+            'fields'        => array_values($formFields),
+            'photo_slots'   => array_values($photoSlots),
+        ];
+    }
+
+    /**
+     * Helper to infer action_key based on field key naming heuristics.
+     */
+    public static function inferActionKey(string $key): string
+    {
+        $k = strtolower($key);
+        if (str_contains($k, 'prep') || str_contains($k, 'equipment')) {
+            return 'preparation';
+        }
+        if (str_contains($k, 'ciqp')) {
+            return 'ciqp';
+        }
+        if (str_contains($k, 'pbm') || str_contains($k, 'anchorage')) {
+            return 'pbm_movement';
+        }
+        if (str_contains($k, 'berth') || str_contains($k, 'sandar')) {
+            return 'berthing';
+        }
+        if (str_contains($k, 'discharge') || str_contains($k, 'bongkar')) {
+            return 'discharge';
+        }
+        if (str_contains($k, 'lashing')) {
+            return 'lashing';
+        }
+        if (str_contains($k, 'cast_off') || str_contains($k, 'closing')) {
+            return 'cast_off';
+        }
+        if (str_contains($k, 'truck') || str_contains($k, 'truk') || str_contains($k, 'driver') || str_contains($k, 'supir') || str_contains($k, 'polisi') || str_contains($k, 'stnk') || str_contains($k, 'sim')) {
+            return 'vehicle';
+        }
+        if (str_contains($k, 'qty') || str_contains($k, 'quantity') || str_contains($k, 'tonase') || str_contains($k, 'cargo') || str_contains($k, 'barang') || str_contains($k, 'packing')) {
+            return 'cargo';
+        }
+        if (str_contains($k, 'surat_jalan') || str_contains($k, 'pod') || str_contains($k, 'site') || str_contains($k, 'penerima')) {
+            return 'site_delivery';
+        }
+        if (str_contains($k, 'berkas') || str_contains($k, 'doc')) {
+            return 'documentation';
+        }
+        return 'operational';
+    }
+
+    /**
      * Assign PIC to a session checkpoint.
      *
      * @throws BusinessException
@@ -111,17 +247,55 @@ class SessionCheckpointService extends BaseService
     public function assignCheckpoint(
         SessionCheckpoint $sessionCheckpoint,
         string $picUserId,
+        string $scope = 'ALL',
+        bool $isPrimary = true,
     ): void {
-        if ($sessionCheckpoint->status === SessionCheckpointStatus::COMPLETED) {
-            throw new BusinessException(
-                'Completed checkpoint stages cannot have their PIC changed.'
-            );
-        }
+        DB::transaction(function () use ($sessionCheckpoint, $picUserId, $scope, $isPrimary) {
+            $lockedCheckpoint = SessionCheckpoint::where('id', $sessionCheckpoint->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $sessionCheckpoint->update([
-            'pic_user_id' => $picUserId,
-        ]);
+            $user = User::find($picUserId);
+            $isActive = $user && ($user->status === UserStatus::Active || (is_string($user->status) && $user->status === 'active'));
+            if (!$isActive) {
+                throw new BusinessException('Petugas PIC tidak ditemukan atau akun sedang tidak aktif.');
+            }
+
+            if ($lockedCheckpoint->status === SessionCheckpointStatus::COMPLETED) {
+                throw new BusinessException(
+                    'Completed checkpoint stages cannot have their PIC changed.'
+                );
+            }
+
+            if ($isPrimary) {
+                // Unset previous primary flags on this checkpoint to preserve single primary invariant
+                SessionCheckpointPic::where('session_checkpoint_id', $lockedCheckpoint->id)
+                    ->where('user_id', '!=', $picUserId)
+                    ->update(['is_primary' => false]);
+
+                $lockedCheckpoint->update([
+                    'pic_user_id' => $picUserId,
+                ]);
+            } elseif (empty($lockedCheckpoint->pic_user_id)) {
+                $lockedCheckpoint->update([
+                    'pic_user_id' => $picUserId,
+                ]);
+            }
+
+            SessionCheckpointPic::updateOrCreate(
+                [
+                    'session_checkpoint_id' => $lockedCheckpoint->id,
+                    'user_id'               => $picUserId,
+                ],
+                [
+                    'responsibility_scope'  => $scope,
+                    'is_primary'            => $isPrimary,
+                    'assigned_at'           => Carbon::now(),
+                ]
+            );
+        });
     }
+
 
     /**
      * Complete the active checkpoint and auto-activate the next checkpoint in sequence.
@@ -164,8 +338,43 @@ class SessionCheckpointService extends BaseService
                 );
             }
 
-            // Verify that physical movements are registered and have completed reports
             $movementService = app(MovementService::class);
+
+            // 1. Validasi Laporan Umum (Scope CHECKPOINT)
+            $generalReport = \App\Models\Report::where('session_checkpoint_id', $lockedCheckpoint->id)
+                ->whereNull('movement_id')
+                ->first();
+
+            $hasRequiredCheckpointFields = collect($lockedCheckpoint->template_snapshot['fields'] ?? [])
+                ->concat($lockedCheckpoint->template_snapshot['photo_slots'] ?? [])
+                ->contains(fn($item) => ($item['scope'] ?? 'MOVEMENT') === 'CHECKPOINT' && !empty($item['required']));
+
+            if ($hasRequiredCheckpointFields) {
+                if (!$generalReport || !$movementService->evaluateGeneralReportCompleteness($lockedCheckpoint, $generalReport)) {
+                    throw new BusinessException(
+                        'Laporan umum (tingkat checkpoint) belum selesai. Harap lengkapi seluruh field dan foto wajib sebelum menyelesaikan tahap ini.',
+                        422,
+                        'GENERAL_REPORT_NOT_COMPLETED'
+                    );
+                }
+            }
+
+            // 2. Validasi Gate ciqp_cleared jika ada
+            $hasCiqpGate = collect($lockedCheckpoint->template_snapshot['actions'] ?? [])
+                ->contains(fn($a) => ($a['gate_rule'] ?? null) === 'ciqp_cleared');
+
+            if ($hasCiqpGate) {
+                $ciqpRecord = \App\Models\CiqpRecord::where('session_checkpoint_id', $lockedCheckpoint->id)->first();
+                if (!$ciqpRecord || $ciqpRecord->status !== 'CLEARED') {
+                    throw new BusinessException(
+                        'Tahap ini membutuhkan CIQP Clearance dengan status CLEARED sebelum dapat diselesaikan.',
+                        422,
+                        'CIQP_NOT_CLEARED'
+                    );
+                }
+            }
+
+            // 3. Validasi Armada Fisik (Movements)
             $movements = $movementService->resolveMovementsForCheckpoint($session, $lockedCheckpoint);
 
             if ($movements->isEmpty()) {
@@ -174,7 +383,51 @@ class SessionCheckpointService extends BaseService
                 );
             }
 
-            foreach ($movements as $mov) {
+            $activeMovements = $movements->filter(fn ($m) => $m->status !== MovementStatus::CANCELLED);
+            if ($activeMovements->isEmpty()) {
+                throw new BusinessException(
+                    'Tidak bisa menyelesaikan tahap ini karena seluruh armada fisik berstatus CANCELLED. Minimal harus ada 1 armada aktif yang selesai.'
+                );
+            }
+
+            // 4. Validasi Lashing (Step 1 & Step 3)
+            if ($currentSeq === 1 || $currentSeq === 3) {
+                foreach ($activeMovements as $mov) {
+                    $lashing = \App\Models\Lashing::where('movement_id', $mov->id)->first();
+                    if ($lashing && $lashing->status !== 'DONE') {
+                        throw new BusinessException(
+                            "Pemeriksaan lashing untuk armada '{$mov->movement_name}' belum selesai (status: {$lashing->status}). Status harus DONE.",
+                            422,
+                            'LASHING_NOT_DONE'
+                        );
+                    }
+                }
+            }
+
+            // 5. Validasi Bongkar / Discharge (Step 1 bongkar_mv & Step 2 discharge_port)
+            if ($currentSeq === 1 || $currentSeq === 2) {
+                foreach ($activeMovements as $mov) {
+                    $movReport = \App\Models\Report::where('session_checkpoint_id', $lockedCheckpoint->id)
+                        ->where('movement_id', $mov->id)
+                        ->with('reportValues')
+                        ->first();
+
+                    if ($movReport) {
+                        $targetKey = $currentSeq === 1 ? 'status_bongkar' : 'status_discharge';
+                        $statusVal = $movReport->reportValues->firstWhere('field_key', $targetKey)?->value;
+                        if ($statusVal !== null && strtoupper(trim($statusVal)) !== 'FINISHED') {
+                            throw new BusinessException(
+                                "Status operasional bongkar untuk armada '{$mov->movement_name}' belum selesai ({$statusVal}). Status harus FINISHED.",
+                                422,
+                                'DISCHARGE_NOT_FINISHED'
+                            );
+                        }
+                    }
+                }
+            }
+
+            // 6. Validasi Laporan Tiap Armada Aktif Harus COMPLETED
+            foreach ($activeMovements as $mov) {
                 $report = \App\Models\Report::where('session_checkpoint_id', $lockedCheckpoint->id)
                     ->where('movement_id', $mov->id)
                     ->first();
@@ -217,7 +470,102 @@ class SessionCheckpointService extends BaseService
                 $session->update([
                     'status' => ShippingSessionStatus::DELIVERED,
                 ]);
+
+                // Idempotently trigger Finance settlement report
+                try {
+                    $this->triggerFinanceSettlement(
+                        $session,
+                        (string) ($lockedCheckpoint->pic_user_id ?? $session->created_by),
+                        'Otomatis dipicu saat penyelesaian Step 4 (Site)'
+                    );
+                } catch (\Throwable $e) {
+                    // Log or preserve exception without blocking delivery if already processed
+                }
             }
+        });
+    }
+
+    /**
+     * Trigger Finance settlement report idempotently for a completed shipping session.
+     *
+     * @return array{status: string, triggered_at: string, message: string}
+     *
+     * @throws BusinessException
+     */
+    public function triggerFinanceSettlement(
+        ShippingSession $session,
+        string $userId,
+        ?string $notes = null
+    ): array {
+        return DB::transaction(function () use ($session, $userId, $notes) {
+            $lockedSession = ShippingSession::where('id', $session->id)->lockForUpdate()->firstOrFail();
+
+            // 1. Idempotency guard: return existing timestamp if already triggered
+            if ($lockedSession->finance_triggered_at !== null) {
+                return [
+                    'status'       => 'ALREADY_TRIGGERED',
+                    'triggered_at' => $lockedSession->finance_triggered_at->toISOString(),
+                    'message'      => 'Laporan finance sudah pernah dipicu sebelumnya.',
+                ];
+            }
+
+            // 2. Validate Step 4 checkpoint
+            $step4 = SessionCheckpoint::where('shipping_session_id', $lockedSession->id)
+                ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 4))
+                ->first();
+
+            if (!$step4) {
+                throw new BusinessException('Tahap Site (Step 4) tidak ditemukan pada sesi pengiriman ini.', 422);
+            }
+
+            $movementService = app(MovementService::class);
+            $movements = $movementService->resolveMovementsForCheckpoint($lockedSession, $step4);
+
+            if ($movements->isEmpty()) {
+                throw new BusinessException('Trigger Finance ditolak: belum ada armada terdaftar pada tahap Site.', 422);
+            }
+
+            foreach ($movements as $mov) {
+                $report = \App\Models\Report::where('session_checkpoint_id', $step4->id)
+                    ->where('movement_id', $mov->id)
+                    ->with(['photos', 'reportValues'])
+                    ->first();
+
+                if (!$report) {
+                    throw new BusinessException("Trigger Finance ditolak: armada '{$mov->movement_name}' belum memiliki laporan Site.", 422);
+                }
+
+                $hasPod = $report->photos->contains(function ($p) {
+                    $slotKey = strtolower((string) ($p->field_key ?? $p->templateField?->field_key ?? ''));
+                    return str_contains($slotKey, 'pod') || str_contains($slotKey, 'surat_jalan');
+                });
+
+                if (!$hasPod) {
+                    throw new BusinessException('Trigger Finance ditolak: foto surat jalan bertanda tangan penerima / POD belum tersedia.', 422);
+                }
+
+                $hasRecipient = $report->reportValues->contains(function ($rv) {
+                    $k = strtolower((string) ($rv->field_key ?? ''));
+                    return (str_contains($k, 'penerima') || $k === 'nama_penerima') && !empty($rv->value);
+                });
+
+                if (!$hasRecipient) {
+                    throw new BusinessException('Trigger Finance ditolak: nama penerima barang di lokasi site belum terisi.', 422);
+                }
+            }
+
+            $now = Carbon::now()->startOfSecond();
+            $lockedSession->update([
+                'finance_triggered_at' => $now,
+                'finance_triggered_by' => $userId,
+                'finance_notes'        => $notes ?? 'Pemicu penyelesaian finance.',
+            ]);
+
+            return [
+                'status'       => 'TRIGGERED',
+                'triggered_at' => $lockedSession->fresh()->finance_triggered_at?->toISOString() ?? $now->toISOString(),
+                'message'      => 'Laporan finance berhasil dipicu.',
+            ];
         });
     }
 }
