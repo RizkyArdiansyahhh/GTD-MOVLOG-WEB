@@ -494,7 +494,8 @@ class MovementService extends BaseService
 
             if ($pId && $photoMap->has($pId) && !$photoMap->get($pId)->isEmpty()) {
                 $hasPhoto = true;
-            } elseif ($pKey) {
+            }
+            if (!$hasPhoto && $pKey) {
                 $hasPhoto = $report->photos->contains(fn($p) => ($p->templateField?->field_key ?? $p->field_key) === $pKey);
             }
 
