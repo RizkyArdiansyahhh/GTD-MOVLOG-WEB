@@ -506,4 +506,336 @@ class GeneralReportRefactorVerificationTest extends TestCase
         $this->step3->refresh();
         $this->assertEquals(\App\Enums\SessionCheckpointStatus::COMPLETED, $this->step3->status);
     }
+
+    /**
+     * Test 8: ready_to_complete rules for Step 2 (discharge FINISHED) and Step 4.
+     */
+    public function test_ready_to_complete_rules_for_step2_and_step4(): void
+    {
+        // 1. Setup completed Step 1
+        $this->step1->update(['status' => \App\Enums\SessionCheckpointStatus::COMPLETED->value]);
+
+        // 2. Setup Step 2 (Pelindo / Discharge)
+        $this->step2->update([
+            'status'      => 'in_progress',
+            'pic_user_id' => $this->workerPicAll->id,
+        ]);
+        SessionCheckpointPic::firstOrCreate([
+            'session_checkpoint_id' => $this->step2->id,
+            'user_id'               => $this->workerPicAll->id,
+        ], [
+            'responsibility_scope'  => 'ALL',
+            'is_primary'            => true,
+            'assigned_at'           => now(),
+        ]);
+
+        $step2TemplateId = $this->step2->report_template_id ?? \App\Models\ReportTemplate::where('checkpoint_id', $this->step2->checkpoint_id)->value('id');
+
+        // Movement report for tongkang at Step 2 with status_discharge = PENDING
+        $movReport = Report::create([
+            'session_checkpoint_id' => $this->step2->id,
+            'report_template_id'    => $step2TemplateId,
+            'report_type'           => ReportType::Movement,
+            'movement_id'           => $this->tongkang1->id,
+            'scope'                 => 'MOVEMENT',
+            'status'                => ReportStatus::IN_PROGRESS,
+            'created_by'            => $this->workerPicAll->id,
+        ]);
+        $tfDischarge = TemplateField::where('field_key', 'status_discharge')->first();
+        $movReport->reportValues()->create([
+            'field_key'         => 'status_discharge',
+            'value'             => 'PENDING',
+            'template_field_id' => $tfDischarge?->id,
+        ]);
+
+        // 1. General report for Step 2 requires equipment_port & foto_crane_sling_prep
+        $genBlocked = false;
+        try {
+            $this->checkpointService->completeCheckpoint($this->step2);
+        } catch (\App\Exceptions\BusinessException $e) {
+            $this->assertEquals('GENERAL_REPORT_NOT_COMPLETED', $e->getErrorCode());
+            $genBlocked = true;
+        }
+        $this->assertTrue($genBlocked, 'Step 2 must reject completion when general report is incomplete');
+
+        // Populate required Step 2 general report
+        $tfPort = TemplateField::where('field_key', 'equipment_port')->first();
+        $tfCranePhoto = TemplateField::where('field_key', 'foto_crane_sling_prep')->first();
+
+        $genReport2 = Report::create([
+            'session_checkpoint_id' => $this->step2->id,
+            'report_template_id'    => $step2TemplateId,
+            'report_type'           => ReportType::Checkpoint,
+            'movement_id'           => null,
+            'scope'                 => 'CHECKPOINT',
+            'status'                => ReportStatus::IN_PROGRESS,
+            'created_by'            => $this->workerPicAll->id,
+        ]);
+        $genReport2->reportValues()->create([
+            'field_key'         => 'equipment_port',
+            'value'             => json_encode(['Crane', 'Sling', 'Hook']),
+            'template_field_id' => $tfPort?->id,
+        ]);
+        $genReport2->photos()->create([
+            'field_key'         => 'foto_crane_sling_prep',
+            'photo_path'        => 'photos/crane.jpg',
+            'photo_url'         => 'https://s3/crane.jpg',
+            'template_field_id' => $tfCranePhoto?->id,
+        ]);
+
+        // 2. Now test discharge status: with status_discharge = PENDING, completion must fail
+        $dischargeBlocked = false;
+        try {
+            $this->checkpointService->completeCheckpoint($this->step2);
+        } catch (\App\Exceptions\BusinessException $e) {
+            $this->assertEquals('DISCHARGE_NOT_FINISHED', $e->getErrorCode());
+            $dischargeBlocked = true;
+        }
+        $this->assertTrue($dischargeBlocked, 'Step 2 must reject completion when status_discharge is not FINISHED');
+
+        // Update status_discharge to FINISHED and mark movement report COMPLETED
+        $movReport->reportValues()->where('field_key', 'status_discharge')->update(['value' => 'FINISHED']);
+        $movReport->update(['status' => ReportStatus::COMPLETED]);
+
+        // Complete Step 2 succeeds
+        $this->checkpointService->completeCheckpoint($this->step2);
+        $this->step2->refresh();
+        $this->assertEquals(\App\Enums\SessionCheckpointStatus::COMPLETED, $this->step2->status);
+
+        // 3. Setup completed Step 3 and active Step 4
+        // Create truck at Step 3 before marking Step 3 as completed
+        $truk = $this->movementService->createMovement($this->session, $this->step3, [
+            'movement_name' => 'Truk Site 1',
+            'movement_type' => 'TRUCK',
+        ], $this->workerPicAll->id);
+
+        $this->step3->update(['status' => \App\Enums\SessionCheckpointStatus::COMPLETED->value]);
+        $this->step4->update([
+            'status'      => 'in_progress',
+            'pic_user_id' => $this->workerPicAll->id,
+        ]);
+        SessionCheckpointPic::firstOrCreate([
+            'session_checkpoint_id' => $this->step4->id,
+            'user_id'               => $this->workerPicAll->id,
+        ], [
+            'responsibility_scope'  => 'ALL',
+            'is_primary'            => true,
+            'assigned_at'           => now(),
+        ]);
+
+        $step4TemplateId = $this->step4->report_template_id ?? \App\Models\ReportTemplate::where('checkpoint_id', $this->step4->checkpoint_id)->value('id');
+
+        $trukReport4 = Report::create([
+            'session_checkpoint_id' => $this->step4->id,
+            'report_template_id'    => $step4TemplateId,
+            'report_type'           => ReportType::Movement,
+            'movement_id'           => $truk->id,
+            'scope'                 => 'MOVEMENT',
+            'status'                => ReportStatus::COMPLETED,
+            'created_by'            => $this->workerPicAll->id,
+        ]);
+
+        // Complete Step 4 succeeds
+        $this->checkpointService->completeCheckpoint($this->step4);
+        $this->step4->refresh();
+        $this->assertEquals(\App\Enums\SessionCheckpointStatus::COMPLETED, $this->step4->status);
+    }
+
+    /**
+     * Test 9: Mixed request with one field outside scope is atomically rejected with 403 FORBIDDEN_SCOPE.
+     */
+    public function test_mixed_request_with_one_field_outside_scope_is_atomically_rejected_with_403(): void
+    {
+        // Worker assigned ONLY to CIQP scope attempts to submit both CIQP and equipment_sts (persiapan_kapal)
+        Sanctum::actingAs($this->workerPicDokumentasi);
+
+        $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report", [
+            'fields' => [
+                'status_ciqp'   => 'CLEARED',
+                'equipment_sts' => ['Crane', 'Sling'],
+            ],
+        ]);
+
+        $response->assertStatus(403)
+            ->assertJson([
+                'success'    => false,
+                'error_code' => 'FORBIDDEN_SCOPE',
+            ]);
+
+        // Verify neither field was saved (atomic rejection)
+        $generalReport = Report::where('session_checkpoint_id', $this->step1->id)->whereNull('movement_id')->first();
+        if ($generalReport) {
+            $this->assertNull($generalReport->reportValues()->where('field_key', 'status_ciqp')->first());
+            $this->assertNull($generalReport->reportValues()->where('field_key', 'equipment_sts')->first());
+        }
+    }
+
+    /**
+     * Test 10: /general-report/complete uses active ciqp_records and returns 422 when required items are missing.
+     */
+    public function test_general_report_complete_uses_active_ciqp_records_and_returns_422_when_required_items_missing(): void
+    {
+        Sanctum::actingAs($this->workerPicAll);
+
+        // 1. CIQP record is PENDING
+        CiqpRecord::updateOrCreate([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+        ], [
+            'status'     => 'PENDING',
+            'created_by' => $this->workerPicAll->id,
+        ]);
+
+        $responsePending = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report/complete");
+        $responsePending->assertStatus(422)
+            ->assertJson([
+                'success'    => false,
+                'error_code' => 'GENERAL_REPORT_INCOMPLETE',
+            ]);
+
+        // 2. Mark CIQP record as CLEARED, but required checkpoint fields are still missing
+        CiqpRecord::where('session_checkpoint_id', $this->step1->id)->update([
+            'status'     => 'CLEARED',
+            'cleared_at' => now(),
+        ]);
+
+        $responseMissingFields = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report/complete");
+        $responseMissingFields->assertStatus(422)
+            ->assertJson([
+                'success'    => false,
+                'error_code' => 'GENERAL_REPORT_INCOMPLETE',
+            ]);
+
+        // 3. Populate all required fields and photos
+        $snapshot = $this->step1->template_snapshot;
+        $checkpointFields = [];
+        $checkpointPhotos = [];
+
+        foreach ($snapshot['fields'] ?? [] as $f) {
+            if (($f['scope'] ?? 'MOVEMENT') === 'CHECKPOINT' && !empty($f['required'])) {
+                $fKey = $f['field_key'];
+                if ($fKey === 'status_ciqp' || $fKey === 'ciqp_status') {
+                    $checkpointFields[$fKey] = 'CLEARED';
+                } else {
+                    $checkpointFields[$fKey] = match ($f['field_type']) {
+                        'checklist', 'multiselect' => ['Bea Cukai', 'Imigrasi'],
+                        'milestone'                => now()->toIso8601String(),
+                        'datetime'                 => now()->toDateTimeString(),
+                        'dropdown'                 => ($f['options'] ?? ['CLEARED'])[0] ?? 'CLEARED',
+                        default                    => 'CLEARED',
+                    };
+                }
+            }
+        }
+
+        foreach ($snapshot['photo_slots'] ?? [] as $p) {
+            if (($p['scope'] ?? 'MOVEMENT') === 'CHECKPOINT' && !empty($p['required'])) {
+                $checkpointPhotos[] = [
+                    'field_key'  => $p['field_key'],
+                    'photo_url'  => 'https://s3/valid.jpg',
+                    'photo_path' => 'photos/valid.jpg',
+                    'caption'    => 'Valid Photo',
+                ];
+            }
+        }
+
+        $this->movementService->saveGeneralCheckpointReportData(
+            $this->session,
+            $this->step1,
+            $checkpointFields,
+            $checkpointPhotos,
+            $this->workerPicAll->id
+        );
+
+        $responseSuccess = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report/complete");
+        $responseSuccess->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data'    => [
+                    'status' => 'completed',
+                ],
+            ]);
+    }
+
+    /**
+     * Test 11: Missing required photo strictly keeps general report incomplete.
+     */
+    public function test_missing_required_photo_strictly_keeps_general_report_incomplete(): void
+    {
+        Sanctum::actingAs($this->workerPicAll);
+
+        CiqpRecord::updateOrCreate([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+        ], [
+            'status'     => 'CLEARED',
+            'cleared_at' => now(),
+            'created_by' => $this->workerPicAll->id,
+        ]);
+
+        $snapshot = $this->step1->template_snapshot;
+        $checkpointFields = [];
+
+        foreach ($snapshot['fields'] ?? [] as $f) {
+            if (($f['scope'] ?? 'MOVEMENT') === 'CHECKPOINT' && !empty($f['required'])) {
+                $checkpointFields[$f['field_key']] = match ($f['field_type']) {
+                    'checklist', 'multiselect' => ['Bea Cukai'],
+                    'milestone'                => now()->toIso8601String(),
+                    'datetime'                 => now()->toDateTimeString(),
+                    'dropdown'                 => ($f['options'] ?? ['CLEARED'])[0] ?? 'CLEARED',
+                    default                    => 'CLEARED',
+                };
+            }
+        }
+
+        // Save fields WITHOUT required photos
+        $report = $this->movementService->saveGeneralCheckpointReportData(
+            $this->session,
+            $this->step1,
+            $checkpointFields,
+            [], // Empty photos
+            $this->workerPicAll->id
+        );
+
+        $this->assertFalse(
+            $this->movementService->evaluateGeneralReportCompleteness($this->step1, $report),
+            'General report without required photos must be evaluated as incomplete'
+        );
+
+        $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report/complete");
+        $response->assertStatus(422)
+            ->assertJson([
+                'success'    => false,
+                'error_code' => 'GENERAL_REPORT_INCOMPLETE',
+            ]);
+    }
+
+    /**
+     * Test 12: Migrations up and down are fully reversible and idempotent.
+     */
+    public function test_migrations_up_and_down_are_reversible_and_idempotent(): void
+    {
+        $dbName = DB::connection()->getDatabaseName();
+        $this->assertSame('lms_db_testing', $dbName, "Migration rollback test MUST ONLY execute on 'lms_db_testing'!");
+
+        // 1. Rollback the latest 2 packing list migrations + schema hardening + 2 refactor migrations
+        $this->artisan('migrate:rollback', ['--step' => 5])->assertSuccessful();
+
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('reports', 'scope'));
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('checkpoint_general_report_backfills'));
+
+        // 2. Re-apply the migrations
+        $this->artisan('migrate')->assertSuccessful();
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('reports', 'scope'));
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('checkpoint_general_report_backfills'));
+
+        // Verify CHECK constraint is back
+        $constraintExists = DB::selectOne("
+            SELECT COUNT(*) as count 
+            FROM information_schema.check_constraints 
+            WHERE constraint_name = 'chk_report_scope_and_target'
+        ");
+        $this->assertEquals(1, $constraintExists->count);
+    }
 }

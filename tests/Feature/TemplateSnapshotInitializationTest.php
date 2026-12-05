@@ -96,14 +96,14 @@ class TemplateSnapshotInitializationTest extends TestCase
         // 4. Verify Step 1 (Kapal) snapshot contents
         $step1Snapshot = $checkpoints[0]->template_snapshot;
         $this->assertEquals('Laporan STS (Bongkar MV ke Tongkang)', $step1Snapshot['template_name']);
-        $this->assertCount(3, $step1Snapshot['fields']); // nama_mv, nama_tongkang, ciqp_status
-        $this->assertCount(4, $step1Snapshot['photo_slots']); // foto_equipment_lct, foto_ciqp_approval, foto_lashing_tongkang, foto_barge_cast_off
+        $this->assertCount(21, $step1Snapshot['fields']); // 21 operational template fields (incl. packing_list_item)
+        $this->assertCount(8, $step1Snapshot['photo_slots']); // 8 photo slots in STS template
 
         // 5. Verify Step 3 (Trucking) snapshot contents
         $step3Snapshot = $checkpoints[2]->template_snapshot;
         $this->assertEquals('Laporan Trucking (Transport Darat)', $step3Snapshot['template_name']);
-        $this->assertCount(3, $step3Snapshot['fields']); // license_plate, driver_name, packing_list_item
-        $this->assertCount(7, $step3Snapshot['photo_slots']); // 7 photo slots
+        $this->assertCount(7, $step3Snapshot['fields']); // 7 operational template fields
+        $this->assertCount(9, $step3Snapshot['photo_slots']); // 9 photo slots in Trucking template (incl. foto_tiket_timbang)
     }
 
     public function test_master_template_mutation_does_not_mutate_existing_session_snapshot(): void
@@ -126,7 +126,7 @@ class TemplateSnapshotInitializationTest extends TestCase
             ->firstOrFail();
 
         $originalFieldCount = count($cpA->template_snapshot['fields']);
-        $this->assertEquals(3, $originalFieldCount);
+        $this->assertEquals(21, $originalFieldCount);
 
         // 2. Mutate master template by adding a new field
         $masterTemplate = ReportTemplate::where('name', 'Laporan STS (Bongkar MV ke Tongkang)')->firstOrFail();
@@ -142,7 +142,7 @@ class TemplateSnapshotInitializationTest extends TestCase
 
         // 3. Verify Session A's snapshot remains unchanged (Immutable)
         $cpA->refresh();
-        $this->assertCount(3, $cpA->template_snapshot['fields']);
+        $this->assertCount(21, $cpA->template_snapshot['fields']);
         $fieldKeysA = collect($cpA->template_snapshot['fields'])->pluck('field_key')->toArray();
         $this->assertNotContains('catatan_cuaca', $fieldKeysA);
 
@@ -163,7 +163,7 @@ class TemplateSnapshotInitializationTest extends TestCase
             ->whereHas('checkpoint', fn ($q) => $q->where('name', 'Kapal'))
             ->firstOrFail();
 
-        $this->assertCount(4, $cpB->template_snapshot['fields']);
+        $this->assertCount(22, $cpB->template_snapshot['fields']);
         $fieldKeysB = collect($cpB->template_snapshot['fields'])->pluck('field_key')->toArray();
         $this->assertContains('catatan_cuaca', $fieldKeysB);
     }

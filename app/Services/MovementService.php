@@ -192,15 +192,18 @@ class MovementService extends BaseService
 
         // Prevent duplicate movement identity across the entire session for the same type (excluding CANCELLED)
         $sessionCheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)->pluck('id');
-        $isDuplicate = Movement::whereIn('session_checkpoint_id', $sessionCheckpointIds)
+        $duplicateMovement = Movement::whereIn('session_checkpoint_id', $sessionCheckpointIds)
             ->where('movement_type', $movementType->value)
             ->where('status', '!=', MovementStatus::CANCELLED->value)
             ->whereRaw('LOWER(movement_name) = ?', [strtolower($movementName)])
-            ->exists();
+            ->first();
 
-        if ($isDuplicate) {
+        if ($duplicateMovement) {
+            $scopeMsg = $duplicateMovement->session_checkpoint_id === $checkpoint->id
+                ? 'sudah terdaftar pada tahap ini.'
+                : 'sudah terdaftar pada sesi ini.';
             throw new BusinessException(
-                "Armada dengan nama '{$movementName}' sudah terdaftar pada sesi ini.",
+                "Armada dengan nama '{$movementName}' {$scopeMsg}",
                 422
             );
         }
