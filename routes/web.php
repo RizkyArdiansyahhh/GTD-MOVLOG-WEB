@@ -120,8 +120,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('sesi-pekerja', [SesiPekerjaController::class, 'index'])
             ->name('sesi-pekerja');
 
-        // Master Template Laporan
-        Route::resource('template-laporan', ReportTemplateController::class)->except(['show']);
+        // Master Template Laporan (Read-Only SOP Catalog — locked to preserve mobile & historical integrity)
+        Route::get('template-laporan', [ReportTemplateController::class, 'index'])
+            ->name('template-laporan.index');
 
         // Aliases for kelola-sesi
         Route::get('kelola-sesi', [SesiPekerjaController::class, 'index'])
@@ -150,6 +151,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('sesi-pekerja/{session}', [SesiPekerjaController::class, 'show'])
         ->name('sesi-pekerja.show');
 
+    Route::get('kelola-sesi/{session}', [SesiPekerjaController::class, 'show'])
+        ->name('kelola-sesi.show');
+
     Route::post('sesi-pekerja/{session}/assign-all', [SesiPekerjaController::class, 'assignAllStages'])
         ->name('sesi-pekerja.assign-all');
 
@@ -166,11 +170,26 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('sesi-pekerja/{session}/movements/{movement}', [SesiPekerjaController::class, 'deleteMovement'])
         ->name('sesi-pekerja.movements.destroy');
 
+    Route::patch('sesi-pekerja/{session}/movements/{movement}/allocation', [SesiPekerjaController::class, 'updateMovementAllocation'])
+        ->name('sesi-pekerja.movements.allocation.update');
+
     Route::post('sesi-pekerja/{session}/stages/{stage}/movements/{movement}/reports', [SesiPekerjaController::class, 'saveReport'])
         ->name('sesi-pekerja.stages.movements.reports.save');
 
     Route::post('sesi-pekerja/{session}/stages/{stage}/movements/{movement}/complete-report', [SesiPekerjaController::class, 'completeReport'])
         ->name('sesi-pekerja.stages.movements.reports.complete');
+
+    Route::post('sesi-pekerja/{session}/stages/{stage}/movements/{movement}/discharge-progress', [SesiPekerjaController::class, 'storeDischargeProgress'])
+        ->name('sesi-pekerja.stages.movements.discharge-progress.store');
+
+    // Master Data JSON endpoints for Web UI dropdowns
+    Route::prefix('master')->name('web.master.')->group(function () {
+        Route::get('barges', [\App\Http\Controllers\Api\MasterDataApiController::class, 'barges'])->name('barges');
+        Route::get('berths', [\App\Http\Controllers\Api\MasterDataApiController::class, 'berths'])->name('berths');
+        Route::get('storage-locations', [\App\Http\Controllers\Api\MasterDataApiController::class, 'storageLocations'])->name('storageLocations');
+        Route::get('trucks', [\App\Http\Controllers\Api\MasterDataApiController::class, 'trucks'])->name('trucks');
+        Route::get('drivers', [\App\Http\Controllers\Api\MasterDataApiController::class, 'drivers'])->name('drivers');
+    });
 
     // --- Internal Operational Routes (Super Admin, Staff, Supervisor) ---
     Route::middleware('role:super-admin|staff|supervisor')->group(function () {

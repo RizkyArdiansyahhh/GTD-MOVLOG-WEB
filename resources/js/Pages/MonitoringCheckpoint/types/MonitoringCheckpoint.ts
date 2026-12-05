@@ -15,6 +15,8 @@
  * - Modul ini murni read-only: tabel ringkas (index) + halaman detail penuh (timeline).
  */
 
+import type { PackingListProgressData } from '@/Components/PackingListProgressCard';
+
 /** Status proses 1 session_checkpoint, mengikuti kolom session_checkpoints.status */
 export type SessionCheckpointStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED";
 
@@ -74,6 +76,7 @@ export interface CheckpointStepView {
     actualFinish: string | null;
     templateSnapshot?: Record<string, any> | null;
     movements?: MovementItemView[];
+    packingListProgress?: PackingListProgressData | null;
     latestReport: CheckpointLatestReport | null;
 }
 
@@ -106,4 +109,5 @@ export interface MonitoringCheckpointPageProps {
 /** Props Inertia untuk halaman CheckpointDetail.tsx */
 export interface CheckpointDetailPageProps {
     shipment: ShipmentCheckpointDetail;
+    canEditAllocation?: boolean;
 }

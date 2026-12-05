@@ -1,3 +1,5 @@
+import type { PackingListProgressData } from '@/Components/PackingListProgressCard';
+
 export type LogisticsStage = 'Kapal' | 'Tongkang' | 'Pelabuhan' | 'Site';
 
 export type StageType = 'kapal' | 'tongkang' | 'pelabuhan' | 'site';
@@ -11,28 +13,60 @@ export interface FieldWorker {
     employee_id?: string;
     role_label?: string;
     status_label?: string;
+    is_primary?: boolean;
+    responsibility_scope?: string;
 }
 
 export interface TemplateFieldOption {
+    id?: number;
     field_key: string;
+    action_key?: string;
+    scope?: string;
+    movement_type?: string | null;
     label: string;
     field_type: string;
+    input_type?: string;
     required: boolean;
+    is_required?: boolean;
     options?: string[] | null;
+    options_source?: string | null;
     sort_order?: number;
+    gate_rule?: string | null;
 }
 
 export interface TemplatePhotoSlot {
+    id?: number;
     field_key: string;
+    action_key?: string;
+    scope?: string;
+    movement_type?: string | null;
     label: string;
-    field_type: 'photo';
+    field_type: 'photo' | string;
+    input_type?: string;
     required: boolean;
+    is_required?: boolean;
     sort_order?: number;
+    gate_rule?: string | null;
+    min_photos?: number;
+    max_photos?: number | null;
+}
+
+export interface ReportActionSnapshot {
+    key: string;
+    title: string;
+    scope: string;
+    movement_type?: string | null;
+    is_repeatable?: boolean;
+    gate_rule?: string | null;
+    fields: TemplateFieldOption[];
+    photo_slots: TemplatePhotoSlot[];
 }
 
 export interface TemplateSnapshot {
     template_id: number;
     template_name: string;
+    version?: number;
+    actions?: ReportActionSnapshot[];
     fields: TemplateFieldOption[];
     photo_slots: TemplatePhotoSlot[];
     applies_to_report_type?: string;
@@ -47,13 +81,22 @@ export interface ReportPhotoItem {
     taken_at?: string | null;
 }
 
+export interface DischargeLogItem {
+    id: string;
+    quantity: number;
+    event_at: string | null;
+    notes: string | null;
+    user_name: string;
+}
+
 export interface MovementReport {
     id: string;
     status: 'draft' | 'in_progress' | 'completed';
+    version?: number;
     event_at: string | null;
     latitude: number | null;
     longitude: number | null;
-    values: Record<string, string | number | boolean | null>;
+    values: Record<string, any>;
     photos: ReportPhotoItem[];
 }
 
@@ -67,6 +110,11 @@ export interface MovementItem {
     status: string;
     report_status: 'not_started' | 'draft' | 'in_progress' | 'completed';
     is_completed: boolean;
+    allocated_quantity?: number;
+    reported_quantity?: number;
+    remaining_quantity?: number;
+    percentage?: number;
+    discharge_logs?: DischargeLogItem[];
     report: MovementReport | null;
 }
 
@@ -89,6 +137,7 @@ export interface SessionStage {
     template_snapshot?: TemplateSnapshot | null;
     available_parents?: ParentTongkangOption[];
     movements?: MovementItem[];
+    packing_list_progress?: PackingListProgressData | null;
     pic_user: FieldWorker | null;
     workers: FieldWorker[];
     notes: string | null;
@@ -107,10 +156,18 @@ export interface WorkSession {
     id: string;
     sessionId: string;
     status?: string;
+    customerName?: string | null;
+    origin?: string | null;
+    destination?: string | null;
+    cargoName?: string | null;
+    totalQuantity?: number | null;
+    cargoUnit?: string | null;
     units: SessionUnit[];
     stages: SessionStage[];
     notes: string | null;
     createdAt?: string;
+    finance_triggered_at?: string | null;
+    finance_notes?: string | null;
     // Derived fields for backward compat / table display
     unitName?: string;
     currentStage?: LogisticsStage;
@@ -118,9 +175,9 @@ export interface WorkSession {
 }
 
 export const STAGE_LABELS: Record<StageType, string> = {
-    kapal: 'Vessel',
-    tongkang: 'Barge',
-    pelabuhan: 'Port',
+    kapal: 'Kapal',
+    tongkang: 'Tongkang',
+    pelabuhan: 'Pelabuhan',
     site: 'Site',
 };
 

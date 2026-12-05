@@ -7,6 +7,8 @@ use App\Models\Checkpoint;
 use App\Models\Report;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
+use App\Services\PackingListProgressService;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -99,7 +101,7 @@ class MonitoringCheckpointController extends Controller
      *
      * GET /monitoring-checkpoint/{assignmentNo}
      */
-    public function show(string $assignmentNo): Response
+    public function show(Request $request, string $assignmentNo): Response
     {
         $session = ShippingSession::query()
             ->with(['customer:id,company_name'])
@@ -127,8 +129,16 @@ class MonitoringCheckpointController extends Controller
             ->keyBy('checkpoint_id');
 
         $movementService = app(\App\Services\MovementService::class);
+        $progressService = app(PackingListProgressService::class);
+        $user = $request->user();
+        $canEditAllocation = $user && (
+            $user->hasRole('super-admin')
+            || $user->hasRole('Super Admin')
+            || $user->hasRole('supervisor')
+            || $user->hasRole('Supervisor')
+        );
 
-        $steps = $checkpointDefinitions->values()->map(function ($checkpoint, $index) use ($session, $sessionCheckpoints, $movementService) {
+        $steps = $checkpointDefinitions->values()->map(function ($checkpoint, $index) use ($session, $sessionCheckpoints, $movementService, $progressService) {
             /** @var SessionCheckpoint|null $sessionCheckpoint */
             $sessionCheckpoint = $sessionCheckpoints->get($checkpoint->id);
             $latestReport = $sessionCheckpoint?->reports?->first();
@@ -177,15 +187,18 @@ class MonitoringCheckpointController extends Controller
             })->values()->all();
 
             return [
-                'checkpointId'     => $checkpoint->id,
-                'order'            => $index + 1,
-                'title'            => $checkpoint->name,
-                'status'           => $rawStatus,
-                'picName'          => $sessionCheckpoint?->picUser?->name,
-                'actualStart'      => optional($sessionCheckpoint?->actual_start)?->toIso8601String(),
-                'actualFinish'     => optional($sessionCheckpoint?->actual_finish)?->toIso8601String(),
-                'templateSnapshot' => $sessionCheckpoint?->template_snapshot,
-                'movements'        => $movementsData,
+                'checkpointId'        => $checkpoint->id,
+                'order'               => $index + 1,
+                'title'               => $checkpoint->name,
+                'status'              => $rawStatus,
+                'picName'             => $sessionCheckpoint?->picUser?->name,
+                'actualStart'         => optional($sessionCheckpoint?->actual_start)?->toIso8601String(),
+                'actualFinish'        => optional($sessionCheckpoint?->actual_finish)?->toIso8601String(),
+                'templateSnapshot'    => $sessionCheckpoint?->template_snapshot,
+                'movements'           => $movementsData,
+                'packingListProgress' => $sessionCheckpoint
+                    ? $progressService->getCheckpointProgress($session, $sessionCheckpoint)
+                    : null,
                 'latestReport'     => $latestReport ? [
                     'id'            => $latestReport->id,
                     'eventAt'       => optional($latestReport->event_at)?->toIso8601String(),
@@ -220,6 +233,7 @@ class MonitoringCheckpointController extends Controller
                 'currentCheckpointId' => $session->current_checkpoint_id,
                 'steps' => $steps,
             ],
+            'canEditAllocation' => (bool) $canEditAllocation,
         ]);
     }
 }
