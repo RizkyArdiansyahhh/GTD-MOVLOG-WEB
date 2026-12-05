@@ -52,6 +52,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('sessions', [\App\Http\Controllers\Api\SessionApiController::class, 'index'])->name('sessions.index');
         Route::get('sessions/{session}', [\App\Http\Controllers\Api\SessionApiController::class, 'show'])->name('sessions.show');
         Route::get('sessions/{session}/packing-list-items', [\App\Http\Controllers\Api\SessionApiController::class, 'packingListItems'])->name('sessions.packingListItems');
+        Route::get('sessions/{session}/allocation-summary', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'allocationSummary'])->name('sessions.allocationSummary');
+        Route::get('sessions/{session}/checkpoints/{checkpoint}/packing-list-progress', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'progress'])->name('sessions.checkpoints.packingListProgress');
+        Route::get('sessions/{session}/checkpoints/{checkpoint}/allocation-summary', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'allocationSummary'])->name('sessions.checkpoints.allocationSummary');
         Route::get('sessions/{session}/checkpoints/{checkpoint}', [\App\Http\Controllers\Api\CheckpointApiController::class, 'show'])->name('sessions.checkpoints.show');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/complete', [\App\Http\Controllers\Api\CheckpointApiController::class, 'complete'])->middleware('idempotent')->name('sessions.checkpoints.complete');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/finance-trigger', [\App\Http\Controllers\Api\CheckpointApiController::class, 'triggerFinance'])->middleware('idempotent')->name('sessions.checkpoints.financeTrigger');
@@ -60,6 +63,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('sessions/{session}/checkpoints/{checkpoint}/movements', [\App\Http\Controllers\Api\MovementApiController::class, 'index'])->name('sessions.checkpoints.movements.index');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements', [\App\Http\Controllers\Api\MovementApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.movements.store');
         Route::match(['put', 'patch'], 'sessions/{session}/movements/{movement}', [\App\Http\Controllers\Api\MovementApiController::class, 'update'])->middleware('idempotent')->name('sessions.movements.update');
+        Route::post('sessions/{session}/movements/{movement}/cancel', [\App\Http\Controllers\Api\MovementApiController::class, 'cancel'])->middleware('idempotent')->name('sessions.movements.cancel');
         Route::delete('sessions/{session}/movements/{movement}', [\App\Http\Controllers\Api\MovementApiController::class, 'destroy'])->name('sessions.movements.destroy');
 
         // General Checkpoint Reports (Scope: CHECKPOINT)

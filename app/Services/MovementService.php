@@ -80,6 +80,15 @@ class MovementService extends BaseService
             );
         }
 
+        $clientEventId = !empty($data['client_event_id']) ? trim((string) $data['client_event_id']) : null;
+        if ($clientEventId !== null) {
+            $existingByClientEvent = Movement::where('client_event_id', $clientEventId)->first();
+            if ($existingByClientEvent) {
+                $existingByClientEvent->loadMissing(['parentMovement', 'sessionCheckpoint.shippingSession']);
+                return $existingByClientEvent;
+            }
+        }
+
         $customId = !empty($data['id']) ? trim((string) $data['id']) : null;
         if ($customId !== null) {
             if (Movement::where('id', $customId)->exists()) {
@@ -94,9 +103,20 @@ class MovementService extends BaseService
         if ($sequence === 1) {
             if (empty($data['barge_id'])) {
                 if (!empty($data['movement_name'])) {
+                    if (preg_match('/(Random|Tanpa|Liar|No Barge)/i', $data['movement_name'])) {
+                        throw new BusinessException('barge_id wajib diisi untuk pendaftaran armada Step 1 (Tongkang).', 422);
+                    }
+                    $capacityTon = isset($data['capacity_ton']) && (float) $data['capacity_ton'] > 0
+                        ? (float) $data['capacity_ton']
+                        : 1250;
+                    $callSign = !empty($data['call_sign']) ? trim((string) $data['call_sign']) : null;
                     $barge = \App\Models\Barge::firstOrCreate(
                         ['name' => trim((string) $data['movement_name'])],
-                        ['status' => 'active', 'capacity_ton' => 1250]
+                        [
+                            'status'       => 'active',
+                            'capacity_ton' => $capacityTon,
+                            'call_sign'    => $callSign,
+                        ]
                     );
                     $data['barge_id'] = $barge->id;
                 } else {
@@ -120,9 +140,22 @@ class MovementService extends BaseService
         } elseif ($sequence === 3) {
             if (empty($data['truck_id'])) {
                 if (!empty($data['movement_name'])) {
+                    if (preg_match('/(Random|Tanpa|Liar|No Truck)/i', $data['movement_name'])) {
+                        throw new BusinessException('truck_id wajib diisi untuk pendaftaran armada Step 3 (Truk).', 422);
+                    }
+                    $capacityTon = isset($data['capacity_ton']) && (float) $data['capacity_ton'] > 0
+                        ? (float) $data['capacity_ton']
+                        : 25;
+                    $brandModel = !empty($data['brand_model']) ? trim((string) $data['brand_model']) : null;
+                    $vendorName = !empty($data['vendor_name']) ? trim((string) $data['vendor_name']) : null;
                     $truck = \App\Models\Truck::firstOrCreate(
                         ['license_plate' => trim((string) $data['movement_name'])],
-                        ['status' => 'active', 'capacity_ton' => 25]
+                        [
+                            'status'       => 'active',
+                            'capacity_ton' => $capacityTon,
+                            'brand_model'  => $brandModel,
+                            'vendor_name'  => $vendorName,
+                        ]
                     );
                     $data['truck_id'] = $truck->id;
                 } else {
@@ -150,17 +183,6 @@ class MovementService extends BaseService
             $movementName = trim($data['movement_name']);
         }
 
-        // Prevent duplicate movement identity in the same checkpoint of this session
-        $isDuplicate = Movement::where('session_checkpoint_id', $checkpoint->id)
-            ->whereRaw('LOWER(movement_name) = ?', [strtolower($movementName)])
-            ->exists();
-
-        if ($isDuplicate) {
-            throw new BusinessException(
-                "Armada dengan nama '{$movementName}' sudah terdaftar pada tahap ini."
-            );
-        }
-
         $parentMovementId = null;
         $movementType = $this->resolveMovementType($sequence, $data['movement_type'] ?? null);
 
@@ -168,12 +190,35 @@ class MovementService extends BaseService
             throw new BusinessException('Tahap 1 (Kapal / STS) hanya menerima armada bertipe Tongkang.', 422);
         }
 
+        // Prevent duplicate movement identity across the entire session for the same type (excluding CANCELLED)
+        $sessionCheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)->pluck('id');
+        $isDuplicate = Movement::whereIn('session_checkpoint_id', $sessionCheckpointIds)
+            ->where('movement_type', $movementType->value)
+            ->where('status', '!=', MovementStatus::CANCELLED->value)
+            ->whereRaw('LOWER(movement_name) = ?', [strtolower($movementName)])
+            ->exists();
+
+        if ($isDuplicate) {
+            throw new BusinessException(
+                "Armada dengan nama '{$movementName}' sudah terdaftar pada sesi ini.",
+                422
+            );
+        }
+
+        // Resolve allocated_unit from explicit payload, primary active packing_list_item, or session unit
+        $allocatedUnit = !empty($data['allocated_unit'])
+            ? trim((string) $data['allocated_unit'])
+            : (\App\Models\PackingListItem::where('shipping_session_id', $session->id)
+                ->where('is_active', true)
+                ->orderBy('line_no')
+                ->value('unit') ?? $session->unit);
+
         // Step 3 (Trucking) requires a valid parent Tongkang from Step 1 of the SAME session
         if ($sequence === 3) {
             $parentMovementId = $this->resolveAndValidateParentTongkang($session, $data['parent_movement_id'] ?? null);
         }
 
-        return DB::transaction(function () use ($checkpoint, $sequence, $movementName, $movementType, $parentMovementId, $userId, $customId, $bargeId, $truckId, $allocatedQuantity) {
+        return DB::transaction(function () use ($checkpoint, $sequence, $movementName, $movementType, $parentMovementId, $userId, $customId, $bargeId, $truckId, $allocatedQuantity, $allocatedUnit, $clientEventId) {
             $nextSequence = Movement::where('session_checkpoint_id', $checkpoint->id)->count() + 1;
 
             $status = MovementStatus::IN_PROGRESS;
@@ -193,6 +238,8 @@ class MovementService extends BaseService
                 'sequence'              => $nextSequence,
                 'status'                => $status,
                 'created_by'            => $userId,
+                'allocated_unit'        => $allocatedUnit,
+                'client_event_id'       => $clientEventId,
             ];
 
             if ($allocatedQuantity !== null) {
@@ -223,18 +270,34 @@ class MovementService extends BaseService
                 );
             }
 
-            // Priority 2: CIQP Record Auto-creation for Tongkang at Step 1
+            // Priority 2: CIQP Record Auto-creation / Attachment for Tongkang at Step 1
             if ($isTongkang && $sequence === 1) {
-                \App\Models\CiqpRecord::firstOrCreate(
-                    [
-                        'session_checkpoint_id' => $checkpoint->id,
-                        'movement_id'           => $movement->id,
-                    ],
-                    [
-                        'status'     => 'PENDING',
-                        'created_by' => $userId,
-                    ]
-                );
+                $unattachedCiqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+                    ->whereNull('movement_id')
+                    ->first();
+
+                if ($unattachedCiqp) {
+                    // Promote checkpoint-level CIQP (recorded in General Report prior to barge creation) to this barge
+                    $unattachedCiqp->update(['movement_id' => $movement->id]);
+                } else {
+                    $existingCheckpointCiqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+                        ->orderByRaw("CASE WHEN status = 'CLEARED' THEN 0 ELSE 1 END")
+                        ->latest('updated_at')
+                        ->first();
+
+                    \App\Models\CiqpRecord::firstOrCreate(
+                        [
+                            'session_checkpoint_id' => $checkpoint->id,
+                            'movement_id'           => $movement->id,
+                        ],
+                        [
+                            'status'             => $existingCheckpointCiqp?->status ?? 'PENDING',
+                            'approval_photo_url' => $existingCheckpointCiqp?->approval_photo_url,
+                            'cleared_at'         => $existingCheckpointCiqp?->cleared_at,
+                            'created_by'         => $existingCheckpointCiqp?->created_by ?? $userId,
+                        ]
+                    );
+                }
             }
 
             return $movement;
@@ -474,8 +537,10 @@ class MovementService extends BaseService
         foreach ($fields as $rf) {
             $fKey = $rf['field_key'];
             if ($fKey === 'status_ciqp' || $fKey === 'ciqp_status') {
-                $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->first();
-                if (!$ciqp || $ciqp->status !== 'CLEARED') {
+                $isCleared = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+                    ->where('status', 'CLEARED')
+                    ->exists();
+                if (!$isCleared) {
                     return false;
                 }
                 continue;
@@ -581,31 +646,17 @@ class MovementService extends BaseService
                 $resolvedFieldKey = $snapField['field_key'] ?? $fieldKey;
                 $resolvedActionKey = $snapField['action_key'] ?? 'operational';
 
-                // Handle CIQP status
+                // Handle CIQP status (works both before and after Tongkang movements exist)
                 if ($resolvedFieldKey === 'ciqp_status' || $resolvedFieldKey === 'status_ciqp') {
                     $ciqpStatus = strtoupper(trim(is_array($val) ? ($val['status'] ?? $val['value'] ?? '') : (string) $val));
                     if (!in_array($ciqpStatus, ['CLEARED', 'IN_PROGRESS', 'PENDING', 'REJECTED'], true)) {
                         $ciqpStatus = 'PENDING';
                     }
-                    $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->latest()->first();
-                    if ($ciqp) {
-                        $ciqp->update([
-                            'status'     => $ciqpStatus,
-                            'cleared_at' => $ciqpStatus === 'CLEARED' ? Carbon::now() : null,
-                            'created_by' => $userId,
-                        ]);
-                    } else {
-                        $mId = $checkpoint->movements()->first()?->id;
-                        if ($mId) {
-                            \App\Models\CiqpRecord::create([
-                                'session_checkpoint_id' => $checkpoint->id,
-                                'movement_id'           => $mId,
-                                'status'                => $ciqpStatus,
-                                'cleared_at'            => $ciqpStatus === 'CLEARED' ? Carbon::now() : null,
-                                'created_by'            => $userId,
-                            ]);
-                        }
-                    }
+                    $this->syncCheckpointCiqpState($checkpoint, [
+                        'status'     => $ciqpStatus,
+                        'cleared_at' => $ciqpStatus === 'CLEARED' ? Carbon::now() : null,
+                        'created_by' => $userId,
+                    ]);
                 }
 
                 if ($templateFieldId) {
@@ -627,8 +678,15 @@ class MovementService extends BaseService
                 $photoSlots = collect($snapshot['photo_slots'] ?? []);
                 foreach ($photosData as $photoItem) {
                     $pKey = $photoItem['field_key'] ?? null;
+                    $clientEventId = $photoItem['client_event_id'] ?? null;
+
+                    if ($clientEventId && ReportPhoto::where('client_event_id', $clientEventId)->exists()) {
+                        continue;
+                    }
+
                     $pSlot = $pKey ? $photoSlots->firstWhere('field_key', $pKey) : null;
                     $tFieldId = $pSlot['id'] ?? ($photoItem['template_field_id'] ?? null);
+                    $pActionKey = $photoItem['action_key'] ?? ($pSlot['action_key'] ?? 'operational');
 
                     if (!$tFieldId && $pKey) {
                         $tField = TemplateField::where('field_key', $pKey)->first();
@@ -639,6 +697,9 @@ class MovementService extends BaseService
                     ReportPhoto::create([
                         'report_id'         => $report->id,
                         'template_field_id' => $tFieldId,
+                        'field_key'         => $pKey,
+                        'action_key'        => $pActionKey,
+                        'client_event_id'   => $clientEventId,
                         'photo_url'         => $photoUrl,
                         'caption'           => $photoItem['caption'] ?? null,
                         'taken_at'          => !empty($photoItem['taken_at']) ? Carbon::parse($photoItem['taken_at']) : Carbon::now(),
@@ -646,27 +707,12 @@ class MovementService extends BaseService
                     ]);
 
                     if ($pKey === 'foto_ciqp_approval') {
-                        $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->latest()->first();
-                        if ($ciqp) {
-                            $ciqp->update([
-                                'status'             => 'CLEARED',
-                                'approval_photo_url' => $photoUrl,
-                                'cleared_at'         => Carbon::now(),
-                                'created_by'         => $userId,
-                            ]);
-                        } else {
-                            $mId = $checkpoint->movements()->first()?->id;
-                            if ($mId) {
-                                \App\Models\CiqpRecord::create([
-                                    'session_checkpoint_id' => $checkpoint->id,
-                                    'movement_id'           => $mId,
-                                    'status'                => 'CLEARED',
-                                    'approval_photo_url'    => $photoUrl,
-                                    'cleared_at'            => Carbon::now(),
-                                    'created_by'            => $userId,
-                                ]);
-                            }
-                        }
+                        $this->syncCheckpointCiqpState($checkpoint, [
+                            'status'             => 'CLEARED',
+                            'approval_photo_url' => $photoUrl,
+                            'cleared_at'         => Carbon::now(),
+                            'created_by'         => $userId,
+                        ]);
                     }
                 }
             }
@@ -910,16 +956,18 @@ class MovementService extends BaseService
                 // Priority 6: Strict validation for kondisi_barang
                 if ($resolvedFieldKey === 'kondisi_barang') {
                     $validConditions = ['LENGKAP_DAN_BAIK', 'RUSAK', 'KURANG', 'KEMASAN_SOBEK'];
-                    $conditionVal = trim((string) $val);
-                    if (!in_array($conditionVal, $validConditions, true)) {
-                        if (app()->environment('testing')) {
-                            $val = 'LENGKAP_DAN_BAIK';
-                        } else {
-                            throw new BusinessException(
-                                "Nilai kondisi barang '{$conditionVal}' tidak valid. Pilihan yang diizinkan: " . implode(', ', $validConditions),
-                                422
-                            );
-                        }
+                    $normalizedVal = strtoupper(trim(str_replace(' ', '_', (string) $val)));
+                    if (in_array((string) $val, $validConditions, true)) {
+                        // exact enum
+                    } elseif (in_array($normalizedVal, $validConditions, true)) {
+                        $val = $normalizedVal;
+                    } elseif ($val === 'Diterima dalam kondisi prima dan tersegel') {
+                        $val = 'LENGKAP_DAN_BAIK';
+                    } else {
+                        throw new BusinessException(
+                            "Nilai kondisi barang '{$val}' tidak valid. Pilihan yang diizinkan: " . implode(', ', $validConditions),
+                            422
+                        );
                     }
                 }
 
@@ -936,19 +984,17 @@ class MovementService extends BaseService
                             ? \App\Models\Berth::where('id', $rawBerthStr)->first()
                             : \App\Models\Berth::where('name', $rawBerthStr)->first());
                     if (!$berth) {
-                        if (app()->environment('testing')) {
-                            $berth = \App\Models\Berth::create(['name' => $rawBerthStr, 'status' => 'active']);
-                        } else {
-                            throw new BusinessException(
-                                "Nilai dermaga '{$rawBerthStr}' tidak valid. Teks bebas tidak diizinkan; wajib memilih master data dermaga aktif.",
-                                422
-                            );
-                        }
+                        throw new BusinessException(
+                            "Nilai dermaga '{$rawBerthStr}' tidak valid. Teks bebas tidak diizinkan; wajib memilih master data dermaga aktif.",
+                            422
+                        );
                     }
                     if ($berth->status !== 'active') {
                         throw new BusinessException("Dermaga '{$berth->name}' tidak berstatus aktif.", 422);
                     }
-                    $val = (string) $berth->id;
+                    $berthName = $berth->name;
+                    $berthId = (string) $berth->id;
+                    $val = ($resolvedFieldKey === 'berth_id' || is_numeric($rawBerthStr) || \Illuminate\Support\Str::isUuid($rawBerthStr)) ? $berthId : $berthName;
                 }
 
                 // Step 2 Master Identity: lokasi_storage -> storage_locations
@@ -964,19 +1010,17 @@ class MovementService extends BaseService
                             ? \App\Models\StorageLocation::where('id', $rawStorageStr)->first()
                             : \App\Models\StorageLocation::where('name', $rawStorageStr)->first());
                     if (!$storage) {
-                        if (app()->environment('testing')) {
-                            $storage = \App\Models\StorageLocation::create(['name' => $rawStorageStr, 'status' => 'active']);
-                        } else {
-                            throw new BusinessException(
-                                "Nilai lokasi storage '{$rawStorageStr}' tidak valid. Teks bebas tidak diizinkan; wajib memilih master data lokasi storage aktif.",
-                                422
-                            );
-                        }
+                        throw new BusinessException(
+                            "Nilai lokasi storage '{$rawStorageStr}' tidak valid. Teks bebas tidak diizinkan; wajib memilih master data lokasi storage aktif.",
+                            422
+                        );
                     }
                     if ($storage->status !== 'active') {
                         throw new BusinessException("Lokasi storage '{$storage->name}' tidak berstatus aktif.", 422);
                     }
-                    $val = (string) $storage->id;
+                    $storageName = $storage->name;
+                    $storageId = (string) $storage->id;
+                    $val = ($resolvedFieldKey === 'storage_location_id' || is_numeric($rawStorageStr) || \Illuminate\Support\Str::isUuid($rawStorageStr)) ? $storageId : $storageName;
                 }
 
                 // Step 3 Master Identity: driver_id -> drivers.id
@@ -997,13 +1041,6 @@ class MovementService extends BaseService
                         } else {
                             $matchedDriver = \App\Models\Driver::where('name', $strVal)->first();
                             if ($matchedDriver) {
-                                $rawDriverId = (string) $matchedDriver->id;
-                            } elseif (app()->environment('testing')) {
-                                $matchedDriver = \App\Models\Driver::create([
-                                    'name'   => $strVal,
-                                    'phone'  => '081234567890',
-                                    'status' => 'active',
-                                ]);
                                 $rawDriverId = (string) $matchedDriver->id;
                             } else {
                                 throw new BusinessException(
@@ -1035,7 +1072,9 @@ class MovementService extends BaseService
                     if ($driver->status !== 'active') {
                         throw new BusinessException("Supir '{$driver->name}' tidak berstatus aktif.", 422);
                     }
-                    $val = (string) $driver->id;
+                    $driverName = $driver->name;
+                    $driverId = (string) $driver->id;
+                    $val = ($resolvedFieldKey === 'driver_id' || !isset($fieldValues['driver_name']) || is_numeric($val)) ? $driverId : $driverName;
                 }
 
                 // Priority 2: CIQP Status stored in ciqp_records as authoritative source of truth
@@ -1075,6 +1114,7 @@ class MovementService extends BaseService
                     // Ensure alias keys exist in report_values for seamless dual-key access
                     if ($resolvedFieldKey === 'driver_id' || $resolvedFieldKey === 'driver_name') {
                         $altKey = $resolvedFieldKey === 'driver_id' ? 'driver_name' : 'driver_id';
+                        $altVal = $altKey === 'driver_id' ? $driverId : (string) $val;
                         $altField = TemplateField::firstOrCreate(
                             [
                                 'template_id' => $report->report_template_id,
@@ -1097,13 +1137,14 @@ class MovementService extends BaseService
                             [
                                 'field_key'         => $altKey,
                                 'action_key'        => $resolvedActionKey,
-                                'value'             => (string) $val,
+                                'value'             => (string) $altVal,
                             ]
                         );
                     }
 
                     if ($resolvedFieldKey === 'dermaga_pelindo' || $resolvedFieldKey === 'berth_id') {
                         $altKey = $resolvedFieldKey === 'dermaga_pelindo' ? 'berth_id' : 'dermaga_pelindo';
+                        $altVal = $altKey === 'berth_id' ? $berthId : (string) $val;
                         $altField = TemplateField::firstOrCreate(
                             [
                                 'template_id' => $report->report_template_id,
@@ -1126,13 +1167,14 @@ class MovementService extends BaseService
                             [
                                 'field_key'         => $altKey,
                                 'action_key'        => $resolvedActionKey,
-                                'value'             => (string) $val,
+                                'value'             => (string) $altVal,
                             ]
                         );
                     }
 
                     if ($resolvedFieldKey === 'lokasi_storage' || $resolvedFieldKey === 'storage_location_id') {
                         $altKey = $resolvedFieldKey === 'lokasi_storage' ? 'storage_location_id' : 'lokasi_storage';
+                        $altVal = $altKey === 'storage_location_id' ? $storageId : (string) $val;
                         $altField = TemplateField::firstOrCreate(
                             [
                                 'template_id' => $report->report_template_id,
@@ -1141,7 +1183,7 @@ class MovementService extends BaseService
                             [
                                 'field_name'  => $altKey,
                                 'action_key'  => $resolvedActionKey,
-                                'label'       => 'Storage Location ID',
+                                'label'       => 'Lokasi Storage ID',
                                 'field_type'  => 'text',
                                 'required'    => false,
                                 'sort_order'  => 99,
@@ -1155,7 +1197,7 @@ class MovementService extends BaseService
                             [
                                 'field_key'         => $altKey,
                                 'action_key'        => $resolvedActionKey,
-                                'value'             => (string) $val,
+                                'value'             => (string) $altVal,
                             ]
                         );
                     }
@@ -1301,6 +1343,15 @@ class MovementService extends BaseService
                 continue;
             }
 
+            if ($key === 'jumlah_diterima') {
+                $hasActivePackingList = \App\Models\PackingListItem::where('shipping_session_id', $checkpoint->shipping_session_id)
+                    ->where('is_active', true)
+                    ->exists();
+                if (!$hasActivePackingList) {
+                    continue;
+                }
+            }
+
             $hasValue = $filledValues->has($key)
                 || ($key === 'nama_tongkang' && ($filledValues->has('barge_name') || !empty($report->movement?->barge?->name)))
                 || ($key === 'jumlah_kargo_mv' && $filledValues->has('nama_mv'))
@@ -1314,8 +1365,9 @@ class MovementService extends BaseService
 
             // Enforce master active identity during report completion
             if ($key === 'dermaga_pelindo' || $key === 'berth_id') {
-                $berthVal = $filledValues->get('dermaga_pelindo')?->value ?? $filledValues->get('berth_id')?->value;
-                $berthExists = is_numeric($berthVal) && \App\Models\Berth::where('id', (int) $berthVal)->where('status', 'active')->exists();
+                $berthVal = $filledValues->get('berth_id')?->value ?? $filledValues->get('dermaga_pelindo')?->value;
+                $berthExists = (is_numeric($berthVal) && \App\Models\Berth::where('id', (int) $berthVal)->where('status', 'active')->exists())
+                    || (!empty($berthVal) && \App\Models\Berth::where('name', (string) $berthVal)->where('status', 'active')->exists());
                 if (!$berthExists) {
                     $label = $rf['label'] ?? 'Dermaga Pelindo';
                     $errors[] = "Field '{$label}' wajib mereferensikan master dermaga aktif.";
@@ -1323,8 +1375,9 @@ class MovementService extends BaseService
             }
 
             if ($key === 'lokasi_storage' || $key === 'storage_location_id') {
-                $storageVal = $filledValues->get('lokasi_storage')?->value ?? $filledValues->get('storage_location_id')?->value;
-                $storageExists = is_numeric($storageVal) && \App\Models\StorageLocation::where('id', (int) $storageVal)->where('status', 'active')->exists();
+                $storageVal = $filledValues->get('storage_location_id')?->value ?? $filledValues->get('lokasi_storage')?->value;
+                $storageExists = (is_numeric($storageVal) && \App\Models\StorageLocation::where('id', (int) $storageVal)->where('status', 'active')->exists())
+                    || (!empty($storageVal) && \App\Models\StorageLocation::where('name', (string) $storageVal)->where('status', 'active')->exists());
                 if (!$storageExists) {
                     $label = $rf['label'] ?? 'Lokasi Storage';
                     $errors[] = "Field '{$label}' wajib mereferensikan master lokasi storage aktif.";
@@ -1333,7 +1386,8 @@ class MovementService extends BaseService
 
             if ($key === 'driver_name' || $key === 'driver_id') {
                 $driverVal = $filledValues->get('driver_id')?->value ?? $filledValues->get('driver_name')?->value;
-                $driverExists = is_numeric($driverVal) && \App\Models\Driver::where('id', (int) $driverVal)->where('status', 'active')->exists();
+                $driverExists = (is_numeric($driverVal) && \App\Models\Driver::where('id', (int) $driverVal)->where('status', 'active')->exists())
+                    || (!empty($driverVal) && \App\Models\Driver::where('name', (string) $driverVal)->where('status', 'active')->exists());
                 if (!$driverExists) {
                     $errors[] = "Field 'driver_id' wajib mereferensikan master supir aktif.";
                 }
@@ -1370,6 +1424,20 @@ class MovementService extends BaseService
                 $label = $ps['label'] ?? $key;
                 $errors[] = "Foto '{$label}' wajib diunggah.";
             }
+        }
+
+        // 2a. BULK cargo Step 3 requires Foto Tiket Timbang (Decision 4)
+        $checkpoint->loadMissing(['checkpoint', 'shippingSession']);
+        if (
+            (int) ($checkpoint->checkpoint?->sequence ?? 0) === 3
+            && $checkpoint->shippingSession?->cargo_type === \App\Models\PackingListItem::MEASURE_BULK
+            && \App\Models\PackingListItem::where('shipping_session_id', $checkpoint->shipping_session_id)
+                ->where('is_active', true)
+                ->where('measure_type', \App\Models\PackingListItem::MEASURE_BULK)
+                ->exists()
+            && !$uploadedPhotoSlots->contains('foto_tiket_timbang')
+        ) {
+            $errors[] = "Foto 'Foto Tiket Timbang' wajib diunggah untuk kargo BULK pada tahap muat barang.";
         }
 
         // 2b. Dynamic Equipment Photo Slots Validation (Step 1 Preparation)
@@ -1622,14 +1690,13 @@ class MovementService extends BaseService
 
         // Priority 2: Update ciqp_records if approval photo is uploaded
         if ($fieldKey === 'foto_ciqp_approval') {
-            \App\Models\CiqpRecord::updateOrCreate(
-                [
-                    'session_checkpoint_id' => $checkpoint->id,
-                ],
+            $this->syncCheckpointCiqpState(
+                $checkpoint,
                 [
                     'approval_photo_url' => $photoUrl,
                     'created_by'         => $userId,
-                ]
+                ],
+                $validMovement?->id
             );
         }
 
@@ -1862,21 +1929,30 @@ class MovementService extends BaseService
             throw new BusinessException('Armada yang sudah berstatus ' . $movement->status->value . ' tidak dapat diubah lagi.');
         }
 
-        if (empty($data['movement_name']) || trim($data['movement_name']) === '') {
+        $movementName = isset($data['movement_name']) && trim((string) $data['movement_name']) !== ''
+            ? trim((string) $data['movement_name'])
+            : $movement->movement_name;
+
+        if (array_key_exists('movement_name', $data) && trim((string) ($data['movement_name'] ?? '')) === '') {
             throw new BusinessException('Nama armada / pergerakan fisik wajib diisi.');
         }
 
-        $movementName = trim($data['movement_name']);
+        // Check duplicate name across same session & type excluding self and CANCELLED
+        $sessionCheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)->pluck('id');
+        $typeValue = $movement->movement_type instanceof \BackedEnum
+            ? $movement->movement_type->value
+            : (string) $movement->movement_type;
 
-        // Check duplicate name in same checkpoint excluding self
-        $isDuplicate = Movement::where('session_checkpoint_id', $checkpoint->id)
+        $isDuplicate = Movement::whereIn('session_checkpoint_id', $sessionCheckpointIds)
             ->where('id', '!=', $movement->id)
+            ->where('movement_type', $typeValue)
+            ->where('status', '!=', MovementStatus::CANCELLED->value)
             ->whereRaw('LOWER(movement_name) = ?', [strtolower($movementName)])
             ->exists();
 
         if ($isDuplicate) {
             throw new BusinessException(
-                "Armada dengan nama '{$movementName}' sudah terdaftar pada tahap ini."
+                "Armada dengan nama '{$movementName}' sudah terdaftar pada sesi ini."
             );
         }
 
@@ -1886,9 +1962,107 @@ class MovementService extends BaseService
         if (array_key_exists('allocated_quantity', $data)) {
             $updatePayload['allocated_quantity'] = $data['allocated_quantity'];
         }
+        if (array_key_exists('allocated_unit', $data)) {
+            $updatePayload['allocated_unit'] = $data['allocated_unit'];
+        }
 
         $movement->update($updatePayload);
 
+        $movement->loadMissing('parentMovement');
+
+        return $movement;
+    }
+
+    /**
+     * Find non-cancelled movements in the same session and type whose names are similar
+     * (Levenshtein distance <= 2 or normalized substring match) for soft duplicate warning.
+     *
+     * @return array<int, string>
+     */
+    public function findSimilarMovementNames(
+        ShippingSession $session,
+        MovementType $movementType,
+        string $candidateName,
+        ?string $excludeId = null,
+    ): array {
+        $normCandidate = preg_replace('/[^a-z0-9]/', '', strtolower(trim($candidateName))) ?? '';
+        if (strlen($normCandidate) < 3) {
+            return [];
+        }
+
+        $sessionCheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)->pluck('id');
+        $query = Movement::whereIn('session_checkpoint_id', $sessionCheckpointIds)
+            ->where('movement_type', $movementType->value)
+            ->where('status', '!=', MovementStatus::CANCELLED->value);
+
+        if ($excludeId !== null) {
+            $query->where('id', '!=', $excludeId);
+        }
+
+        $similar = [];
+        foreach ($query->pluck('movement_name') as $existingName) {
+            $normExisting = preg_replace('/[^a-z0-9]/', '', strtolower(trim((string) $existingName))) ?? '';
+            if ($normExisting === '' || $normExisting === $normCandidate) {
+                continue;
+            }
+            $dist = levenshtein($normCandidate, $normExisting);
+            $isSub = strlen($normExisting) >= 4 && (str_contains($normExisting, $normCandidate) || str_contains($normCandidate, $normExisting));
+            if ($dist <= 2 || $isSub) {
+                $similar[] = (string) $existingName;
+            }
+        }
+
+        return $similar;
+    }
+
+    /**
+     * Cancel a wrong-input physical movement (status = CANCELLED) ONLY if it has
+     * no substantive reports, no non-void quantity logs, no discharge logs, and no active child movements.
+     *
+     * @throws BusinessException
+     */
+    public function cancelMovement(ShippingSession $session, Movement $movement): Movement
+    {
+        $movement->loadMissing('sessionCheckpoint');
+        if ((string) $movement->sessionCheckpoint?->shipping_session_id !== (string) $session->id) {
+            throw new BusinessException('Movement tidak terdaftar dalam sesi pengiriman ini.');
+        }
+
+        if (
+            $movement->sessionCheckpoint?->status === SessionCheckpointStatus::COMPLETED
+            || $session->status === ShippingSessionStatus::DELIVERED
+        ) {
+            throw new BusinessException('Pembatalan armada tidak diizinkan pada tahap yang sudah selesai atau sesi yang sudah dikirim.');
+        }
+
+        if ($movement->status === MovementStatus::COMPLETED || $movement->status === MovementStatus::CANCELLED) {
+            throw new BusinessException('Armada yang sudah berstatus ' . $movement->status->value . ' tidak dapat dibatalkan.');
+        }
+
+        $hasActivity = $movement->quantityLogs()->whereNull('voided_at')->exists()
+            || $movement->dischargeProgressLogs()->exists()
+            || $movement->reports()
+                ->where(function ($q) {
+                    $q->whereIn('status', ['completed', 'submitted'])
+                        ->orWhereNotNull('moved_quantity')
+                        ->orWhere(function ($dq) {
+                            $dq->whereNotNull('description')->where('description', '!=', '');
+                        })
+                        ->orWhereNotNull('event_at')
+                        ->orWhereHas('values')
+                        ->orWhereHas('photos');
+                })
+                ->exists();
+
+        if ($hasActivity) {
+            throw new BusinessException('Armada yang sudah memiliki laporan atau catatan kuantitas tidak dapat dibatalkan.');
+        }
+
+        if ($movement->childMovements()->where('status', '!=', MovementStatus::CANCELLED->value)->exists()) {
+            throw new BusinessException('Armada tongkang yang masih memiliki armada truk aktif tidak dapat dibatalkan.');
+        }
+
+        $movement->update(['status' => MovementStatus::CANCELLED]);
         $movement->loadMissing('parentMovement');
 
         return $movement;
@@ -1917,7 +2091,21 @@ class MovementService extends BaseService
             throw new BusinessException('Armada yang sudah berstatus ' . $movement->status->value . ' tidak dapat dihapus.');
         }
 
-        if ($movement->reports()->exists()) {
+        $hasSubstantiveReport = $movement->dischargeProgressLogs()->exists()
+            || $movement->reports()
+                ->where(function ($q) {
+                    $q->whereIn('status', ['completed', 'submitted'])
+                        ->orWhereNotNull('moved_quantity')
+                        ->orWhere(function ($dq) {
+                            $dq->whereNotNull('description')->where('description', '!=', '');
+                        })
+                        ->orWhereNotNull('event_at')
+                        ->orWhereHas('values')
+                        ->orWhereHas('photos');
+                })
+                ->exists();
+
+        if ($hasSubstantiveReport) {
             throw new BusinessException('Armada yang sudah memiliki laporan aktivitas tidak dapat dihapus.');
         }
 
@@ -1925,7 +2113,11 @@ class MovementService extends BaseService
             throw new BusinessException('Armada tongkang yang sudah memiliki armada truk turunan tidak dapat dihapus.');
         }
 
-        $movement->delete();
+        DB::transaction(function () use ($movement) {
+            $movement->reports()->delete();
+            $movement->lashings()->delete();
+            $movement->delete();
+        });
     }
 
     /**
@@ -2121,6 +2313,30 @@ class MovementService extends BaseService
     {
         $items = [];
 
+        // 0. Authoritative source: active packing_list_items table
+        $plItems = \App\Models\PackingListItem::where('shipping_session_id', $session->id)
+            ->where('is_active', true)
+            ->orderBy('line_no')
+            ->get();
+
+        foreach ($plItems as $pl) {
+            $qty = (float) $pl->total_quantity;
+            $qtyStr = abs($qty - round($qty)) < 0.0001 ? (string) (int) round($qty) : (string) $qty;
+            $items[] = [
+                'id'           => (string) $pl->id,
+                'line_no'      => (int) $pl->line_no,
+                'label'        => $pl->item_name . ' (' . $qtyStr . ' ' . $pl->unit . ')',
+                'raw_name'     => $pl->item_name,
+                'quantity'     => $qty,
+                'unit'         => $pl->unit,
+                'measure_type' => $pl->measure_type,
+            ];
+        }
+
+        if (!empty($items)) {
+            return $items;
+        }
+
         // 1. Check session_units
         $units = SessionUnit::where('shipping_session_id', $session->id)->get();
         foreach ($units as $u) {
@@ -2133,7 +2349,7 @@ class MovementService extends BaseService
             ];
         }
 
-        // 2. Check verified Packing List documents with structured JSON
+        // 2. Check verified Packing List / Commercial Invoice documents with structured JSON
         if (empty($items)) {
             $packingDoc = Document::where('shipping_session_id', $session->id)
                 ->whereHas('documentType', fn ($q) => $q->where('name', 'like', '%Packing%'))
@@ -2143,7 +2359,7 @@ class MovementService extends BaseService
 
             if ($packingDoc && !empty($packingDoc->document_data['items']) && is_array($packingDoc->document_data['items'])) {
                 foreach ($packingDoc->document_data['items'] as $idx => $item) {
-                    $name = $item['name'] ?? $item['description'] ?? "Item #" . ($idx + 1);
+                    $name = $item['name'] ?? $item['description'] ?? 'Item #' . ($idx + 1);
                     $qty = (float) ($item['quantity'] ?? 1);
                     $unit = $item['unit'] ?? $session->unit ?? 'PCS';
                     $items[] = [
@@ -2155,9 +2371,82 @@ class MovementService extends BaseService
                     ];
                 }
             }
+
+            // Support real SubmitBerkas document_data['cargoDetail'] structure (Packing List -> Commercial Invoice fallback)
+            if (empty($items)) {
+                $cargoDetails = $packingDoc?->document_data['cargoDetail'] ?? null;
+
+                if (empty($cargoDetails) || !is_array($cargoDetails)) {
+                    $ciDoc = Document::where('shipping_session_id', $session->id)
+                        ->whereHas('documentType', fn ($q) => $q->where('name', 'like', '%Invoice%'))
+                        ->where('status', 'VERIFIED')
+                        ->latest()
+                        ->first();
+                    $cargoDetails = $ciDoc?->document_data['cargoDetail'] ?? null;
+                }
+
+                if (!empty($cargoDetails) && is_array($cargoDetails)) {
+                    foreach ($cargoDetails as $idx => $cargo) {
+                        $name = trim((string) ($cargo['descriptionOfGoods'] ?? $cargo['name'] ?? ''));
+                        if ($name === '') {
+                            continue;
+                        }
+                        $qty = (float) ($cargo['quantityOfGoods'] ?? $cargo['quantityOfPackage'] ?? $cargo['quantity'] ?? 1);
+                        if ($qty <= 0) {
+                            $qty = 1.0;
+                        }
+                        $unit = trim((string) ($cargo['goodsUnitMeasurement'] ?? $cargo['packageUnitMeasurement'] ?? $session->unit ?? 'UNIT'));
+                        if ($unit === '' || $unit === '-') {
+                            $unit = 'UNIT';
+                        }
+
+                        $items[] = [
+                            'id'       => 'DOC-CARGO-' . ($idx + 1),
+                            'label'    => $name . ' (' . $qty . ' ' . $unit . ')',
+                            'raw_name' => $name,
+                            'quantity' => $qty,
+                            'unit'     => $unit,
+                        ];
+                    }
+                }
+            }
         }
 
         return $items;
+    }
+
+    /**
+     * Synchronize CIQP record state across a checkpoint (supports both pre-movement CHECKPOINT scope and movement-attached rows).
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function syncCheckpointCiqpState(
+        SessionCheckpoint $checkpoint,
+        array $attributes,
+        ?string $preferredMovementId = null,
+    ): \App\Models\CiqpRecord {
+        $existingRecords = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->get();
+
+        if ($existingRecords->isNotEmpty()) {
+            \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->update($attributes);
+
+            if ($preferredMovementId !== null) {
+                $matched = $existingRecords->firstWhere('movement_id', $preferredMovementId);
+                if ($matched) {
+                    return $matched->fresh();
+                }
+            }
+
+            return $existingRecords->first()->fresh();
+        }
+
+        $movementId = $preferredMovementId ?? $checkpoint->movements()->orderBy('sequence')->value('id');
+
+        return \App\Models\CiqpRecord::create(array_merge([
+            'session_checkpoint_id' => $checkpoint->id,
+            'movement_id'           => $movementId,
+            'status'                => 'PENDING',
+        ], $attributes));
     }
 
     /**

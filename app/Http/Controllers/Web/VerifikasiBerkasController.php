@@ -256,6 +256,9 @@ class VerifikasiBerkasController extends Controller
         $ciDocument = $documents->first(
             fn (Document $doc) => $doc->documentType?->name === 'Commercial Invoice'
         );
+        $plDocument = $documents->first(
+            fn (Document $doc) => str_contains((string) ($doc->documentType?->name ?? ''), 'Packing List')
+        );
 
         if (!$ciDocument) {
             report(new \RuntimeException(
@@ -265,15 +268,20 @@ class VerifikasiBerkasController extends Controller
         }
 
         $ciData = $ciDocument->document_data ?? [];
+        $plData = $plDocument?->document_data ?? [];
 
-        $cargoNames = collect($ciData['cargoDetail'] ?? [])
+        $cargoDetails = !empty($plData['cargoDetail']) && is_array($plData['cargoDetail'])
+            ? $plData['cargoDetail']
+            : (is_array($ciData['cargoDetail'] ?? null) ? $ciData['cargoDetail'] : []);
+
+        $cargoNames = collect($ciData['cargoDetail'] ?? $cargoDetails)
             ->pluck('descriptionOfGoods')
             ->filter()
             ->implode(', ');
 
         $firstCheckpoint = Checkpoint::query()->orderBy('sequence', 'asc')->first();
 
-        DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $firstCheckpoint) {
+        DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument) {
             $shippingSession = ShippingSession::create([
                 'customer_id'           => $customerId,
                 'created_by'            => auth()->id(),
@@ -287,10 +295,39 @@ class VerifikasiBerkasController extends Controller
                 'status'                => ShippingSessionStatus::PENDING->value,
             ]);
 
+            // Populate structured session_units from Packing List / Commercial Invoice cargo details
+            foreach ($cargoDetails as $cargo) {
+                if (!is_array($cargo)) {
+                    continue;
+                }
+                $unitName = trim((string) ($cargo['descriptionOfGoods'] ?? $cargo['name'] ?? ''));
+                if ($unitName === '') {
+                    continue;
+                }
+                $rawQty = (float) ($cargo['quantityOfGoods'] ?? $cargo['quantityOfPackage'] ?? $cargo['quantity'] ?? 1);
+                $quantity = max(1, (int) round($rawQty));
+                $brandTypeNotes = collect([$cargo['brand'] ?? null, $cargo['type'] ?? null])
+                    ->filter(fn ($v) => !empty($v) && $v !== '-')
+                    ->implode(' — ');
+
+                \App\Models\SessionUnit::create([
+                    'shipping_session_id' => $shippingSession->id,
+                    'unit_name'           => $unitName,
+                    'quantity'            => $quantity,
+                    'notes'               => $brandTypeNotes !== '' ? $brandTypeNotes : null,
+                ]);
+            }
+
             // Isi shipping_session_id di seluruh dokumen assignment ini (sebelumnya kosong).
             Document::query()
                 ->where('assignment_no_ref', $assignmentNoRef)
                 ->update(['shipping_session_id' => $shippingSession->id]);
+
+            // Sync authoritative packing_list_items from verified Packing List (or CI fallback)
+            app(\App\Services\PackingListProgressService::class)->syncFromDocument(
+                $shippingSession,
+                $plDocument ?? $ciDocument
+            );
 
             // Inisialisasi 4 Checkpoints + template snapshot
             $this->sessionCheckpointService->createCheckpointsForSession($shippingSession);

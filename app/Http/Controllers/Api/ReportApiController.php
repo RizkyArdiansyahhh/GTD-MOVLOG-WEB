@@ -11,6 +11,7 @@ use App\Models\Movement;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
 use App\Services\MovementService;
+use App\Services\PackingListProgressService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -25,6 +26,7 @@ class ReportApiController extends ApiController
 {
     public function __construct(
         private readonly MovementService $movementService,
+        private readonly PackingListProgressService $packingListProgressService,
     ) {}
 
     /**
@@ -262,15 +264,16 @@ class ReportApiController extends ApiController
         }
 
         $validated = $request->validate([
-            'base_version'   => ['nullable', 'integer', 'min:1'],
-            'action_key'     => ['nullable', 'string', 'max:50'],
-            'fields'         => ['nullable', 'array'],
-            'latitude'       => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude'      => ['nullable', 'numeric', 'between:-180,180'],
-            'event_at'       => ['nullable', 'date'],
-            'moved_quantity' => ['nullable', 'numeric', 'min:0', 'max:999999999.99', 'decimal:0,2'],
-            'description'    => ['nullable', 'string', 'max:1000'],
-            'photos'         => ['nullable', 'array'],
+            'base_version'    => ['nullable', 'integer', 'min:1'],
+            'action_key'      => ['nullable', 'string', 'max:50'],
+            'client_event_id' => ['nullable', 'string', 'max:100'],
+            'fields'          => ['nullable', 'array'],
+            'latitude'        => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude'       => ['nullable', 'numeric', 'between:-180,180'],
+            'event_at'        => ['nullable', 'date'],
+            'moved_quantity'  => ['nullable', 'numeric', 'min:0', 'max:999999999.99', 'decimal:0,2'],
+            'description'     => ['nullable', 'string', 'max:1000'],
+            'photos'          => ['nullable', 'array'],
         ]);
 
         $fieldValues = $validated['fields'] ?? [];
@@ -329,8 +332,8 @@ class ReportApiController extends ApiController
             'sandar_longside', 'status_bongkar', 'jumlah_dipindah_sesi', 'satuan', 'total_dipindah',
             'barge_cast_off', 'equipment_port', 'dermaga_pelindo', 'jadwal_sandar_pelindo',
             'waktu_sandar', 'jumlah_referensi_sts', 'jumlah_didischarge_sesi', 'status_discharge',
-            'lokasi_storage', 'status_custom_inspection', 'license_plate', 'packing_list_item',
-            'quantity_moved', 'truk_berangkat', 'nama_penerima_site', 'kondisi_barang', 'trigger_finance',
+            'lokasi_storage', 'status_custom_inspection', 'license_plate', 'packing_list_item', 'packing_list_item_id',
+            'quantity_moved', 'jumlah_diterima', 'truk_berangkat', 'nama_penerima_site', 'kondisi_barang', 'trigger_finance',
         ];
 
         foreach (array_keys($fieldValues) as $fk) {
@@ -368,7 +371,7 @@ class ReportApiController extends ApiController
             'foto_discharge_equipment', 'foto_kargo_mv', 'foto_sandar_longside', 'foto_progress_bongkar',
             'foto_lashing_tongkang', 'foto_barge_cast_off', 'foto_crane_sling_prep', 'foto_berthing_pelindo',
             'foto_discharge_port', 'foto_cargo_temporary_storage', 'foto_custom_inspection', 'foto_truk_depan',
-            'foto_truk_samping',
+            'foto_truk_samping', 'foto_tiket_timbang',
         ];
 
         foreach ($allPhotoKeys as $pk) {
@@ -409,8 +412,9 @@ class ReportApiController extends ApiController
 
         if ($requiresCiqpCleared) {
             $isClearedInPayload = in_array(strtoupper((string) ($fieldValues['status_ciqp'] ?? $fieldValues['ciqp_status'] ?? '')), ['CLEARED'], true);
-            $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->latest()->first();
-            $isClearedInDb = $ciqp && strtoupper((string) $ciqp->status) === 'CLEARED';
+            $isClearedInDb = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+                ->whereRaw("UPPER(status) = 'CLEARED'")
+                ->exists();
 
             if (!$isClearedInPayload && !$isClearedInDb) {
                 $hasClearedInReport = \App\Models\ReportValue::whereHas('report', fn ($q) => $q->where('movement_id', $movement->id)->where('session_checkpoint_id', $checkpoint->id))
@@ -527,27 +531,60 @@ class ReportApiController extends ApiController
             );
         }
 
-        $report = $this->movementService->saveMovementReportData(
+        $warnings = [];
+        $report = \Illuminate\Support\Facades\DB::transaction(function () use (
             $session,
             $checkpoint,
             $movement,
             $movementFields,
             $movementPhotos,
-            (string) $request->user()->id,
-            isset($validated['latitude']) ? (float) $validated['latitude'] : null,
-            isset($validated['longitude']) ? (float) $validated['longitude'] : null,
-            !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
-            isset($validated['moved_quantity']) ? (float) $validated['moved_quantity'] : null,
-            $validated['description'] ?? null,
-            isset($validated['base_version']) ? (int) $validated['base_version'] : null,
-        );
+            $request,
+            $validated,
+            $actionKey,
+            &$warnings,
+        ) {
+            $savedReport = $this->movementService->saveMovementReportData(
+                $session,
+                $checkpoint,
+                $movement,
+                $movementFields,
+                $movementPhotos,
+                (string) $request->user()->id,
+                isset($validated['latitude']) ? (float) $validated['latitude'] : null,
+                isset($validated['longitude']) ? (float) $validated['longitude'] : null,
+                !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+                isset($validated['moved_quantity']) ? (float) $validated['moved_quantity'] : null,
+                $validated['description'] ?? null,
+                isset($validated['base_version']) ? (int) $validated['base_version'] : null,
+            );
+
+            $qtyResult = $this->packingListProgressService->recordQuantityFromReport(
+                $session,
+                $checkpoint,
+                $movement,
+                $savedReport,
+                $movementFields,
+                (string) $request->user()->id,
+                $actionKey,
+                $validated['client_event_id'] ?? $request->header('X-Idempotency-Key'),
+            );
+            $warnings = $qtyResult['warnings'];
+
+            return $savedReport;
+        });
 
         $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
 
-        return $this->success(
-            new ReportResource($report),
-            'Laporan armada berhasil disimpan.'
-        );
+        $responseBody = [
+            'success' => true,
+            'message' => 'Laporan armada berhasil disimpan.',
+            'data'    => new ReportResource($report),
+        ];
+        if (!empty($warnings)) {
+            $responseBody['warnings'] = $warnings;
+        }
+
+        return response()->json($responseBody, 200);
     }
 
     /**
@@ -576,10 +613,17 @@ class ReportApiController extends ApiController
         ]);
 
         $user = $request->user();
+        $isSuperAdmin = $user && (
+            $user->hasRole(UserRole::SuperAdmin->value) ||
+            $user->hasRole('super-admin') ||
+            $user->hasRole('Super Admin') ||
+            $user->hasRole('Super-Admin')
+        );
         $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
             ->where('user_id', $user->id)
             ->first();
-        $isLead = (string) $checkpoint->pic_user_id === (string) $user->id
+        $isLead = $isSuperAdmin
+            || (string) $checkpoint->pic_user_id === (string) $user->id
             || ($picAssignment && $picAssignment->is_primary);
         if (!$isLead) {
             return $this->forbidden('Hanya Petugas PIC Utama yang berwenang menyelesaikan seluruh laporan armada.');
@@ -652,12 +696,18 @@ class ReportApiController extends ApiController
         }
 
         $user = $request->user();
+        $isSuperAdmin = $user && (
+            $user->hasRole(UserRole::SuperAdmin->value) ||
+            $user->hasRole('super-admin') ||
+            $user->hasRole('Super Admin') ||
+            $user->hasRole('Super-Admin')
+        );
         $isDirectPic = (string) $checkpoint->pic_user_id === (string) $user->id;
         $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
             ->where('user_id', $user->id)
             ->first();
 
-        if (!$isDirectPic && !$picAssignment) {
+        if (!$isSuperAdmin && !$isDirectPic && !$picAssignment) {
             return $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.');
         }
 
@@ -729,7 +779,11 @@ class ReportApiController extends ApiController
         $isSupervisor = $user->hasRole(UserRole::Supervisor->value) || $user->hasRole('supervisor');
         $isStaff = $user->hasRole(UserRole::Staff->value) || $user->hasRole('staff');
 
-        if ($isSuperAdmin || $isSupervisor || $isStaff) {
+        if ($isSuperAdmin) {
+            return [$session, $checkpoint, $movement, null];
+        }
+
+        if ($isSupervisor || $isStaff) {
             if ($isMutation) {
                 return [null, null, null, $this->forbidden('Peran ini hanya memiliki hak akses lihat (read-only) untuk laporan.')];
             }
@@ -767,6 +821,10 @@ class ReportApiController extends ApiController
         ?string $clientActionKey = null
     ): ?JsonResponse {
         $user = $request->user();
+
+        if ($user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin')) {
+            return null;
+        }
 
         $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
             ->where('user_id', $user->id)
