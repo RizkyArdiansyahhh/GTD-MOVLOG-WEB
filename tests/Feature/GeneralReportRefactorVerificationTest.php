@@ -819,7 +819,7 @@ class GeneralReportRefactorVerificationTest extends TestCase
         $this->assertSame('lms_db_testing', $dbName, "Migration rollback test MUST ONLY execute on 'lms_db_testing'!");
 
         // 1. Rollback the latest 4 packing list migrations + schema hardening + 2 refactor migrations
-        $this->artisan('migrate:rollback', ['--step' => 7])->assertSuccessful();
+        $this->artisan('migrate:rollback', ['--step' => 8])->assertSuccessful();
 
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('reports', 'scope'));
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('checkpoint_general_report_backfills'));

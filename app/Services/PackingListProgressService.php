@@ -150,7 +150,9 @@ class PackingListProgressService
         $cargoType = PackingListItem::MEASURE_COUNT;
         if (count($types) === 1) {
             $cargoType = (string) $types[0];
-        } elseif (in_array(PackingListItem::MEASURE_BULK, $types, true) && !in_array(PackingListItem::MEASURE_COUNT, $types, true)) {
+        } elseif (in_array(PackingListItem::MEASURE_BULK, $types, true) && in_array(PackingListItem::MEASURE_COUNT, $types, true)) {
+            $cargoType = 'MIXED';
+        } elseif (in_array(PackingListItem::MEASURE_BULK, $types, true)) {
             $cargoType = PackingListItem::MEASURE_BULK;
         } elseif (empty($types)) {
             $cargoType = $this->inferMeasureType((string) ($session->unit ?? 'UNIT'), null);
@@ -287,6 +289,9 @@ class PackingListProgressService
         // If previous non-void log has identical quantity, reuse it without creating redundant void/log churn
         if ($previousLogs->count() === 1 && abs((float) $previousLogs->first()->quantity - $qty) < 0.0005) {
             $warnings = $this->evaluateCrossStepWarnings($session, $checkpoint, $item);
+            if ($unitWarn = $this->evaluateMovementUnitMismatchWarning($movement, (string) $item->unit, $item)) {
+                $warnings[] = $unitWarn;
+            }
             return ['log' => $previousLogs->first(), 'warnings' => $warnings];
         }
 
@@ -313,6 +318,9 @@ class PackingListProgressService
         ]);
 
         $warnings = $this->evaluateCrossStepWarnings($session, $checkpoint, $item);
+        if ($unitWarn = $this->evaluateMovementUnitMismatchWarning($movement, (string) $item->unit, $item)) {
+            $warnings[] = $unitWarn;
+        }
 
         return [
             'log'      => $log,
@@ -863,6 +871,24 @@ class PackingListProgressService
                 }
             }
 
+            $hasUnitMismatch = false;
+            if ($normAllocUnit !== null && !empty($reportedByUnitList)) {
+                foreach ($reportedByUnitList as $entry) {
+                    if ($entry['normalized_unit'] !== $normAllocUnit) {
+                        $hasUnitMismatch = true;
+                        $warnings[] = [
+                            'code'           => 'unit_mismatch',
+                            'movement_id'    => $mid,
+                            'movement_name'  => $mov->movement_name,
+                            'allocated_unit' => $allocUnitRaw,
+                            'logged_unit'    => $entry['unit'],
+                            'quantity'       => $entry['quantity'],
+                            'message'        => "Satuan log ({$entry['unit']}) pada armada \"{$mov->movement_name}\" berbeda dari satuan alokasi armada ({$allocUnitRaw}). Tidak dilakukan konversi satuan.",
+                        ];
+                    }
+                }
+            }
+
             $rows[] = [
                 'id'                              => $mid,
                 'movement_name'                   => $mov->movement_name,
@@ -881,6 +907,7 @@ class PackingListProgressService
                 'unit'                            => $isTruck ? ($parentAllocUnit ?? $allocUnitRaw) : $allocUnitRaw,
                 'progress_percent'                => $progressPct,
                 'exceeds_allocated_quantity'      => $exceedsAlloc,
+                'has_unit_mismatch'               => $hasUnitMismatch,
                 'parent_allocated_quantity'       => $parentAllocQty,
                 'parent_allocated_unit'           => $parentAllocUnit,
                 'parent_trucks_reported_quantity' => $parentTrucksReported,
@@ -932,6 +959,40 @@ class PackingListProgressService
         }
 
         return 'Belum Dimulai';
+    }
+
+    public function evaluateMovementUnitMismatchWarning(
+        ?Movement $movement,
+        string $loggedUnit,
+        ?PackingListItem $item = null,
+    ): ?array {
+        if (!$movement || $movement->allocated_unit === null || trim((string) $movement->allocated_unit) === '') {
+            return null;
+        }
+
+        $allocUnitRaw = trim((string) $movement->allocated_unit);
+        $loggedUnitRaw = trim($loggedUnit);
+        if ($loggedUnitRaw === '') {
+            return null;
+        }
+
+        $normAlloc = $this->normalizeUnit($allocUnitRaw);
+        $normLogged = $this->normalizeUnit($loggedUnitRaw);
+
+        if ($normAlloc !== null && $normLogged !== null && $normAlloc !== $normLogged) {
+            return [
+                'code'           => 'unit_mismatch',
+                'movement_id'    => (string) $movement->id,
+                'movement_name'  => $movement->movement_name,
+                'allocated_unit' => $allocUnitRaw,
+                'logged_unit'    => $loggedUnitRaw,
+                'item_id'        => $item ? (string) $item->id : null,
+                'item_name'      => $item?->item_name,
+                'message'        => "Satuan barang yang dicatat ({$loggedUnitRaw}) berbeda dari satuan alokasi armada \"{$movement->movement_name}\" ({$allocUnitRaw}). Tidak dilakukan konversi satuan.",
+            ];
+        }
+
+        return null;
     }
 
     public function inferMeasureType(string $unit, mixed $explicit): string

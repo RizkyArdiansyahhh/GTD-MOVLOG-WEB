@@ -1467,8 +1467,7 @@ class MovementService extends BaseService
 
             $isBulkForThisReport = $selectedItem
                 ? $selectedItem->measure_type === \App\Models\PackingListItem::MEASURE_BULK
-                : ($checkpoint->shippingSession?->cargo_type === \App\Models\PackingListItem::MEASURE_BULK
-                    && $activeItems->every(fn ($i) => $i->measure_type === \App\Models\PackingListItem::MEASURE_BULK));
+                : false;
 
             if ($isBulkForThisReport && !$uploadedPhotoSlots->contains('foto_tiket_timbang')) {
                 $errors[] = "Foto 'Foto Tiket Timbang' wajib diunggah untuk kargo BULK pada tahap muat barang.";
@@ -2410,6 +2409,17 @@ class MovementService extends BaseService
             ->whereNull('voided_at')
             ->whereIn('action_key', ['bongkar_mv', 'discharge_port'])
             ->sum('quantity');
+
+        if ($item !== null) {
+            $unitWarn = app(PackingListProgressService::class)->evaluateMovementUnitMismatchWarning(
+                $movement,
+                (string) $item->unit,
+                $item,
+            );
+            if ($unitWarn !== null) {
+                $warnings[] = $unitWarn;
+            }
+        }
 
         if ($movement->allocated_quantity !== null && (float) $movement->allocated_quantity > 0) {
             $alloc = (float) $movement->allocated_quantity;
