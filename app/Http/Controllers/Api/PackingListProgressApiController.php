@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\UserRole;
+use App\Models\PackingListItem;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
 use App\Services\PackingListProgressService;
@@ -66,6 +67,49 @@ class PackingListProgressApiController extends ApiController
         $summary = $this->progressService->getAllocationSummary($session);
 
         return $this->success($summary, 'Allocation summary retrieved successfully.');
+    }
+
+    /**
+     * PATCH /api/v1/sessions/{session}/packing-list-items/{item}/measure-type
+     * Manually override measure_type (COUNT|BULK) for a packing list item.
+     * Restricted to Super Admin or Supervisor.
+     */
+    public function overrideMeasureType(Request $request, string $sessionId, string $itemId): JsonResponse
+    {
+        $session = ShippingSession::find($sessionId);
+        if (!$session) {
+            return $this->notFound('Sesi pengiriman tidak ditemukan.');
+        }
+
+        $item = PackingListItem::where('id', $itemId)
+            ->where('shipping_session_id', $session->id)
+            ->first();
+        if (!$item) {
+            return $this->notFound('Item packing list tidak ditemukan pada sesi ini.');
+        }
+
+        $user = $request->user();
+        $canOverride = $user && (
+            $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin')
+            || $user->hasRole(UserRole::Supervisor->value) || $user->hasRole('supervisor')
+        );
+        if (!$canOverride) {
+            return $this->forbidden('Hanya Admin atau Supervisor yang dapat mengubah jenis ukur (COUNT/BULK) item packing list.');
+        }
+
+        $validated = $request->validate([
+            'measure_type' => ['required', 'string', 'in:COUNT,BULK,count,bulk'],
+        ]);
+
+        $updated = $this->progressService->overrideMeasureType($item, (string) $validated['measure_type']);
+
+        return $this->success([
+            'id'                    => (string) $updated->id,
+            'item_name'             => $updated->item_name,
+            'unit'                  => $updated->unit,
+            'measure_type'          => $updated->measure_type,
+            'measure_type_override' => (bool) $updated->measure_type_override,
+        ], 'Jenis ukur item packing list berhasil diperbarui.');
     }
 
     private function authorizeRead(Request $request, ShippingSession $session): ?JsonResponse

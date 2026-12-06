@@ -54,6 +54,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('sessions/{session}/packing-list-items', [\App\Http\Controllers\Api\SessionApiController::class, 'packingListItems'])->name('sessions.packingListItems');
         Route::get('sessions/{session}/allocation-summary', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'allocationSummary'])->name('sessions.allocationSummary');
         Route::get('sessions/{session}/checkpoints/{checkpoint}/packing-list-progress', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'progress'])->name('sessions.checkpoints.packingListProgress');
+        Route::patch('sessions/{session}/packing-list-items/{item}/measure-type', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'overrideMeasureType'])->name('sessions.packingListItems.measureType');
         Route::get('sessions/{session}/checkpoints/{checkpoint}/allocation-summary', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'allocationSummary'])->name('sessions.checkpoints.allocationSummary');
         Route::get('sessions/{session}/checkpoints/{checkpoint}', [\App\Http\Controllers\Api\CheckpointApiController::class, 'show'])->name('sessions.checkpoints.show');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/complete', [\App\Http\Controllers\Api\CheckpointApiController::class, 'complete'])->middleware('idempotent')->name('sessions.checkpoints.complete');

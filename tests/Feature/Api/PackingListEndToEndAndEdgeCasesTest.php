@@ -350,14 +350,21 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
             ->assertOk()
             ->json('data');
 
-        // Assertions on key business formulas
+        // Assertions on key business formulas (incl. Stage 3 unit-matched per-movement progress!)
         $this->assertSame('mixed_unit_average', $p1['overall']['calculation_mode']);
         $this->assertEquals(100.0, $p1['overall']['percentage']);
+        $this->assertEquals(100.0, $p1['movements'][0]['reported_quantity']);
+        $this->assertEquals(100.0, $p1['movements'][0]['progress_percent']);
+        $this->assertCount(3, $p1['movements'][0]['reported_by_unit']);
         $this->assertTrue($p2['items'][2]['is_within_tolerance']);
         $this->assertSame('Selesai (dalam toleransi)', $p2['items'][2]['status_badge']);
         $this->assertTrue($p3['items'][1]['exceeds_previous_step']);
+        $this->assertEquals(99.6, $p3['movements'][0]['parent_trucks_reported_quantity']);
+        $this->assertEquals(99.6, $p3['movements'][0]['parent_progress_percent']);
         $this->assertTrue($p4BeforeVoid['items'][2]['is_over_100']);
+        $this->assertTrue($p4BeforeVoid['movements'][0]['exceeds_allocated_quantity']);
         $this->assertTrue($p4AfterVoid['items'][2]['is_within_tolerance']);
+        $this->assertFalse($p4AfterVoid['movements'][0]['exceeds_allocated_quantity']);
         $this->assertEquals(99.87, $p4AfterVoid['overall']['percentage']); // (100 + 100 + 99.6) / 3 = 99.87%
 
         // Write real JSON outputs to temp file for audit report inspection

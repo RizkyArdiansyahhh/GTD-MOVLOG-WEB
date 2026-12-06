@@ -9,6 +9,7 @@ use App\Http\Resources\MovementResource;
 use App\Models\Movement;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
+use App\Policies\PicScopePolicy;
 use App\Services\MovementService;
 use App\Services\PackingListProgressService;
 use Illuminate\Http\JsonResponse;
@@ -90,28 +91,8 @@ class MovementApiController extends ApiController
         }
 
         $user = $request->user();
-        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
-
-        if ($isSuperAdmin) {
-            // Authorized to register movement
-        } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
-                ->where('user_id', $user->id)
-                ->first();
-            $isAssigned = (string) $checkpoint->pic_user_id === (string) $user->id || $picAssignment !== null;
-            if (!$isAssigned) {
-                return $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.');
-            }
-
-            $isLead = (string) $checkpoint->pic_user_id === (string) $user->id
-                || ($picAssignment && $picAssignment->is_primary);
-            $hasScope = $picAssignment && in_array(strtoupper((string) $picAssignment->responsibility_scope), ['ALL', 'OPERATIONAL'], true);
-
-            if (!$isLead && !$hasScope) {
-                return $this->forbidden('Anda bukan petugas PIC yang berwenang mendaftarkan armada fisik pada tahap ini.');
-            }
-        } else {
-            return $this->forbidden('Anda tidak memiliki wewenang untuk mendaftarkan armada fisik.');
+        if ($authError = app(PicScopePolicy::class)->authorizeMovementMutation($user, $checkpoint, 'mendaftarkan')) {
+            return $authError;
         }
 
         $validated = $request->validate([
@@ -204,23 +185,9 @@ class MovementApiController extends ApiController
         }
 
         $user = $request->user();
-        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
-
-        if ($isSuperAdmin) {
-            // Authorized to update
-        } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $movement->session_checkpoint_id)
-                ->where('user_id', $user->id)
-                ->first();
-            $isLead = (string) $movement->sessionCheckpoint?->pic_user_id === (string) $user->id
-                || ($picAssignment && $picAssignment->is_primary);
-            $hasScope = $picAssignment && in_array(strtoupper((string) $picAssignment->responsibility_scope), ['ALL', 'OPERATIONAL'], true);
-
-            if (!$isLead && !$hasScope) {
-                return $this->forbidden('Anda bukan petugas PIC yang berwenang mengubah armada ini.');
-            }
-        } else {
-            return $this->forbidden('Anda tidak memiliki wewenang untuk mengubah data armada fisik.');
+        $isSuperAdmin = app(PicScopePolicy::class)->isSuperAdmin($user);
+        if ($authError = app(PicScopePolicy::class)->authorizeMovementMutation($user, $movement->sessionCheckpoint, 'mengubah')) {
+            return $authError;
         }
 
         $validated = $request->validate([
@@ -270,23 +237,8 @@ class MovementApiController extends ApiController
         }
 
         $user = $request->user();
-        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
-
-        if ($isSuperAdmin) {
-            // Authorized
-        } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $movement->session_checkpoint_id)
-                ->where('user_id', $user->id)
-                ->first();
-            $isLead = (string) $movement->sessionCheckpoint?->pic_user_id === (string) $user->id
-                || ($picAssignment && $picAssignment->is_primary);
-            $hasScope = $picAssignment && in_array(strtoupper((string) $picAssignment->responsibility_scope), ['ALL', 'OPERATIONAL'], true);
-
-            if (!$isLead && !$hasScope) {
-                return $this->forbidden('Anda bukan petugas PIC yang berwenang membatalkan armada ini.');
-            }
-        } else {
-            return $this->forbidden('Anda tidak memiliki wewenang untuk membatalkan armada fisik.');
+        if ($authError = app(PicScopePolicy::class)->authorizeMovementMutation($user, $movement->sessionCheckpoint, 'membatalkan')) {
+            return $authError;
         }
 
         $cancelled = $this->movementService->cancelMovement($session, $movement);
@@ -314,23 +266,8 @@ class MovementApiController extends ApiController
         }
 
         $user = $request->user();
-        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
-
-        if ($isSuperAdmin) {
-            // Authorized to delete
-        } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $movement->session_checkpoint_id)
-                ->where('user_id', $user->id)
-                ->first();
-            $isLead = (string) $movement->sessionCheckpoint?->pic_user_id === (string) $user->id
-                || ($picAssignment && $picAssignment->is_primary);
-            $hasScope = $picAssignment && in_array(strtoupper((string) $picAssignment->responsibility_scope), ['ALL', 'OPERATIONAL'], true);
-
-            if (!$isLead && !$hasScope) {
-                return $this->forbidden('Anda bukan petugas PIC yang berwenang menghapus armada ini.');
-            }
-        } else {
-            return $this->forbidden('Anda tidak memiliki wewenang untuk menghapus armada fisik.');
+        if ($authError = app(PicScopePolicy::class)->authorizeMovementMutation($user, $movement->sessionCheckpoint, 'menghapus')) {
+            return $authError;
         }
 
         $this->movementService->deleteMovement($session, $movement);

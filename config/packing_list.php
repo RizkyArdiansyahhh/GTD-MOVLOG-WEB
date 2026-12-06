@@ -46,5 +46,30 @@ return [
     | Units Classified as BULK (decimal weights/volumes)
     |--------------------------------------------------------------------------
     */
-    'bulk_units' => ['TON', 'MT', 'METRIC TON', 'KG', 'KGS', 'M3', 'CBM', 'LITER', 'L'],
+    'bulk_units' => ['TON', 'TONS', 'MT', 'METRIC TON', 'METRIC TONS', 'KG', 'KGS', 'M3', 'CBM', 'LITER', 'L'],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Canonical Unit Aliases (case-insensitive)
+    |--------------------------------------------------------------------------
+    | Used to match quantity_logs units against movement allocated_unit and
+    | parent Tongkang allocated_unit (e.g. TON = MT = METRIC TON).
+    */
+    'unit_aliases' => [
+        'TON'         => 'MT',
+        'TONS'        => 'MT',
+        'MT'          => 'MT',
+        'METRIC TON'  => 'MT',
+        'METRIC TONS' => 'MT',
+        'UNIT'        => 'UNIT',
+        'UNITS'       => 'UNIT',
+        'PCS'         => 'PCS',
+        'PC'          => 'PCS',
+        'KG'          => 'KG',
+        'KGS'         => 'KG',
+        'M3'          => 'CBM',
+        'CBM'         => 'CBM',
+        'L'           => 'LITER',
+        'LITER'       => 'LITER',
+    ],
 ];

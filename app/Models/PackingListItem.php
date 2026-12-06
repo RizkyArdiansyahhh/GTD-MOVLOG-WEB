@@ -25,6 +25,7 @@ class PackingListItem extends Model
         'total_quantity',
         'unit',
         'measure_type',
+        'measure_type_override',
         'is_active',
     ];
 
@@ -32,8 +33,9 @@ class PackingListItem extends Model
     {
         return [
             'line_no'        => 'integer',
-            'total_quantity' => 'decimal:3',
-            'is_active'      => 'boolean',
+            'total_quantity'        => 'decimal:3',
+            'measure_type_override' => 'boolean',
+            'is_active'             => 'boolean',
             'created_at'     => 'datetime',
             'updated_at'     => 'datetime',
         ];

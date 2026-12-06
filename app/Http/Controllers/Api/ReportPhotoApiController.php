@@ -82,8 +82,9 @@ class ReportPhotoApiController extends ApiController
         }
 
         if (($slot['gate_rule'] ?? null) === 'ciqp_cleared') {
-            $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->latest()->first();
-            $isClearedInDb = $ciqp && strtoupper((string) $ciqp->status) === 'CLEARED';
+            $isClearedInDb = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+                ->whereRaw("UPPER(status) = 'CLEARED'")
+                ->exists();
             $hasClearedInReport = \App\Models\ReportValue::whereHas('report', fn ($q) => $q->whereNull('movement_id')->where('session_checkpoint_id', $checkpoint->id))
                 ->whereIn('field_key', ['status_ciqp', 'ciqp_status'])
                 ->whereRaw("UPPER(value) = 'CLEARED'")
@@ -160,6 +161,13 @@ class ReportPhotoApiController extends ApiController
 
         if ($authError) {
             return $authError;
+        }
+
+        $photoModel = \App\Models\ReportPhoto::find($photoId);
+        if ($photoModel && !empty($photoModel->field_key)) {
+            if ($scopeError = $this->authorizePicResponsibilityScope($request, $checkpoint, [(string) $photoModel->field_key])) {
+                return $scopeError;
+            }
         }
 
         $photoUrl = $this->movementService->deleteReportPhoto(
@@ -252,8 +260,9 @@ class ReportPhotoApiController extends ApiController
         }
 
         if (($slot['gate_rule'] ?? null) === 'ciqp_cleared') {
-            $ciqp = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)->latest()->first();
-            $isClearedInDb = $ciqp && strtoupper((string) $ciqp->status) === 'CLEARED';
+            $isClearedInDb = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+                ->whereRaw("UPPER(status) = 'CLEARED'")
+                ->exists();
             $hasClearedInReport = \App\Models\ReportValue::whereHas('report', fn ($q) => $q->where('movement_id', $movement->id)->where('session_checkpoint_id', $checkpoint->id))
                 ->whereIn('field_key', ['status_ciqp', 'ciqp_status'])
                 ->whereRaw("UPPER(value) = 'CLEARED'")
@@ -358,6 +367,13 @@ class ReportPhotoApiController extends ApiController
             return $authError;
         }
 
+        $photoModel = \App\Models\ReportPhoto::find($photoId);
+        if ($photoModel && !empty($photoModel->field_key)) {
+            if ($scopeError = $this->authorizePicResponsibilityScope($request, $checkpoint, [(string) $photoModel->field_key])) {
+                return $scopeError;
+            }
+        }
+
         $photoUrl = $this->movementService->deleteReportPhoto(
             $session,
             $checkpoint,
@@ -403,7 +419,11 @@ class ReportPhotoApiController extends ApiController
         $isSupervisor = $user->hasRole(UserRole::Supervisor->value) || $user->hasRole('supervisor');
         $isStaff = $user->hasRole(UserRole::Staff->value) || $user->hasRole('staff');
 
-        if ($isSuperAdmin || $isSupervisor || $isStaff) {
+        if ($isSuperAdmin) {
+            return [$session, $checkpoint, $movement, null];
+        }
+
+        if ($isSupervisor || $isStaff) {
             return [null, null, null, $this->forbidden('Peran ini hanya memiliki hak akses lihat (read-only) untuk laporan.')];
         }
 
@@ -431,64 +451,13 @@ class ReportPhotoApiController extends ApiController
         SessionCheckpoint $checkpoint,
         array $fieldKeys
     ): ?JsonResponse {
-        $user = $request->user();
-
-        $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
-            ->where('user_id', $user->id)
-            ->first();
-
-        if (!$picAssignment && (string) $checkpoint->pic_user_id === (string) $user->id) {
-            $picAssignment = \App\Models\SessionCheckpointPic::firstOrCreate(
-                [
-                    'session_checkpoint_id' => $checkpoint->id,
-                    'user_id'               => $user->id,
-                ],
-                [
-                    'is_primary'            => true,
-                    'responsibility_scope'  => 'ALL',
-                ]
-            );
-        }
-
-        if (!$picAssignment) {
-            return response()->json([
-                'success'    => false,
-                'message'    => 'Anda tidak terdaftar sebagai petugas PIC pada tahap checkpoint ini.',
-                'error_code' => 'FORBIDDEN_NOT_PIC',
-            ], 403);
-        }
-
-        $userScope = strtoupper(trim((string) $picAssignment->responsibility_scope));
-        if ($userScope === 'ALL' || $picAssignment->is_primary) {
-            return null;
-        }
-
-        $templateId = $checkpoint->checkpoint?->report_template_id;
-        $fieldDefs = \App\Models\TemplateField::whereIn('field_key', $fieldKeys)
-            ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
-            ->get()
-            ->keyBy('field_key');
-
-        $snapshotMap = collect($checkpoint->template_snapshot['photo_slots'] ?? [])
-            ->concat($checkpoint->template_snapshot['fields'] ?? [])
-            ->keyBy('field_key');
-
-        foreach ($fieldKeys as $fk) {
-            $fieldDef = $fieldDefs->get((string) $fk);
-            $actionKey = $fieldDef?->action_key
-                ?? ($snapshotMap->get((string) $fk)['action_key'] ?? null)
-                ?? \App\Services\SessionCheckpointService::inferActionKey((string) $fk);
-
-            if (strtoupper((string) $actionKey) !== $userScope) {
-                return response()->json([
-                    'success'    => false,
-                    'message'    => "Slot foto '{$fk}' berada pada wewenang '{$actionKey}', di luar wewenang PIC Anda ({$userScope}).",
-                    'error_code' => 'FORBIDDEN_SCOPE',
-                ], 403);
-            }
-        }
-
-        return null;
+        return app(\App\Policies\PicScopePolicy::class)->authorizeFieldKeys(
+            $request->user(),
+            $checkpoint,
+            $fieldKeys,
+            null,
+            'Slot foto'
+        );
     }
 
     /**

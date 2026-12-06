@@ -696,19 +696,8 @@ class ReportApiController extends ApiController
         }
 
         $user = $request->user();
-        $isSuperAdmin = $user && (
-            $user->hasRole(UserRole::SuperAdmin->value) ||
-            $user->hasRole('super-admin') ||
-            $user->hasRole('Super Admin') ||
-            $user->hasRole('Super-Admin')
-        );
-        $isDirectPic = (string) $checkpoint->pic_user_id === (string) $user->id;
-        $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
-            ->where('user_id', $user->id)
-            ->first();
-
-        if (!$isSuperAdmin && !$isDirectPic && !$picAssignment) {
-            return $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.');
+        if ($scopeError = app(\App\Policies\PicScopePolicy::class)->authorizeAction($user, $checkpoint, 'discharge_progress')) {
+            return $scopeError;
         }
 
         $validated = $request->validate([
@@ -774,6 +763,10 @@ class ReportApiController extends ApiController
 
         if ($authError) {
             return $authError;
+        }
+
+        if ($scopeError = app(\App\Policies\PicScopePolicy::class)->authorizeAction($request->user(), $checkpoint, 'discharge_progress')) {
+            return $scopeError;
         }
 
         $validated = $request->validate([
@@ -877,72 +870,13 @@ class ReportApiController extends ApiController
         array $fieldKeys,
         ?string $clientActionKey = null
     ): ?JsonResponse {
-        $user = $request->user();
-
-        if ($user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin')) {
-            return null;
-        }
-
-        $picAssignment = \App\Models\SessionCheckpointPic::where('session_checkpoint_id', $checkpoint->id)
-            ->where('user_id', $user->id)
-            ->first();
-
-        if (!$picAssignment && (string) $checkpoint->pic_user_id === (string) $user->id) {
-            $picAssignment = \App\Models\SessionCheckpointPic::firstOrCreate(
-                [
-                    'session_checkpoint_id' => $checkpoint->id,
-                    'user_id'               => $user->id,
-                ],
-                [
-                    'is_primary'            => true,
-                    'responsibility_scope'  => 'ALL',
-                ]
-            );
-        }
-
-        if (!$picAssignment) {
-            return response()->json([
-                'success'    => false,
-                'message'    => 'Anda tidak terdaftar sebagai petugas PIC pada tahap checkpoint ini.',
-                'error_code' => 'FORBIDDEN_NOT_PIC',
-            ], 403);
-        }
-
-        $userScope = strtoupper(trim((string) $picAssignment->responsibility_scope));
-        if ($userScope === 'ALL' || $picAssignment->is_primary) {
-            return null;
-        }
-
-        if (empty($fieldKeys)) {
-            return null;
-        }
-
-        $templateId = $checkpoint->checkpoint?->report_template_id;
-        $fieldDefs = \App\Models\TemplateField::whereIn('field_key', $fieldKeys)
-            ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
-            ->get()
-            ->keyBy('field_key');
-
-        $snapshotMap = collect($checkpoint->template_snapshot['fields'] ?? [])
-            ->concat($checkpoint->template_snapshot['photo_slots'] ?? [])
-            ->keyBy('field_key');
-
-        foreach ($fieldKeys as $fk) {
-            $fieldDef = $fieldDefs->get((string) $fk);
-            $actionKey = $fieldDef?->action_key
-                ?? ($snapshotMap->get((string) $fk)['action_key'] ?? null)
-                ?? \App\Services\SessionCheckpointService::inferActionKey((string) $fk);
-
-            if (strtoupper((string) $actionKey) !== $userScope) {
-                return response()->json([
-                    'success'    => false,
-                    'message'    => "Bidang data '{$fk}' berada pada wewenang '{$actionKey}', di luar wewenang PIC Anda ({$userScope}).",
-                    'error_code' => 'FORBIDDEN_SCOPE',
-                ], 403);
-            }
-        }
-
-        return null;
+        return app(\App\Policies\PicScopePolicy::class)->authorizeFieldKeys(
+            $request->user(),
+            $checkpoint,
+            $fieldKeys,
+            $clientActionKey,
+            'Bidang data'
+        );
     }
 
 }

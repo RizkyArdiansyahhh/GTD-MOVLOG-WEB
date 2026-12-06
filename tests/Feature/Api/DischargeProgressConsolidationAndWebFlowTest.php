@@ -448,12 +448,18 @@ class DischargeProgressConsolidationAndWebFlowTest extends TestCase
             ]
         );
 
-        // 2. Can OPERATIONAL non-primary PIC submit bongkar_mv via POST .../report?
-        // ReportApiController::authorizePicResponsibilityScope compares exact action_key ('BONGKAR_MV') vs userScope ('OPERATIONAL')
+        // 2. With centralized PicScopePolicy, OPERATIONAL non-primary PIC IS allowed for bongkar_mv & discharge-progress,
+        //    and DENIED (403 FORBIDDEN_SCOPE) for CIQP and LASHING.
         $reportRes = $this->actingAs($this->operationalPic, 'sanctum')
             ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/report", [
                 'action_key' => 'bongkar_mv',
                 'fields'     => ['jumlah_dipindah_sesi' => 25],
+            ]);
+
+        $ciqpRes = $this->actingAs($this->operationalPic, 'sanctum')
+            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/general-report", [
+                'action_key' => 'ciqp',
+                'fields'     => ['catatan_ciqp' => 'CIQP-DENIED'],
             ]);
 
         // 3. Can OPERATIONAL non-primary PIC submit via POST .../discharge-progress?
@@ -463,9 +469,9 @@ class DischargeProgressConsolidationAndWebFlowTest extends TestCase
                 'notes'    => 'Probe by OPERATIONAL non-primary PIC',
             ]);
 
-        // Assert and prove actual current behavior WITHOUT altering authorization rules
-        $this->assertSame(403, $reportRes->status(), 'Report bongkar_mv rejected with 403 FORBIDDEN_SCOPE for OPERATIONAL non-primary PIC.');
-        $this->assertSame('FORBIDDEN_SCOPE', $reportRes->json('error_code'));
-        $this->assertSame(201, $dischargeRes->status(), 'Endpoint discharge-progress allows any assigned PIC on checkpoint (201).');
+        $this->assertSame(200, $reportRes->status(), 'Centralized PicScopePolicy allows OPERATIONAL non-primary PIC on bongkar_mv.');
+        $this->assertSame(403, $ciqpRes->status(), 'Centralized PicScopePolicy rejects OPERATIONAL non-primary PIC on CIQP.');
+        $this->assertSame('FORBIDDEN_SCOPE', $ciqpRes->json('error_code'));
+        $this->assertSame(201, $dischargeRes->status(), 'Centralized PicScopePolicy allows OPERATIONAL non-primary PIC on discharge-progress.');
     }
 }

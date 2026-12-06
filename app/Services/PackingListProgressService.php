@@ -84,7 +84,17 @@ class PackingListProgressService
                 if ($unit === '' || $unit === '-') {
                     $unit = 'UNIT';
                 }
-                $measureType = $this->inferMeasureType($unit, $raw['measure_type'] ?? null);
+                $existingItem = PackingListItem::where('shipping_session_id', $session->id)
+                    ->where('line_no', $lineNo)
+                    ->first();
+
+                if ($existingItem && $existingItem->measure_type_override) {
+                    $measureType = $existingItem->measure_type;
+                    $keepOverride = true;
+                } else {
+                    $measureType = $this->inferMeasureType($unit, $raw['measure_type'] ?? null);
+                    $keepOverride = false;
+                }
 
                 PackingListItem::updateOrCreate(
                     [
@@ -92,12 +102,13 @@ class PackingListProgressService
                         'line_no'             => $lineNo,
                     ],
                     [
-                        'source_document_id' => $document->id,
-                        'item_name'          => $name,
-                        'total_quantity'     => $qty,
-                        'unit'               => $unit,
-                        'measure_type'       => $measureType,
-                        'is_active'          => true,
+                        'source_document_id'    => $document->id,
+                        'item_name'             => $name,
+                        'total_quantity'        => $qty,
+                        'unit'                  => $unit,
+                        'measure_type'          => $measureType,
+                        'measure_type_override' => $keepOverride,
+                        'is_active'             => true,
                     ]
                 );
                 $synced++;
@@ -428,8 +439,8 @@ class PackingListProgressService
         // Overall formula (Decision 5)
         $overall = $this->computeOverall($activeForOverall, $tolerance);
 
-        // Per-movement progress (Decision 5)
-        $movementRows = $this->computeMovementProgress($session, $checkpoint, $sequence);
+        // Per-movement progress (Decision 5 + Stage 3 unit matching & exceeds_allocated_quantity warnings)
+        $movementRows = $this->computeMovementProgress($session, $checkpoint, $sequence, $warnings);
 
         $stageConfig = config("packing_list.stage_quantity_fields.{$sequence}", []);
 
@@ -659,85 +670,222 @@ class PackingListProgressService
         ];
     }
 
+    /**
+     * Normalize a unit string using case-insensitive aliases from config/packing_list.php
+     * (e.g. TON, TONS, MT, METRIC TON -> MT).
+     */
+    public function normalizeUnit(?string $unit): ?string
+    {
+        if ($unit === null) {
+            return null;
+        }
+        $clean = strtoupper(trim($unit));
+        if ($clean === '' || $clean === '-') {
+            return null;
+        }
+
+        $aliases = config('packing_list.unit_aliases', [
+            'TON'         => 'MT',
+            'TONS'        => 'MT',
+            'MT'          => 'MT',
+            'METRIC TON'  => 'MT',
+            'METRIC TONS' => 'MT',
+        ]);
+
+        return $aliases[$clean] ?? $clean;
+    }
+
+    /**
+     * Manually override measure_type (COUNT|BULK) for a specific packing list item.
+     * Sets measure_type_override = true so subsequent document syncs preserve it.
+     */
+    public function overrideMeasureType(PackingListItem $item, string $measureType): PackingListItem
+    {
+        $normalized = strtoupper(trim($measureType));
+        if (!in_array($normalized, [PackingListItem::MEASURE_COUNT, PackingListItem::MEASURE_BULK], true)) {
+            throw new BusinessException('measure_type harus berupa COUNT atau BULK.', 422);
+        }
+
+        $item->update([
+            'measure_type'          => $normalized,
+            'measure_type_override' => true,
+        ]);
+
+        $item->loadMissing('shippingSession');
+        if ($item->shippingSession) {
+            $this->refreshSessionCargoType($item->shippingSession);
+        }
+
+        return $item->fresh();
+    }
+
     private function computeMovementProgress(
         ShippingSession $session,
         SessionCheckpoint $checkpoint,
         int $sequence,
+        array &$warnings = [],
     ): array {
         $movements = $this->movementService->resolveMovementsForCheckpoint($session, $checkpoint);
         $movements->loadMissing('parentMovement');
 
-        $reportedByMovement = QuantityLog::where('shipping_session_id', $session->id)
+        // Load all non-void logs per movement with their units for unit-safe aggregation
+        $rawLogs = QuantityLog::where('shipping_session_id', $session->id)
             ->where('session_checkpoint_id', $checkpoint->id)
             ->whereNull('voided_at')
             ->whereNotNull('movement_id')
-            ->select('movement_id', DB::raw('SUM(quantity) as total_reported'))
-            ->groupBy('movement_id')
-            ->pluck('total_reported', 'movement_id')
-            ->map(fn ($v) => (float) $v);
+            ->get(['movement_id', 'quantity', 'unit']);
 
-        // Precompute sum of all child truck logs grouped by parent_movement_id at this checkpoint
-        $reportedByParent = [];
+        // Build per-movement breakdown keyed by normalized unit: [movement_id][norm_unit] => ['unit' => display, 'quantity' => sum]
+        $unitsByMovement = [];
+        foreach ($rawLogs as $log) {
+            $mid = (string) $log->movement_id;
+            $displayUnit = trim((string) $log->unit) !== '' ? trim((string) $log->unit) : 'UNIT';
+            $normUnit = $this->normalizeUnit($displayUnit) ?? strtoupper($displayUnit);
+
+            if (!isset($unitsByMovement[$mid][$normUnit])) {
+                $unitsByMovement[$mid][$normUnit] = [
+                    'unit'            => $displayUnit,
+                    'normalized_unit' => $normUnit,
+                    'quantity'        => 0.0,
+                ];
+            }
+            $unitsByMovement[$mid][$normUnit]['quantity'] += (float) $log->quantity;
+        }
+
+        // Precompute sum of child truck logs grouped by [parent_movement_id][norm_unit]
+        $reportedByParentAndUnit = [];
         foreach ($movements as $mov) {
             if ($mov->parent_movement_id) {
                 $pid = (string) $mov->parent_movement_id;
-                $reportedByParent[$pid] = ($reportedByParent[$pid] ?? 0.0)
-                    + (float) ($reportedByMovement->get($mov->id) ?? 0.0);
+                foreach (($unitsByMovement[(string) $mov->id] ?? []) as $normUnit => $entry) {
+                    $reportedByParentAndUnit[$pid][$normUnit] = ($reportedByParentAndUnit[$pid][$normUnit] ?? 0.0)
+                        + (float) $entry['quantity'];
+                }
             }
         }
 
-        $primaryUnit = PackingListItem::where('shipping_session_id', $session->id)
-            ->where('is_active', true)
-            ->orderBy('line_no')
-            ->value('unit') ?? ($session->unit ?: 'UNIT');
-
+        $warnedParentIds = [];
         $rows = [];
         foreach ($movements as $mov) {
-            $reported = (float) ($reportedByMovement->get($mov->id) ?? 0.0);
+            $mid = (string) $mov->id;
             $isTruck = $sequence >= 3 || $mov->movement_type === MovementType::HAULING;
             $allocQty = $mov->allocated_quantity !== null ? (float) $mov->allocated_quantity : null;
+            $allocUnitRaw = ($mov->allocated_unit !== null && trim((string) $mov->allocated_unit) !== '')
+                ? trim((string) $mov->allocated_unit)
+                : null;
+            $normAllocUnit = $this->normalizeUnit($allocUnitRaw);
 
+            $movUnitMap = $unitsByMovement[$mid] ?? [];
+            $reportedByUnitList = collect($movUnitMap)
+                ->map(fn ($e) => [
+                    'unit'            => $e['unit'],
+                    'normalized_unit' => $e['normalized_unit'],
+                    'quantity'        => round((float) $e['quantity'], 3),
+                ])
+                ->values()
+                ->all();
+
+            $reported = null;
             $progressPct = null;
             $parentAllocQty = null;
+            $parentAllocUnit = null;
             $parentTrucksReported = null;
             $parentProgressPct = null;
+            $exceedsAlloc = false;
 
             if ($isTruck) {
                 $parent = $mov->parentMovement;
-                if ($parent) {
+                $parentUnitRaw = ($parent && $parent->allocated_unit !== null && trim((string) $parent->allocated_unit) !== '')
+                    ? trim((string) $parent->allocated_unit)
+                    : null;
+                $normParentUnit = $this->normalizeUnit($parentUnitRaw);
+                $parentAllocUnit = $parentUnitRaw;
+
+                if ($normParentUnit !== null) {
+                    $reported = round((float) ($movUnitMap[$normParentUnit]['quantity'] ?? 0.0), 3);
+                } elseif (count($reportedByUnitList) === 1) {
+                    $reported = $reportedByUnitList[0]['quantity'];
+                } elseif (empty($reportedByUnitList)) {
+                    $reported = 0.0;
+                }
+
+                if ($parent && $parent->allocated_quantity !== null && (float) $parent->allocated_quantity > 0 && $normParentUnit !== null) {
                     $pid = (string) $parent->id;
-                    $parentTrucksReported = round((float) ($reportedByParent[$pid] ?? 0.0), 3);
-                    if ($parent->allocated_quantity !== null && (float) $parent->allocated_quantity > 0) {
-                        $parentAllocQty = round((float) $parent->allocated_quantity, 3);
-                        $parentProgressPct = round(($parentTrucksReported / $parentAllocQty) * 100.0, 2);
+                    $parentAllocQty = round((float) $parent->allocated_quantity, 3);
+                    $parentTrucksReported = round((float) ($reportedByParentAndUnit[$pid][$normParentUnit] ?? 0.0), 3);
+                    $parentProgressPct = round(($parentTrucksReported / $parentAllocQty) * 100.0, 2);
+
+                    if ($parentTrucksReported > $parentAllocQty + 0.0005) {
+                        $exceedsAlloc = true;
+                        if (!in_array($pid, $warnedParentIds, true)) {
+                            $warnedParentIds[] = $pid;
+                            $warnings[] = [
+                                'code'               => 'exceeds_allocated_quantity',
+                                'movement_id'        => $pid,
+                                'movement_name'      => $parent->movement_name,
+                                'reported_quantity'  => $parentTrucksReported,
+                                'allocated_quantity' => $parentAllocQty,
+                                'unit'               => $parentUnitRaw,
+                                'message'            => "Total muatan truk untuk tongkang \"{$parent->movement_name}\" ({$parentTrucksReported} {$parentUnitRaw}) melebihi alokasi tongkang ({$parentAllocQty} {$parentUnitRaw}).",
+                            ];
+                        }
                     }
                 }
             } else {
-                if ($allocQty !== null && $allocQty > 0) {
-                    $progressPct = round(($reported / $allocQty) * 100.0, 2);
+                // Tongkang / Transfer: only sum logs matching allocated_unit (via canonical alias)
+                if ($normAllocUnit !== null) {
+                    $reported = round((float) ($movUnitMap[$normAllocUnit]['quantity'] ?? 0.0), 3);
+                    if ($allocQty !== null && $allocQty > 0) {
+                        $progressPct = round(($reported / $allocQty) * 100.0, 2);
+                        if ($reported > $allocQty + 0.0005) {
+                            $exceedsAlloc = true;
+                            $warnings[] = [
+                                'code'               => 'exceeds_allocated_quantity',
+                                'movement_id'        => $mid,
+                                'movement_name'      => $mov->movement_name,
+                                'reported_quantity'  => $reported,
+                                'allocated_quantity' => round($allocQty, 3),
+                                'unit'               => $allocUnitRaw,
+                                'message'            => "Jumlah dilaporkan pada armada \"{$mov->movement_name}\" ({$reported} {$allocUnitRaw}) melebihi alokasi ({$allocQty} {$allocUnitRaw}).",
+                            ];
+                        }
+                    }
+                } else {
+                    // allocated_unit is NULL -> no percentage; show per-unit breakdown
+                    $progressPct = null;
+                    if (count($reportedByUnitList) === 1) {
+                        $reported = $reportedByUnitList[0]['quantity'];
+                    } elseif (empty($reportedByUnitList)) {
+                        $reported = 0.0;
+                    } else {
+                        $reported = null;
+                    }
                 }
             }
 
             $rows[] = [
-                'id'                             => (string) $mov->id,
-                'movement_name'                  => $mov->movement_name,
-                'movement_type'                  => $mov->movement_type instanceof \BackedEnum
+                'id'                              => $mid,
+                'movement_name'                   => $mov->movement_name,
+                'movement_type'                   => $mov->movement_type instanceof \BackedEnum
                     ? $mov->movement_type->value
                     : (string) $mov->movement_type,
-                'status'                         => $mov->status instanceof \BackedEnum
+                'status'                          => $mov->status instanceof \BackedEnum
                     ? $mov->status->value
                     : (string) $mov->status,
-                'parent_movement_id'             => $mov->parent_movement_id ? (string) $mov->parent_movement_id : null,
-                'parent_movement_name'           => $mov->parentMovement?->movement_name,
-                'allocated_quantity'             => $allocQty !== null ? round($allocQty, 3) : null,
-                'allocated_unit'                 => $mov->allocated_unit ?? $primaryUnit,
-                'reported_quantity'              => round($reported, 3),
-                'unit'                           => $mov->allocated_unit ?? $primaryUnit,
-                'progress_percent'               => $progressPct,
-                'parent_allocated_quantity'      => $parentAllocQty,
+                'parent_movement_id'              => $mov->parent_movement_id ? (string) $mov->parent_movement_id : null,
+                'parent_movement_name'            => $mov->parentMovement?->movement_name,
+                'allocated_quantity'              => $allocQty !== null ? round($allocQty, 3) : null,
+                'allocated_unit'                  => $allocUnitRaw,
+                'reported_quantity'               => $reported,
+                'reported_by_unit'                => $reportedByUnitList,
+                'unit'                            => $isTruck ? ($parentAllocUnit ?? $allocUnitRaw) : $allocUnitRaw,
+                'progress_percent'                => $progressPct,
+                'exceeds_allocated_quantity'      => $exceedsAlloc,
+                'parent_allocated_quantity'       => $parentAllocQty,
+                'parent_allocated_unit'           => $parentAllocUnit,
                 'parent_trucks_reported_quantity' => $parentTrucksReported,
-                'parent_progress_percent'        => $parentProgressPct,
-                'allocation_locked'              => $this->isAllocationLocked($mov),
+                'parent_progress_percent'         => $parentProgressPct,
+                'allocation_locked'               => $this->isAllocationLocked($mov),
             ];
         }
 
