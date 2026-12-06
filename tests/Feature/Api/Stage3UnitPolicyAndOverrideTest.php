@@ -410,7 +410,9 @@ class Stage3UnitPolicyAndOverrideTest extends TestCase
                 ])->status();
 
             $row['mov.cancel'] = $this->actingAs($user, 'sanctum')
-                ->postJson("/api/v1/sessions/{$session->id}/movements/{$cancelMov->id}/cancel")
+                ->postJson("/api/v1/sessions/{$session->id}/movements/{$cancelMov->id}/cancel", [
+                    'reason' => 'Matrix scope check',
+                ])
                 ->status();
 
             $row['rpt.bongkar_mv'] = $this->actingAs($user, 'sanctum')

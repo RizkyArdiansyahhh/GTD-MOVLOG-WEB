@@ -770,7 +770,7 @@ class ReportApiController extends ApiController
         }
 
         $validated = $request->validate([
-            'reason' => ['nullable', 'string', 'max:255'],
+            'reason' => ['required', 'string', 'max:255'],
         ]);
 
         $voided = $this->movementService->voidDischargeProgressLog(
@@ -778,7 +778,8 @@ class ReportApiController extends ApiController
             $checkpoint,
             $movement,
             $logId,
-            $validated['reason'] ?? null,
+            (string) $validated['reason'],
+            (string) $request->user()->id,
         );
 
         $summary = $this->movementService->getDischargeProgressLogs($session, $checkpoint, $movement);
@@ -788,6 +789,7 @@ class ReportApiController extends ApiController
                 'log'            => [
                     'id'          => (string) $voided->id,
                     'voided_at'   => $voided->voided_at?->toISOString(),
+                    'voided_by'   => $voided->voided_by ? (string) $voided->voided_by : null,
                     'void_reason' => $voided->void_reason,
                 ],
                 'total_quantity' => $summary['total_quantity'],

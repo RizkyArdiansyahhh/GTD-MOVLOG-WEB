@@ -241,7 +241,16 @@ class MovementApiController extends ApiController
             return $authError;
         }
 
-        $cancelled = $this->movementService->cancelMovement($session, $movement);
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:255'],
+        ]);
+
+        $cancelled = $this->movementService->cancelMovement(
+            $session,
+            $movement,
+            (string) $validated['reason'],
+            (string) $user->id,
+        );
 
         return $this->success(
             new MovementResource($cancelled),

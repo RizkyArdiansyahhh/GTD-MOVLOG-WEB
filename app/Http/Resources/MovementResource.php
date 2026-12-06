@@ -67,6 +67,9 @@ class MovementResource extends JsonResource
                 return min(100.0, round(($reported / $allocated) * 100, 2));
             })(),
             'status'             => $this->status?->value ?? (string) $this->status,
+            'cancelled_at'       => $this->cancelled_at?->toISOString(),
+            'cancelled_by'       => $this->cancelled_by ? (string) $this->cancelled_by : null,
+            'cancel_reason'      => $this->cancel_reason,
             'created_at'         => $this->created_at?->toISOString(),
             'updated_at'         => $this->updated_at?->toISOString(),
         ];

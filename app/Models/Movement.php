@@ -28,6 +28,9 @@ class Movement extends Model
         'allocated_unit',
         'sequence',
         'status',
+        'cancelled_at',
+        'cancelled_by',
+        'cancel_reason',
         'created_by',
         'client_event_id',
     ];
@@ -36,7 +39,7 @@ class Movement extends Model
     {
         return LogOptions::defaults()
             ->useLogName('movement')
-            ->logOnly(['movement_name', 'allocated_quantity', 'allocated_unit', 'status'])
+            ->logOnly(['movement_name', 'allocated_quantity', 'allocated_unit', 'status', 'cancelled_at', 'cancelled_by', 'cancel_reason'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
@@ -48,6 +51,7 @@ class Movement extends Model
             'status'             => MovementStatus::class,
             'allocated_quantity' => 'decimal:2',
             'sequence'           => 'integer',
+            'cancelled_at'       => 'datetime',
 
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -81,6 +85,14 @@ class Movement extends Model
         return $this->belongsTo(
             User::class,
             'created_by'
+        );
+    }
+
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(
+            User::class,
+            'cancelled_by'
         );
     }
 

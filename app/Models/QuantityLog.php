@@ -7,10 +7,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Spatie\Activitylog\LogOptions;
+use Spatie\Activitylog\Traits\LogsActivity;
 
 class QuantityLog extends Model
 {
     use HasUlids;
+    use LogsActivity;
 
     protected $fillable = [
         'id',
@@ -27,8 +30,18 @@ class QuantityLog extends Model
         'reported_by',
         'reported_at',
         'voided_at',
+        'voided_by',
         'void_reason',
     ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->useLogName('quantity_log')
+            ->logOnly(['voided_at', 'voided_by', 'void_reason'])
+            ->logOnlyDirty()
+            ->dontSubmitEmptyLogs();
+    }
 
     protected function casts(): array
     {
@@ -69,5 +82,10 @@ class QuantityLog extends Model
     public function reporter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reported_by');
+    }
+
+    public function voidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
     }
 }

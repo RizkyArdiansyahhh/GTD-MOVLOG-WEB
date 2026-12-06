@@ -2055,8 +2055,17 @@ class MovementService extends BaseService
      *
      * @throws BusinessException
      */
-    public function cancelMovement(ShippingSession $session, Movement $movement): Movement
-    {
+    public function cancelMovement(
+        ShippingSession $session,
+        Movement $movement,
+        string $reason,
+        ?string $cancelledBy = null,
+    ): Movement {
+        $trimmedReason = trim($reason);
+        if ($trimmedReason === '' || mb_strlen($trimmedReason) > 255) {
+            throw new BusinessException('Alasan pembatalan armada wajib diisi (maksimal 255 karakter).', 422);
+        }
+
         $movement->loadMissing('sessionCheckpoint');
         if ((string) $movement->sessionCheckpoint?->shipping_session_id !== (string) $session->id) {
             throw new BusinessException('Movement tidak terdaftar dalam sesi pengiriman ini.');
@@ -2096,7 +2105,23 @@ class MovementService extends BaseService
             throw new BusinessException('Armada tongkang yang masih memiliki armada truk aktif tidak dapat dibatalkan.');
         }
 
-        $movement->update(['status' => MovementStatus::CANCELLED]);
+        $movement->update([
+            'status'        => MovementStatus::CANCELLED,
+            'cancelled_at'  => Carbon::now(),
+            'cancelled_by'  => $cancelledBy,
+            'cancel_reason' => $trimmedReason,
+        ]);
+
+        activity('movement')
+            ->performedOn($movement)
+            ->causedBy($cancelledBy ? \App\Models\User::find($cancelledBy) : null)
+            ->withProperties([
+                'cancelled_by' => $cancelledBy,
+                'reason'       => $trimmedReason,
+                'status'       => MovementStatus::CANCELLED->value,
+            ])
+            ->log('cancel_movement');
+
         $movement->loadMissing('parentMovement');
 
         return $movement;
@@ -2348,8 +2373,14 @@ class MovementService extends BaseService
         SessionCheckpoint $checkpoint,
         Movement $movement,
         string $logId,
-        ?string $reason = null,
+        string $reason,
+        ?string $voidedBy = null,
     ): \App\Models\QuantityLog {
+        $trimmedReason = trim($reason);
+        if ($trimmedReason === '' || mb_strlen($trimmedReason) > 255) {
+            throw new BusinessException('Alasan void wajib diisi (maksimal 255 karakter).', 422);
+        }
+
         $validMovement = $this->resolveMovementForStage($session, $checkpoint, (string) $movement->id);
         $report = $this->getReportForMovement($session, $checkpoint, $validMovement);
 
@@ -2360,7 +2391,7 @@ class MovementService extends BaseService
             throw new BusinessException('Laporan armada yang sudah berstatus COMPLETED tidak dapat di-void.', 422, 'REPORT_ALREADY_COMPLETED');
         }
 
-        return DB::transaction(function () use ($report, $logId, $reason) {
+        return DB::transaction(function () use ($report, $logId, $trimmedReason, $voidedBy) {
             $lockedReport = Report::where('id', $report->id)->lockForUpdate()->firstOrFail();
             $log = \App\Models\QuantityLog::where('id', $logId)
                 ->where('report_id', $lockedReport->id)
@@ -2374,8 +2405,20 @@ class MovementService extends BaseService
             if ($log->voided_at === null) {
                 $log->update([
                     'voided_at'   => Carbon::now(),
-                    'void_reason' => $reason && trim($reason) !== '' ? trim($reason) : 'Voided by user',
+                    'voided_by'   => $voidedBy,
+                    'void_reason' => $trimmedReason,
                 ]);
+
+                activity('quantity_log')
+                    ->performedOn($log)
+                    ->causedBy($voidedBy ? \App\Models\User::find($voidedBy) : null)
+                    ->withProperties([
+                        'voided_by'   => $voidedBy,
+                        'void_reason' => $trimmedReason,
+                        'quantity'    => (float) $log->quantity,
+                        'unit'        => $log->unit,
+                    ])
+                    ->log('void_discharge_progress');
             }
 
             $newTotal = (float) \App\Models\QuantityLog::where('report_id', $lockedReport->id)

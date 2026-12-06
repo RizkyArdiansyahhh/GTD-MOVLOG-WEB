@@ -427,8 +427,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
             'allocated_quantity' => 300,
         ])->assertStatus(200);
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}/cancel")
-            ->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}/cancel", [
+            'reason' => 'Audit trail test cancel',
+        ])->assertStatus(200);
 
         $events = Activity::where('subject_type', Movement::class)
             ->where('subject_id', $createdId)
@@ -465,7 +466,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
 
         // Cancel BG Prima 02 -> name may now be reused
         $barge2Id = $similarResp->json('data.id');
-        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$barge2Id}/cancel")->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$barge2Id}/cancel", [
+            'reason' => 'Salah pilih tongkang',
+        ])->assertStatus(200);
 
         $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
             'barge_id'      => $this->barge2->id,
@@ -483,7 +486,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
             'barge_id' => $this->barge2->id,
         ])->assertStatus(201)->json('data.id');
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$unstartedId}/cancel")
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$unstartedId}/cancel", [
+            'reason' => 'Unstarted movement cancel',
+        ])
             ->assertStatus(200)
             ->assertJsonPath('data.status', MovementStatus::CANCELLED->value);
 
@@ -498,7 +503,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
             'fields'     => ['jumlah_dipindah_sesi' => 50],
         ])->assertStatus(200);
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$reportedId}/cancel")
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$reportedId}/cancel", [
+            'reason' => 'Should be rejected because report exists',
+        ])
             ->assertStatus(422);
     }
 

@@ -271,10 +271,35 @@ class Stage4CleanupAndVerificationTest extends TestCase
                 'allocated_unit'     => 'MT',
             ])->assertCreated()->json('data.id');
 
+        // 0. Cancel without reason, whitespace reason, or >255 chars -> rejected 422
         $this->actingAs($this->allPrimaryPic, 'sanctum')
             ->postJson("/api/v1/sessions/{$session->id}/movements/{$movClean}/cancel")
+            ->assertStatus(422);
+        $this->actingAs($this->allPrimaryPic, 'sanctum')
+            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movClean}/cancel", ['reason' => '   '])
+            ->assertStatus(422);
+        $this->actingAs($this->allPrimaryPic, 'sanctum')
+            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movClean}/cancel", ['reason' => str_repeat('a', 256)])
+            ->assertStatus(422);
+
+        // 1b. Cancel with valid reason -> 200 OK, stores cancelled_by + cancel_reason + activity log
+        $resCancelClean = $this->actingAs($this->allPrimaryPic, 'sanctum')
+            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movClean}/cancel", [
+                'reason' => 'Salah input nama tongkang',
+            ])
             ->assertOk()
-            ->assertJsonPath('data.status', 'cancelled');
+            ->assertJsonPath('data.status', 'cancelled')
+            ->assertJsonPath('data.cancelled_by', (string) $this->allPrimaryPic->id)
+            ->assertJsonPath('data.cancel_reason', 'Salah input nama tongkang');
+        $this->assertNotNull($resCancelClean->json('data.cancelled_at'));
+
+        $cancelActivity = \Spatie\Activitylog\Models\Activity::where('subject_type', Movement::class)
+            ->where('subject_id', $movClean)
+            ->where('description', 'cancel_movement')
+            ->first();
+        $this->assertNotNull($cancelActivity);
+        $this->assertSame((string) $this->allPrimaryPic->id, (string) $cancelActivity->causer_id);
+        $this->assertSame('Salah input nama tongkang', $cancelActivity->properties->get('reason'));
 
         // 2. Movement WITH report data -> cancel rejected (422)
         $movWithReport = $this->actingAs($this->allPrimaryPic, 'sanctum')
@@ -291,7 +316,9 @@ class Stage4CleanupAndVerificationTest extends TestCase
             ])->assertOk();
 
         $this->actingAs($this->allPrimaryPic, 'sanctum')
-            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movWithReport}/cancel")
+            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movWithReport}/cancel", [
+                'reason' => 'Attempt cancel with report',
+            ])
             ->assertStatus(422);
 
         // 3. Movement WITH quantity_log -> cancel rejected (422)
@@ -310,7 +337,9 @@ class Stage4CleanupAndVerificationTest extends TestCase
             ])->assertCreated();
 
         $this->actingAs($this->allPrimaryPic, 'sanctum')
-            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movWithLog}/cancel")
+            ->postJson("/api/v1/sessions/{$session->id}/movements/{$movWithLog}/cancel", [
+                'reason' => 'Attempt cancel with log',
+            ])
             ->assertStatus(422);
     }
 
@@ -773,21 +802,43 @@ class Stage4CleanupAndVerificationTest extends TestCase
             $this->actingAs($deniedUser, 'sanctum')->postJson($voidUrl1, ['reason' => 'Unauthorized'])->assertStatus(403);
         }
 
-        // Allowed: OPERATIONAL non-primary PIC WITHOUT reason (reason is optional -> defaults to 'Voided by user')
-        $resVoid1 = $this->actingAs($this->operationalPic, 'sanctum')->postJson($voidUrl1)->assertOk();
-        $this->assertSame('Voided by user', $resVoid1->json('data.log.void_reason'));
+        // Missing, whitespace, or >255 chars reason -> rejected 422
+        $this->actingAs($this->operationalPic, 'sanctum')->postJson($voidUrl1)->assertStatus(422);
+        $this->actingAs($this->operationalPic, 'sanctum')->postJson($voidUrl1, ['reason' => '   '])->assertStatus(422);
+        $this->actingAs($this->operationalPic, 'sanctum')->postJson($voidUrl1, ['reason' => str_repeat('x', 256)])->assertStatus(422);
+
+        // Allowed: OPERATIONAL non-primary PIC WITH valid reason -> 200 OK, stores voided_by & activity log
+        $resVoid1 = $this->actingAs($this->operationalPic, 'sanctum')
+            ->postJson($voidUrl1, ['reason' => 'Salah catat shift malam'])
+            ->assertOk();
+        $this->assertSame('Salah catat shift malam', $resVoid1->json('data.log.void_reason'));
+        $this->assertSame((string) $this->operationalPic->id, $resVoid1->json('data.log.voided_by'));
         $this->assertEquals(20.0, (float) $resVoid1->json('data.total_quantity'));
         $firstVoidedAt = $resVoid1->json('data.log.voided_at');
 
-        // Double-void on log1 -> idempotent 200, keeps original voided_at and void_reason, total unchanged
-        $resDoubleVoid = $this->actingAs($this->allPrimaryPic, 'sanctum')->postJson($voidUrl1, ['reason' => 'Second attempt'])->assertOk();
+        $voidActivity = \Spatie\Activitylog\Models\Activity::where('subject_type', QuantityLog::class)
+            ->where('subject_id', $log1Id)
+            ->where('description', 'void_discharge_progress')
+            ->first();
+        $this->assertNotNull($voidActivity);
+        $this->assertSame((string) $this->operationalPic->id, (string) $voidActivity->causer_id);
+        $this->assertSame('Salah catat shift malam', $voidActivity->properties->get('void_reason'));
+
+        // Double-void on log1 -> idempotent 200, keeps original voided_at, voided_by, and void_reason
+        $resDoubleVoid = $this->actingAs($this->allPrimaryPic, 'sanctum')
+            ->postJson($voidUrl1, ['reason' => 'Second attempt'])
+            ->assertOk();
         $this->assertSame($firstVoidedAt, $resDoubleVoid->json('data.log.voided_at'));
-        $this->assertSame('Voided by user', $resDoubleVoid->json('data.log.void_reason'));
+        $this->assertSame((string) $this->operationalPic->id, $resDoubleVoid->json('data.log.voided_by'));
+        $this->assertSame('Salah catat shift malam', $resDoubleVoid->json('data.log.void_reason'));
         $this->assertEquals(20.0, (float) $resDoubleVoid->json('data.total_quantity'));
 
         // Allowed: ALL primary PIC WITH custom reason
-        $resVoid2 = $this->actingAs($this->allPrimaryPic, 'sanctum')->postJson($voidUrl2, ['reason' => 'Salah ketik timbangan'])->assertOk();
+        $resVoid2 = $this->actingAs($this->allPrimaryPic, 'sanctum')
+            ->postJson($voidUrl2, ['reason' => 'Salah ketik timbangan'])
+            ->assertOk();
         $this->assertSame('Salah ketik timbangan', $resVoid2->json('data.log.void_reason'));
+        $this->assertSame((string) $this->allPrimaryPic->id, $resVoid2->json('data.log.voided_by'));
         $this->assertEquals(0.0, (float) $resVoid2->json('data.total_quantity'));
     }
 }
