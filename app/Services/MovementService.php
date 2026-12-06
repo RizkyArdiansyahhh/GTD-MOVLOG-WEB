@@ -1335,6 +1335,10 @@ class MovementService extends BaseService
             ->filter(fn ($rv) => $rv->value !== null && trim((string) $rv->value) !== '')
             ->keyBy(fn ($rv) => $rv->field_key ?? $rv->templateField?->field_key ?? (string) $rv->template_field_id);
 
+        $hasActivePackingList = \App\Models\PackingListItem::where('shipping_session_id', $checkpoint->shipping_session_id)
+            ->where('is_active', true)
+            ->exists();
+
         foreach ($requiredFields as $rf) {
             $key = $rf['field_key'];
             if ($key === 'ciqp_status' || $key === 'status_ciqp') {
@@ -1346,13 +1350,17 @@ class MovementService extends BaseService
                 continue;
             }
 
-            if ($key === 'jumlah_diterima') {
-                $hasActivePackingList = \App\Models\PackingListItem::where('shipping_session_id', $checkpoint->shipping_session_id)
-                    ->where('is_active', true)
-                    ->exists();
-                if (!$hasActivePackingList) {
-                    continue;
-                }
+            if (
+                !$hasActivePackingList
+                && in_array($key, [
+                    'packing_list_item',
+                    'jumlah_diterima',
+                    'quantity_moved',
+                    'jumlah_dipindah_sesi',
+                    'jumlah_didischarge_sesi',
+                ], true)
+            ) {
+                continue;
             }
 
             $hasValue = $filledValues->has($key)
@@ -1429,18 +1437,42 @@ class MovementService extends BaseService
             }
         }
 
-        // 2a. BULK cargo Step 3 requires Foto Tiket Timbang (Decision 4)
+        // 2a. BULK cargo Step 3 requires Foto Tiket Timbang (Decision 4) — ONLY for BULK item(s)
         $checkpoint->loadMissing(['checkpoint', 'shippingSession']);
-        if (
-            (int) ($checkpoint->checkpoint?->sequence ?? 0) === 3
-            && $checkpoint->shippingSession?->cargo_type === \App\Models\PackingListItem::MEASURE_BULK
-            && \App\Models\PackingListItem::where('shipping_session_id', $checkpoint->shipping_session_id)
+        if ((int) ($checkpoint->checkpoint?->sequence ?? 0) === 3 && $hasActivePackingList) {
+            $activeItems = \App\Models\PackingListItem::where('shipping_session_id', $checkpoint->shipping_session_id)
                 ->where('is_active', true)
-                ->where('measure_type', \App\Models\PackingListItem::MEASURE_BULK)
-                ->exists()
-            && !$uploadedPhotoSlots->contains('foto_tiket_timbang')
-        ) {
-            $errors[] = "Foto 'Foto Tiket Timbang' wajib diunggah untuk kargo BULK pada tahap muat barang.";
+                ->orderBy('line_no')
+                ->get();
+
+            $selectedItem = null;
+            $selectedItemId = $filledValues->get('packing_list_item_id')?->value;
+            $selectedItemLabel = $filledValues->get('packing_list_item')?->value;
+
+            if (!empty($selectedItemId)) {
+                $selectedItem = $activeItems->firstWhere('id', (string) $selectedItemId);
+            }
+            if (!$selectedItem && !empty($selectedItemLabel)) {
+                $norm = strtolower(trim((string) $selectedItemLabel));
+                $selectedItem = $activeItems->first(function ($i) use ($norm) {
+                    $nameNorm = strtolower(trim((string) $i->item_name));
+                    return strtolower((string) $i->id) === $norm
+                        || $nameNorm === $norm
+                        || str_starts_with($norm, $nameNorm . ' (');
+                });
+            }
+            if (!$selectedItem && $activeItems->count() === 1) {
+                $selectedItem = $activeItems->first();
+            }
+
+            $isBulkForThisReport = $selectedItem
+                ? $selectedItem->measure_type === \App\Models\PackingListItem::MEASURE_BULK
+                : ($checkpoint->shippingSession?->cargo_type === \App\Models\PackingListItem::MEASURE_BULK
+                    && $activeItems->every(fn ($i) => $i->measure_type === \App\Models\PackingListItem::MEASURE_BULK));
+
+            if ($isBulkForThisReport && !$uploadedPhotoSlots->contains('foto_tiket_timbang')) {
+                $errors[] = "Foto 'Foto Tiket Timbang' wajib diunggah untuk kargo BULK pada tahap muat barang.";
+            }
         }
 
         // 2b. Dynamic Equipment Photo Slots Validation (Step 1 Preparation)
