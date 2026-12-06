@@ -306,103 +306,230 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
             ->assertJsonPath('data.items.0.done_quantity', 59.5);
     }
 
-    public function test_movement_safeguards_allocation_lock_duplicates_cancel_idempotency_and_activity_log(): void
+    private function seedDefaultBulkItem(float $qty = 500.0): PackingListItem
     {
-        PackingListItem::create([
+        return PackingListItem::create([
             'shipping_session_id' => $this->session->id,
             'line_no'             => 1,
             'item_name'           => 'Batu Bara',
-            'total_quantity'      => 500.000,
+            'total_quantity'      => $qty,
             'unit'                => 'MT',
             'measure_type'        => 'BULK',
             'is_active'           => true,
         ]);
+    }
 
-        // 7i. PIC outside Step 1 (picStep3) is rejected 403 on Step 1 create
-        Sanctum::actingAs($this->picStep3);
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
-            'barge_id' => $this->barge1->id,
-        ])->assertStatus(403);
-
-        // 7a. Allocation summary before create
+    public function test_7a_allocation_summary_returns_total_allocated_and_remaining(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
         Sanctum::actingAs($this->picStep1);
+
         $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/allocation-summary")
             ->assertStatus(200)
             ->assertJsonPath('data.total_packing_list', 500)
-            ->assertJsonPath('data.remaining_unallocated', 500);
+            ->assertJsonPath('data.allocated_quantity', 0)
+            ->assertJsonPath('data.remaining_unallocated', 500)
+            ->assertJsonPath('data.unit', 'MT');
 
-        // 7b & 7h. Create Tongkang with over-remaining allocation (600 > 500 -> warning, not rejected) + client_event_id idempotency
-        $createResp1 = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
-            'barge_id'           => $this->barge1->id,
-            'allocated_quantity' => 600,
-            'client_event_id'    => 'mov-evt-001',
-        ]);
-        $createResp1->assertStatus(201)
-            ->assertJsonPath('warnings.0.code', 'allocation_exceeds_remaining');
-        $createdId = $createResp1->json('data.id');
-
-        // Replay with same client_event_id (even different HTTP key) -> returns exact same movement
-        $createResp2 = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
-            'barge_id'           => $this->barge1->id,
-            'allocated_quantity' => 600,
-            'client_event_id'    => 'mov-evt-001',
-        ]);
-        $createResp2->assertStatus(201)
-            ->assertJsonPath('data.id', $createdId);
-
-        // 7f. Duplicate name case-insensitive rejected 422
         $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
-            'barge_id'      => $this->barge2->id,
-            'movement_name' => 'bg prima 01',
-        ])->assertStatus(422);
+            'barge_id'           => $this->barge1->id,
+            'allocated_quantity' => 200,
+        ])->assertStatus(201);
 
-        // 7f. Similar name triggers warning (BG Prima 02 vs BG Prima 01)
-        $similarResp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
-            'barge_id'      => $this->barge2->id,
-            'movement_name' => 'BG Prima 02',
-        ]);
-        $similarResp->assertStatus(201);
-        $warningCodes = collect($similarResp->json('warnings'))->pluck('code')->all();
-        $this->assertContains('similar_movement_name', $warningCodes);
-        $barge2Id = $similarResp->json('data.id');
-
-        // 7g. Cancel unstarted movement succeeds & allows reusing its name
-        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$barge2Id}/cancel")
+        $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/allocation-summary")
             ->assertStatus(200)
-            ->assertJsonPath('data.status', MovementStatus::CANCELLED->value);
+            ->assertJsonPath('data.allocated_quantity', 200)
+            ->assertJsonPath('data.remaining_unallocated', 300);
+    }
 
-        // 7e. Activity log recorded on movement
-        $this->assertTrue(
-            Activity::where('subject_type', Movement::class)
-                ->where('subject_id', $barge2Id)
-                ->exists()
-        );
+    public function test_7b_over_remaining_allocation_returns_warning_not_rejection(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        Sanctum::actingAs($this->picStep1);
 
-        // 7d. Record quantity_log on barge1 -> locks allocated_quantity for field-worker (403)
-        $barge1Mov = Movement::findOrFail($createdId);
-        $barge1Mov->ciqpRecord()->update(['status' => 'CLEARED']);
+        $resp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'           => $this->barge1->id,
+            'allocated_quantity' => 600,
+        ]);
+
+        $resp->assertStatus(201)
+            ->assertJsonPath('warnings.0.code', 'allocation_exceeds_remaining')
+            ->assertJsonPath('data.allocated_quantity', 600);
+    }
+
+    public function test_7c_allocation_unit_follows_item_and_can_be_null_without_percentage(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        // Barge with capacity_ton = 0 / null allocation allowed
+        $bargeNoCap = Barge::create(['name' => 'BG Tanpa Kapasitas', 'capacity_ton' => 0, 'status' => 'active']);
+        Sanctum::actingAs($this->picStep1);
+
+        $resp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id' => $bargeNoCap->id,
+        ]);
+        $resp->assertStatus(201)
+            ->assertJsonPath('data.allocated_unit', 'MT');
+
+        $movId = $resp->json('data.id');
+        Movement::where('id', $movId)->update(['allocated_quantity' => null]);
+
+        $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/packing-list-progress")
+            ->assertStatus(200)
+            ->assertJsonPath('data.movements.0.allocated_quantity', null)
+            ->assertJsonPath('data.movements.0.progress_percent', null);
+    }
+
+    public function test_7d_worker_allocation_locked_with_403_after_report_or_quantity_log(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        Sanctum::actingAs($this->picStep1);
+
+        $createdId = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'           => $this->barge1->id,
+            'allocated_quantity' => 300,
+        ])->assertStatus(201)->json('data.id');
+
+        $mov = Movement::findOrFail($createdId);
+        $mov->ciqpRecord()->update(['status' => 'CLEARED']);
+
         $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$createdId}/report", [
             'action_key' => 'bongkar_mv',
             'fields'     => ['jumlah_dipindah_sesi' => 100],
         ])->assertStatus(200);
 
-        // Field worker attempting to change allocated_quantity after log -> 403
+        // Field worker locked -> 403
         $this->patchJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}", [
             'movement_name'      => 'BG Prima 01',
             'allocated_quantity' => 700,
         ])->assertStatus(403);
 
-        // Cancel movement with quantity_log -> rejected 422
-        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}/cancel")
-            ->assertStatus(422);
-
-        // Super admin CAN still update allocated_quantity
+        // Super admin still permitted
         Sanctum::actingAs($this->superAdmin);
         $this->patchJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}", [
             'movement_name'      => 'BG Prima 01',
             'allocated_quantity' => 750,
         ])->assertStatus(200)
             ->assertJsonPath('data.allocated_quantity', 750);
+    }
+
+    public function test_7e_movement_name_allocation_and_status_changes_logged_in_activity_log(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        Sanctum::actingAs($this->picStep1);
+
+        $createdId = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'           => $this->barge1->id,
+            'allocated_quantity' => 250,
+        ])->assertStatus(201)->json('data.id');
+
+        $this->patchJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}", [
+            'movement_name'      => 'BG Prima 01 Renamed',
+            'allocated_quantity' => 300,
+        ])->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}/cancel")
+            ->assertStatus(200);
+
+        $events = Activity::where('subject_type', Movement::class)
+            ->where('subject_id', $createdId)
+            ->pluck('event')
+            ->all();
+
+        $this->assertContains('created', $events);
+        $this->assertContains('updated', $events);
+    }
+
+    public function test_7f_duplicate_active_movement_name_rejected_422_cancelled_allowed_similar_warns(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        Sanctum::actingAs($this->picStep1);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->barge1->id,
+            'movement_name' => 'BG Prima 01',
+        ])->assertStatus(201);
+
+        // Case-insensitive exact duplicate -> 422
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->barge2->id,
+            'movement_name' => 'bg prima 01',
+        ])->assertStatus(422);
+
+        // Similar name -> 201 with similar_movement_name warning
+        $similarResp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->barge2->id,
+            'movement_name' => 'BG Prima 02',
+        ]);
+        $similarResp->assertStatus(201);
+        $this->assertContains('similar_movement_name', collect($similarResp->json('warnings'))->pluck('code')->all());
+
+        // Cancel BG Prima 02 -> name may now be reused
+        $barge2Id = $similarResp->json('data.id');
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$barge2Id}/cancel")->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->barge2->id,
+            'movement_name' => 'BG Prima 02',
+        ])->assertStatus(201);
+    }
+
+    public function test_7g_cancel_movement_allowed_only_without_reports_or_logs(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        Sanctum::actingAs($this->picStep1);
+
+        // Unstarted movement -> cancel allowed
+        $unstartedId = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id' => $this->barge2->id,
+        ])->assertStatus(201)->json('data.id');
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$unstartedId}/cancel")
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', MovementStatus::CANCELLED->value);
+
+        // Movement with quantity_log -> cancel rejected 422
+        $reportedId = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id' => $this->barge1->id,
+        ])->assertStatus(201)->json('data.id');
+
+        Movement::findOrFail($reportedId)->ciqpRecord()->update(['status' => 'CLEARED']);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$reportedId}/report", [
+            'action_key' => 'bongkar_mv',
+            'fields'     => ['jumlah_dipindah_sesi' => 50],
+        ])->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$reportedId}/cancel")
+            ->assertStatus(422);
+    }
+
+    public function test_7h_movement_creation_is_idempotent_via_client_event_id(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+        Sanctum::actingAs($this->picStep1);
+
+        $resp1 = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'        => $this->barge1->id,
+            'client_event_id' => 'mov-idem-001',
+        ])->assertStatus(201);
+
+        $resp2 = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'        => $this->barge1->id,
+            'client_event_id' => 'mov-idem-001',
+        ])->assertStatus(201);
+
+        $this->assertSame($resp1->json('data.id'), $resp2->json('data.id'));
+        $this->assertSame(1, Movement::where('client_event_id', 'mov-idem-001')->count());
+    }
+
+    public function test_7i_non_pic_field_worker_outside_checkpoint_rejected_with_403(): void
+    {
+        $this->seedDefaultBulkItem(500.0);
+
+        // picStep3 is assigned to Step 3 only, NOT Step 1 -> rejected 403 on Step 1
+        Sanctum::actingAs($this->picStep3);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id' => $this->barge1->id,
+        ])->assertStatus(403);
     }
 
     public function test_document_sync_deactivates_removed_item_with_logs_instead_of_deleting(): void

@@ -712,13 +712,14 @@ class ReportApiController extends ApiController
         }
 
         $validated = $request->validate([
-            'quantity'        => ['required', 'numeric', 'min:0.01', 'max:999999999.99'],
-            'event_at'        => ['nullable', 'date'],
-            'notes'           => ['nullable', 'string', 'max:1000'],
-            'client_event_id' => ['nullable', 'string', 'max:100'],
+            'quantity'             => ['required', 'numeric', 'min:0.01', 'max:999999999.99'],
+            'event_at'             => ['nullable', 'date'],
+            'notes'                => ['nullable', 'string', 'max:1000'],
+            'client_event_id'      => ['nullable', 'string', 'max:100'],
+            'packing_list_item_id' => ['nullable', 'string', 'ulid'],
         ]);
 
-        $log = $this->movementService->recordDischargeProgress(
+        $recorded = $this->movementService->recordDischargeProgress(
             $session,
             $checkpoint,
             $movement,
@@ -727,22 +728,78 @@ class ReportApiController extends ApiController
             $validated['notes'] ?? null,
             (string) $request->user()->id,
             $validated['client_event_id'] ?? null,
+            $validated['packing_list_item_id'] ?? null,
         );
+        $log = $recorded['log'];
+        $warnings = $recorded['warnings'];
 
         $summary = $this->movementService->getDischargeProgressLogs($session, $checkpoint, $movement);
 
         return $this->created(
             [
                 'log'            => [
-                    'id'              => (string) $log->id,
-                    'quantity'        => (float) $log->quantity,
-                    'event_at'        => $log->event_at?->toISOString(),
-                    'notes'           => $log->notes,
-                    'client_event_id' => $log->client_event_id,
+                    'id'                   => (string) $log->id,
+                    'quantity'             => (float) $log->quantity,
+                    'unit'                 => $log->unit,
+                    'packing_list_item_id' => $log->packing_list_item_id ? (string) $log->packing_list_item_id : null,
+                    'action_key'           => $log->action_key,
+                    'event_at'             => $log->reported_at?->toISOString(),
+                    'notes'                => $log->notes,
+                    'client_event_id'      => $log->client_event_id,
+                ],
+                'total_quantity' => $summary['total_quantity'],
+                'warnings'       => $warnings,
+            ],
+            'Progress bongkar berhasil dicatat.'
+        );
+    }
+
+    /**
+     * POST /api/v1/sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress/{log}/void
+     */
+    public function voidDischargeProgress(
+        Request $request,
+        string $sessionId,
+        string $checkpointId,
+        string $movementId,
+        string $logId
+    ): JsonResponse {
+        [$session, $checkpoint, $movement, $authError] = $this->resolveAndAuthorize(
+            $request,
+            $sessionId,
+            $checkpointId,
+            $movementId,
+            isMutation: true
+        );
+
+        if ($authError) {
+            return $authError;
+        }
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $voided = $this->movementService->voidDischargeProgressLog(
+            $session,
+            $checkpoint,
+            $movement,
+            $logId,
+            $validated['reason'] ?? null,
+        );
+
+        $summary = $this->movementService->getDischargeProgressLogs($session, $checkpoint, $movement);
+
+        return $this->success(
+            [
+                'log'            => [
+                    'id'          => (string) $voided->id,
+                    'voided_at'   => $voided->voided_at?->toISOString(),
+                    'void_reason' => $voided->void_reason,
                 ],
                 'total_quantity' => $summary['total_quantity'],
             ],
-            'Progress bongkar berhasil dicatat.'
+            'Catatan progress bongkar berhasil di-void.'
         );
     }
 

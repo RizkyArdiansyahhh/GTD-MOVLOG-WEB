@@ -22,6 +22,7 @@ class QuantityLog extends Model
         'action_key',
         'quantity',
         'unit',
+        'notes',
         'client_event_id',
         'reported_by',
         'reported_at',

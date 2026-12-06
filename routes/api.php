@@ -78,9 +78,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report', [\App\Http\Controllers\Api\ReportApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.movements.report.store');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report/complete', [\App\Http\Controllers\Api\ReportApiController::class, 'complete'])->middleware('idempotent')->name('sessions.checkpoints.movements.report.complete');
 
-        // Discharge Progress (Child Persistence)
+        // Discharge Progress (Consolidated into quantity_logs ledger)
         Route::get('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress', [\App\Http\Controllers\Api\ReportApiController::class, 'getDischargeProgress'])->name('sessions.checkpoints.movements.dischargeProgress.index');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress', [\App\Http\Controllers\Api\ReportApiController::class, 'storeDischargeProgress'])->middleware('idempotent')->name('sessions.checkpoints.movements.dischargeProgress.store');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress/{log}/void', [\App\Http\Controllers\Api\ReportApiController::class, 'voidDischargeProgress'])->name('sessions.checkpoints.movements.dischargeProgress.void');
 
         // Report Photos (Phase 5G Photo API)
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report/photos', [\App\Http\Controllers\Api\ReportPhotoApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.movements.report.photos.store');

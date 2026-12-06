@@ -2199,7 +2199,11 @@ class MovementService extends BaseService
     }
 
     /**
-     * Record a repeated discharge progress entry for a tongkang movement without overwriting previous entries.
+     * Record a repeated discharge progress entry for a tongkang movement into the single
+     * quantity_logs ledger (action_key: bongkar_mv on Step 1, discharge_port on Step 2).
+     * Exceeding allocated_quantity or previous step produces non-blocking warnings (NOT 422 rejection).
+     *
+     * @return array{log: \App\Models\QuantityLog, warnings: array<int, array<string, mixed>>}
      *
      * @throws BusinessException
      */
@@ -2212,7 +2216,8 @@ class MovementService extends BaseService
         ?string $notes,
         string $userId,
         ?string $clientEventId = null,
-    ): DischargeProgressLog {
+        ?string $packingListItemId = null,
+    ): array {
         $validMovement = $this->resolveMovementForStage($session, $checkpoint, (string) $movement->id);
 
         if ($validMovement->movement_type === MovementType::HAULING) {
@@ -2233,67 +2238,230 @@ class MovementService extends BaseService
             throw new BusinessException('Kuantitas progress bongkar harus lebih besar dari 0.', 422);
         }
 
-        if ($clientEventId) {
-            $existing = DischargeProgressLog::where('client_event_id', $clientEventId)->first();
-            if ($existing) {
-                return $existing;
+        $checkpoint->loadMissing('checkpoint');
+        $sequence = (int) ($checkpoint->checkpoint?->sequence ?? 1);
+        $actionKey = $sequence === 2 ? 'discharge_port' : 'bongkar_mv';
+
+        // Resolve optional packing_list_item (auto-pick when session has exactly 1 active item; allow null if none)
+        $activeItems = \App\Models\PackingListItem::where('shipping_session_id', $session->id)
+            ->where('is_active', true)
+            ->orderBy('line_no')
+            ->get();
+
+        $resolvedItem = null;
+        if ($packingListItemId !== null && trim($packingListItemId) !== '') {
+            $resolvedItem = $activeItems->firstWhere('id', trim($packingListItemId));
+            if (!$resolvedItem) {
+                throw new BusinessException('Item packing list tidak ditemukan atau tidak aktif pada sesi ini.', 422);
             }
+        } elseif ($activeItems->count() === 1) {
+            $resolvedItem = $activeItems->first();
         }
+
+        if ($resolvedItem && $resolvedItem->measure_type === \App\Models\PackingListItem::MEASURE_COUNT && abs($quantity - round($quantity)) > 0.00001) {
+            throw new BusinessException(
+                "Barang \"{$resolvedItem->item_name}\" bertipe COUNT ({$resolvedItem->unit}) harus berupa bilangan bulat positif.",
+                422,
+                'INVALID_COUNT_QUANTITY'
+            );
+        }
+
+        $effectiveEventId = ($clientEventId && trim($clientEventId) !== '')
+            ? trim($clientEventId)
+            : 'dpl:' . (string) $report->id . ':' . \Illuminate\Support\Str::ulid();
+
+        $existing = \App\Models\QuantityLog::where('client_event_id', $effectiveEventId)->first();
+        if ($existing) {
+            return [
+                'log'      => $existing,
+                'warnings' => $this->evaluateDischargeWarnings($session, $checkpoint, $validMovement, $report, $resolvedItem),
+            ];
+        }
+
+        $unit = $resolvedItem?->unit
+            ?? $validMovement->allocated_unit
+            ?? $session->unit
+            ?? 'TON';
 
         return DB::transaction(function () use (
             $session,
+            $checkpoint,
             $validMovement,
             $report,
             $quantity,
             $eventAt,
             $notes,
             $userId,
-            $clientEventId
+            $effectiveEventId,
+            $actionKey,
+            $resolvedItem,
+            $unit
         ) {
-            // Pessimistic row lock to ensure concurrency safety
             $lockedMovement = Movement::where('id', $validMovement->id)->lockForUpdate()->firstOrFail();
             $lockedReport = Report::where('id', $report->id)->lockForUpdate()->firstOrFail();
 
-            if ($clientEventId) {
-                $existing = DischargeProgressLog::where('client_event_id', $clientEventId)->first();
-                if ($existing) {
-                    return $existing;
-                }
+            $existing = \App\Models\QuantityLog::where('client_event_id', $effectiveEventId)->first();
+            if ($existing) {
+                return [
+                    'log'      => $existing,
+                    'warnings' => $this->evaluateDischargeWarnings($session, $checkpoint, $lockedMovement, $lockedReport, $resolvedItem),
+                ];
             }
 
-            // Verify cumulative quantity does not exceed allocated_quantity
-            $currentTotal = (float) DischargeProgressLog::where('report_id', $lockedReport->id)->sum('quantity');
-            $newTotal = $currentTotal + $quantity;
-
-            if ($lockedMovement->allocated_quantity !== null && (float) $lockedMovement->allocated_quantity > 0) {
-                if ($newTotal > (float) $lockedMovement->allocated_quantity) {
-                    throw new BusinessException(
-                        "Kuantitas progress bongkar ({$quantity} TON) melebihi alokasi tongkang. Total tercatat akan menjadi {$newTotal} TON, sedangkan alokasi armada adalah {$lockedMovement->allocated_quantity} TON.",
-                        422
-                    );
-                }
-            }
-
-            $log = DischargeProgressLog::create([
-                'shipping_session_id' => $session->id,
-                'movement_id'         => $lockedMovement->id,
-                'report_id'           => $lockedReport->id,
-                'quantity'            => $quantity,
-                'event_at'            => $eventAt ?? Carbon::now(),
-                'notes'               => $notes,
-                'created_by'          => $userId,
-                'client_event_id'     => $clientEventId,
+            $log = \App\Models\QuantityLog::create([
+                'shipping_session_id'   => $session->id,
+                'session_checkpoint_id' => $checkpoint->id,
+                'movement_id'           => $lockedMovement->id,
+                'packing_list_item_id'  => $resolvedItem?->id,
+                'report_id'             => $lockedReport->id,
+                'action_key'            => $actionKey,
+                'quantity'              => $quantity,
+                'unit'                  => $unit,
+                'notes'                 => $notes,
+                'client_event_id'       => $effectiveEventId,
+                'reported_by'           => $userId,
+                'reported_at'           => $eventAt ?? Carbon::now(),
             ]);
 
-            // Update cumulative moved_quantity on report
+            $newTotal = (float) \App\Models\QuantityLog::where('report_id', $lockedReport->id)
+                ->whereNull('voided_at')
+                ->whereIn('action_key', ['bongkar_mv', 'discharge_port'])
+                ->sum('quantity');
+
             $lockedReport->update(['moved_quantity' => $newTotal]);
 
-            return $log;
+            $warnings = $this->evaluateDischargeWarnings($session, $checkpoint, $lockedMovement, $lockedReport, $resolvedItem);
+
+            return [
+                'log'      => $log,
+                'warnings' => $warnings,
+            ];
         });
     }
 
     /**
-     * Retrieve all discharge progress logs and the cumulative total for a movement report.
+     * Void a non-void quantity_log entry (immutable correction) and recompute report moved_quantity.
+     *
+     * @throws BusinessException
+     */
+    public function voidDischargeProgressLog(
+        ShippingSession $session,
+        SessionCheckpoint $checkpoint,
+        Movement $movement,
+        string $logId,
+        ?string $reason = null,
+    ): \App\Models\QuantityLog {
+        $validMovement = $this->resolveMovementForStage($session, $checkpoint, (string) $movement->id);
+        $report = $this->getReportForMovement($session, $checkpoint, $validMovement);
+
+        if (!$report) {
+            throw new BusinessException('Laporan armada tidak ditemukan pada tahap ini.', 404);
+        }
+        if ($report->status === ReportStatus::COMPLETED) {
+            throw new BusinessException('Laporan armada yang sudah berstatus COMPLETED tidak dapat di-void.', 422, 'REPORT_ALREADY_COMPLETED');
+        }
+
+        return DB::transaction(function () use ($report, $logId, $reason) {
+            $lockedReport = Report::where('id', $report->id)->lockForUpdate()->firstOrFail();
+            $log = \App\Models\QuantityLog::where('id', $logId)
+                ->where('report_id', $lockedReport->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$log) {
+                throw new BusinessException('Catatan kuantitas tidak ditemukan pada laporan ini.', 404);
+            }
+
+            if ($log->voided_at === null) {
+                $log->update([
+                    'voided_at'   => Carbon::now(),
+                    'void_reason' => $reason && trim($reason) !== '' ? trim($reason) : 'Voided by user',
+                ]);
+            }
+
+            $newTotal = (float) \App\Models\QuantityLog::where('report_id', $lockedReport->id)
+                ->whereNull('voided_at')
+                ->whereIn('action_key', ['bongkar_mv', 'discharge_port'])
+                ->sum('quantity');
+
+            $lockedReport->update(['moved_quantity' => $newTotal]);
+
+            return $log->fresh();
+        });
+    }
+
+    /**
+     * Evaluate non-blocking warnings when a discharge log exceeds movement allocation or previous step.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function evaluateDischargeWarnings(
+        ShippingSession $session,
+        SessionCheckpoint $checkpoint,
+        Movement $movement,
+        Report $report,
+        ?\App\Models\PackingListItem $item,
+    ): array {
+        $warnings = [];
+        $checkpoint->loadMissing('checkpoint');
+        $sequence = (int) ($checkpoint->checkpoint?->sequence ?? 1);
+
+        $currentTotal = (float) \App\Models\QuantityLog::where('report_id', $report->id)
+            ->whereNull('voided_at')
+            ->whereIn('action_key', ['bongkar_mv', 'discharge_port'])
+            ->sum('quantity');
+
+        if ($movement->allocated_quantity !== null && (float) $movement->allocated_quantity > 0) {
+            $alloc = (float) $movement->allocated_quantity;
+            if ($currentTotal > $alloc + 0.0005) {
+                $unit = $movement->allocated_unit ?? $item?->unit ?? $session->unit ?? 'TON';
+                $warnings[] = [
+                    'code'               => 'exceeds_allocated_quantity',
+                    'movement_id'        => (string) $movement->id,
+                    'total_quantity'     => round($currentTotal, 3),
+                    'allocated_quantity' => round($alloc, 3),
+                    'unit'               => $unit,
+                    'message'            => "Total progress bongkar ({$currentTotal} {$unit}) melebihi alokasi tongkang ({$alloc} {$unit}).",
+                ];
+            }
+        }
+
+        if ($item !== null && $sequence > 1) {
+            $prevCheckpoint = SessionCheckpoint::where('shipping_session_id', $session->id)
+                ->whereHas('checkpoint', fn ($q) => $q->where('sequence', $sequence - 1))
+                ->first();
+            if ($prevCheckpoint) {
+                $currItemDone = (float) \App\Models\QuantityLog::where('shipping_session_id', $session->id)
+                    ->where('session_checkpoint_id', $checkpoint->id)
+                    ->where('packing_list_item_id', $item->id)
+                    ->whereNull('voided_at')
+                    ->sum('quantity');
+                $prevItemDone = (float) \App\Models\QuantityLog::where('shipping_session_id', $session->id)
+                    ->where('session_checkpoint_id', $prevCheckpoint->id)
+                    ->where('packing_list_item_id', $item->id)
+                    ->whereNull('voided_at')
+                    ->sum('quantity');
+                if ($currItemDone > $prevItemDone + 0.0005) {
+                    $warnings[] = [
+                        'code'                 => 'exceeds_previous_step',
+                        'packing_list_item_id' => (string) $item->id,
+                        'item_name'            => $item->item_name,
+                        'current_step'         => $sequence,
+                        'current_done'         => round($currItemDone, 3),
+                        'previous_step'        => $sequence - 1,
+                        'previous_done'        => round($prevItemDone, 3),
+                        'unit'                 => $item->unit,
+                        'message'              => "Jumlah kumulatif \"{$item->item_name}\" di Tahap {$sequence} ({$currItemDone} {$item->unit}) melebihi Tahap " . ($sequence - 1) . " ({$prevItemDone} {$item->unit}).",
+                    ];
+                }
+            }
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Retrieve all non-void discharge progress logs from the consolidated quantity_logs ledger.
      *
      * @return array{logs: array<int, mixed>, total_quantity: float}
      *
@@ -2314,25 +2482,31 @@ class MovementService extends BaseService
             ];
         }
 
-        $logs = DischargeProgressLog::where('report_id', $report->id)
-            ->with('createdBy:id,name')
-            ->orderBy('event_at', 'asc')
+        $logs = \App\Models\QuantityLog::where('report_id', $report->id)
+            ->whereNull('voided_at')
+            ->whereIn('action_key', ['bongkar_mv', 'discharge_port'])
+            ->with(['reporter:id,name', 'packingListItem:id,item_name,unit'])
+            ->orderBy('reported_at', 'asc')
             ->get();
 
         $totalQuantity = (float) $logs->sum('quantity');
 
         return [
             'logs'           => $logs->map(fn ($l) => [
-                'id'              => (string) $l->id,
-                'quantity'        => (float) $l->quantity,
-                'event_at'        => $l->event_at?->toISOString(),
-                'notes'           => $l->notes,
-                'client_event_id' => $l->client_event_id,
-                'created_by'      => [
-                    'id'   => (string) $l->createdBy?->id,
-                    'name' => $l->createdBy?->name,
+                'id'                   => (string) $l->id,
+                'quantity'             => (float) $l->quantity,
+                'unit'                 => $l->unit,
+                'packing_list_item_id' => $l->packing_list_item_id ? (string) $l->packing_list_item_id : null,
+                'item_name'            => $l->packingListItem?->item_name,
+                'action_key'           => $l->action_key,
+                'event_at'             => $l->reported_at?->toISOString(),
+                'notes'                => $l->notes,
+                'client_event_id'      => $l->client_event_id,
+                'created_by'           => [
+                    'id'   => (string) $l->reporter?->id,
+                    'name' => $l->reporter?->name,
                 ],
-                'created_at'      => $l->created_at?->toISOString(),
+                'created_at'           => $l->created_at?->toISOString(),
             ])->all(),
             'total_quantity' => $totalQuantity,
         ];
