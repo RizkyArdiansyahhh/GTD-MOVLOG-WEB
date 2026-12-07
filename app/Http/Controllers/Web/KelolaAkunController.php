@@ -12,6 +12,7 @@ use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\ToggleUserStatusRequest;
 use App\Models\Customer;
 use App\Models\User;
+use App\Services\CustomerAccountNotificationService;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -41,6 +42,7 @@ class KelolaAkunController extends Controller
 
     public function __construct(
         private readonly UserService $userService,
+        private readonly CustomerAccountNotificationService $customerAccountNotificationService,
     ) {}
 
     /**
@@ -147,13 +149,14 @@ class KelolaAkunController extends Controller
     public function getCompanies(): JsonResponse
     {
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id' => (string) $customer->id,
                 'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email' => $customer->email,
             ])
             ->all();
 
@@ -172,13 +175,14 @@ class KelolaAkunController extends Controller
         ])->values()->all();
 
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id' => (string) $customer->id,
                 'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email' => $customer->email,
             ])
             ->all();
 
@@ -194,10 +198,18 @@ class KelolaAkunController extends Controller
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $this->userService->create(UserDTO::from($request->validated()));
+        $user = $this->userService->create(UserDTO::from($request->validated()));
 
-        return redirect()->route('kelola-akun')
-            ->with('success', 'New account created successfully.');
+        $notificationResult = $this->customerAccountNotificationService->notifyCompanyAccountCreated($user);
+        $flash = $this->customerAccountNotificationService->buildFlashMessages($notificationResult);
+
+        $redirect = redirect()->route('kelola-akun')->with('success', $flash['success']);
+
+        if (isset($flash['warning'])) {
+            $redirect->with('warning', $flash['warning']);
+        }
+
+        return $redirect;
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
 use App\Models\Customer;
+use App\Services\CustomerAccountNotificationService;
 use App\Services\UserService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +26,7 @@ class UserController extends Controller
 {
     public function __construct(
         private readonly UserService $userService,
+        private readonly CustomerAccountNotificationService $customerAccountNotificationService,
     ) {}
 
     /**
@@ -63,10 +65,21 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $this->userService->create(UserDTO::from($request->validated()));
+        $user = $this->userService->create(UserDTO::from($request->validated()));
 
-        return redirect()->route('users.index')
-            ->with('success', 'User created successfully.');
+        $notificationResult = $this->customerAccountNotificationService->notifyCompanyAccountCreated($user);
+        $flash = $this->customerAccountNotificationService->buildFlashMessages(
+            $notificationResult,
+            'User created successfully.',
+        );
+
+        $redirect = redirect()->route('users.index')->with('success', $flash['success']);
+
+        if (isset($flash['warning'])) {
+            $redirect->with('warning', $flash['warning']);
+        }
+
+        return $redirect;
     }
 
     /**
