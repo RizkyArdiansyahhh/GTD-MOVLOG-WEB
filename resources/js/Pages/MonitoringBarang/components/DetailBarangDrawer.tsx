@@ -1,4 +1,13 @@
-import { Package, X, FileText, ExternalLink, Boxes } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import {
+    AlertCircle,
+    ArrowRight,
+    ArrowUpRight,
+    Check,
+    FileText,
+    Loader,
+    X,
+} from 'lucide-react';
 import type { MonitoringItem, CiCargoDetail } from '../types/monitoringBarang';
 import { StatusBadge } from './StatusBadge';
 
@@ -7,448 +16,474 @@ interface DetailBarangDrawerProps {
     onClose: () => void;
 }
 
-export function DetailBarangDrawer({ item, onClose }: DetailBarangDrawerProps) {
-    const cargoList: CiCargoDetail[] = item.cargos && item.cargos.length > 0 ? item.cargos : [];
+function formatWeight(value: string): string {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === '-') return '—';
+    if (/[a-zA-Z]/.test(trimmed)) return trimmed;
+    return `${trimmed} kg`;
+}
+
+function DocumentStatusPill({ status }: { status: string }) {
+    const normalized = status.toLowerCase();
+    const isApproved = normalized === 'approved' || normalized === 'disetujui';
+    const isRejected = normalized === 'rejected' || normalized === 'ditolak';
+    const isPending =
+        normalized === 'pending verification' ||
+        normalized === 'menunggu verifikasi' ||
+        normalized === 'pending';
+
+    const label = isApproved
+        ? 'Disetujui'
+        : isRejected
+          ? 'Ditolak'
+          : isPending
+            ? 'Menunggu'
+            : status;
 
     return (
-        <>
-            {/* Backdrop */}
-            <div
-                className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[1px]"
-                onClick={onClose}
-            />
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-normal text-zinc-600 bg-white border border-zinc-200 whitespace-nowrap">
+            {isApproved ? (
+                <span className="w-3 h-3 rounded-full bg-emerald-500 text-white inline-flex items-center justify-center shrink-0">
+                    <Check size={8} strokeWidth={3.5} />
+                </span>
+            ) : isRejected ? (
+                <AlertCircle size={11} className="text-rose-500 shrink-0" strokeWidth={2.2} />
+            ) : isPending ? (
+                <Loader size={10} className="text-zinc-400 shrink-0" strokeWidth={2} />
+            ) : (
+                <span className="w-1.5 h-1.5 rounded-full bg-zinc-300 shrink-0" />
+            )}
+            {label}
+        </span>
+    );
+}
 
-            {/* Drawer */}
-            <div
-                className="
-                    fixed
-                    z-50
-                    bg-white
-                    border
-                    border-slate-200
-                    rounded-2xl
-                    shadow-2xl
-                    overflow-hidden
-                    flex
-                    flex-col
-                    transition-all
-                    duration-300
-                "
-                style={{
-                    width: 480,
-                    top: 16,
-                    right: 16,
-                    bottom: 16,
-                }}
-            >
-                {/* Header - Hanya Menampilkan Nomor Assignment */}
-                <div
-                    className="
-                        sticky
-                        top-0
-                        z-10
-                        flex
-                        items-center
-                        justify-between
-                        px-5
-                        py-4
-                        bg-white
-                    "
-                    style={{ borderBottom: '1px solid #F1F5F9' }}
+export function DetailBarangDrawer({ item, onClose }: DetailBarangDrawerProps) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const titleId = useId();
+    const cargoList: CiCargoDetail[] = item.cargos && item.cargos.length > 0 ? item.cargos : [];
+    const totalCargoLabel =
+        cargoList.length > 0
+            ? `${cargoList.length} Item`
+            : item.itemCount
+              ? `${item.itemCount} Item`
+              : '1 Item';
+
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+
+        if (!dialog.open) {
+            dialog.showModal();
+        }
+
+        // Fallback light-dismiss for browsers without native <dialog closedby="any"> support (e.g. Safari)
+        const supportsClosedBy =
+            typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+
+        if (supportsClosedBy) return;
+
+        const handleBackdropClick = (event: MouseEvent) => {
+            if (event.target !== dialog) return;
+            const rect = dialog.getBoundingClientRect();
+            const isInsideDialog =
+                rect.top <= event.clientY &&
+                event.clientY <= rect.top + rect.height &&
+                rect.left <= event.clientX &&
+                event.clientX <= rect.left + rect.width;
+
+            if (!isInsideDialog) {
+                dialog.close();
+            }
+        };
+
+        dialog.addEventListener('click', handleBackdropClick);
+        return () => {
+            dialog.removeEventListener('click', handleBackdropClick);
+        };
+    }, []);
+
+    const handleClose = () => {
+        const dialog = dialogRef.current;
+        if (dialog?.open) {
+            dialog.close();
+        } else {
+            onClose();
+        }
+    };
+
+    return (
+        <dialog
+            ref={dialogRef}
+            {...({ closedby: 'any' } as Record<string, string>)}
+            aria-labelledby={titleId}
+            onClose={onClose}
+            className="inset-0 ml-auto mr-3 my-3 sm:mr-4 sm:my-4 p-0 max-h-none max-w-none h-[calc(100dvh-1.5rem)] sm:h-[calc(100dvh-2rem)] w-[min(496px,calc(100vw-1.5rem))] sm:w-[min(504px,calc(100vw-2rem))] rounded-xl border border-zinc-200/90 bg-white text-zinc-900 shadow-xl overflow-hidden open:flex flex-col backdrop:bg-zinc-950/20 backdrop:backdrop-blur-[1px]"
+        >
+            {/* Header */}
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-3.5 bg-white border-b border-zinc-200/80 shrink-0">
+                <div className="min-w-0">
+                    <h2
+                        id={titleId}
+                        className="text-sm font-semibold text-zinc-900 tracking-tight truncate"
+                    >
+                        Detail Kargo &amp; Pengiriman
+                    </h2>
+                    <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                        No. Penugasan:{' '}
+                        <span className="font-medium text-zinc-800">
+                            {item.shippingSession || item.id}
+                        </span>
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={handleClose}
+                    aria-label="Tutup detail kargo"
+                    className="w-7 h-7 rounded-md inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer shrink-0"
                 >
-                    <div className="flex items-center gap-2.5">
-                        <Package size={20} color="#06283A" />
+                    <X size={15} />
+                </button>
+            </div>
 
-                        <div>
-                            <div
-                                style={{
-                                    fontSize: 14,
-                                    fontWeight: 600,
-                                    color: '#06283A',
-                                }}
-                            >
-                                Detail Barang & Pengiriman
-                            </div>
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+                {/* 1. Identitas Muatan & Status */}
+                <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                        <h3 className="text-[13px] font-semibold text-zinc-900 leading-snug">
+                            {item.itemName}
+                        </h3>
+                        <p className="text-xs text-zinc-500 mt-1">
+                            Pelanggan:{' '}
+                            <span className="font-medium text-zinc-800">{item.customerName}</span>
+                        </p>
+                        {item.itemCode && item.itemCode !== '-' && (
+                            <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                                HS Code: {item.itemCode}
+                            </p>
+                        )}
+                    </div>
 
-                            <div
-                                style={{
-                                    fontSize: 11,
-                                    color: '#64748B',
-                                    fontWeight: 500,
-                                }}
+                    <div className="shrink-0">
+                        <StatusBadge status={item.status} />
+                    </div>
+                </div>
+
+                {/* 2. Rute Pengiriman */}
+                <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/50 px-3.5 py-3">
+                    <div className="text-[11px] font-medium text-zinc-500 mb-2">
+                        Rute Pengiriman
+                    </div>
+
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                        <div className="min-w-0">
+                            <span className="block text-[10px] text-zinc-400">
+                                Pelabuhan Muat (Asal)
+                            </span>
+                            <span className="block text-xs font-medium text-zinc-900 mt-0.5 truncate" title={item.origin || '-'}>
+                                {item.origin || '—'}
+                            </span>
+                        </div>
+
+                        <ArrowRight size={13} className="text-zinc-300 shrink-0" />
+
+                        <div className="min-w-0 text-right">
+                            <span className="block text-[10px] text-zinc-400">
+                                Pelabuhan Bongkar (Tujuan)
+                            </span>
+                            <span
+                                className="block text-xs font-medium text-zinc-900 mt-0.5 truncate"
+                                title={item.finalDestination ?? item.destination}
                             >
-                                No. Assignment: <span className="font-semibold text-slate-800">{item.shippingSession || item.id}</span>
-                            </div>
+                                {item.finalDestination ?? item.destination ?? '—'}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                {/* 3. Ringkasan Spesifikasi Kargo */}
+                <div className="rounded-lg border border-zinc-200/80 bg-white grid grid-cols-3 divide-x divide-zinc-200/70">
+                    <div className="px-3 py-2.5 min-w-0">
+                        <div className="text-[10px] text-zinc-400 truncate">Berat Keseluruhan</div>
+                        <div className="text-xs font-semibold text-zinc-900 mt-0.5 tabular-nums truncate">
+                            {item.totalWeight && item.totalWeight !== '-' ? item.totalWeight : '—'}
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors text-slate-500 hover:text-slate-700"
-                    >
-                        <X size={18} />
-                    </button>
+                    <div className="px-3 py-2.5 min-w-0">
+                        <div className="text-[10px] text-zinc-400 truncate">Total Item Kargo</div>
+                        <div className="text-xs font-semibold text-zinc-900 mt-0.5 tabular-nums truncate">
+                            {totalCargoLabel}
+                        </div>
+                    </div>
+
+                    <div className="px-3 py-2.5 min-w-0">
+                        <div className="text-[10px] text-zinc-400 truncate">Brand</div>
+                        <div
+                            className="text-xs font-semibold text-zinc-900 mt-0.5 truncate"
+                            title={item.manufacturer && item.manufacturer !== '-' ? item.manufacturer : undefined}
+                        >
+                            {item.manufacturer && item.manufacturer !== '-'
+                                ? item.manufacturer
+                                : '—'}
+                        </div>
+                    </div>
                 </div>
 
-                {/* Content */}
-                <div className="flex-1 overflow-y-auto">
-                    <div className="flex flex-col gap-4 px-5 py-4">
-                        {/* Title (Nama Barang Lengkap) & Customer */}
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <div
-                                    style={{
-                                        fontSize: 15,
-                                        fontWeight: 700,
-                                        color: '#0F172A',
-                                        lineHeight: 1.3,
-                                    }}
-                                >
-                                    {item.itemName}
-                                </div>
+                {/* 4. Rincian Seluruh Kargo */}
+                <section>
+                    <div className="flex items-center justify-between mb-2">
+                        <h4 className="text-xs font-semibold text-zinc-900">
+                            Rincian Kargo ({cargoList.length})
+                        </h4>
+                        <span className="text-[11px] text-zinc-400 tabular-nums">
+                            {cargoList.length} item terdaftar
+                        </span>
+                    </div>
 
+                    {cargoList.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50/40 px-3.5 py-4 text-center text-xs text-zinc-400">
+                            Belum ada rincian kargo yang tersedia.
+                        </div>
+                    ) : (
+                        <div className="space-y-2.5">
+                            {cargoList.map((cargo, idx) => (
                                 <div
-                                    style={{
-                                        fontSize: 12,
-                                        color: '#64748B',
-                                        marginTop: 2,
-                                    }}
+                                    key={cargo.id || idx}
+                                    className="rounded-lg border border-zinc-200/80 bg-white overflow-hidden"
                                 >
-                                    Customer: <span className="font-semibold text-slate-800">{item.customerName}</span>
-                                </div>
+                                    <div className="px-3.5 py-2.5 bg-zinc-50/60 border-b border-zinc-100 flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <div className="text-[10px] font-medium text-zinc-400 tabular-nums">
+                                                Item #{idx + 1}
+                                            </div>
+                                            <div className="text-xs font-semibold text-zinc-900 leading-snug mt-0.5">
+                                                {cargo.descriptionOfGoods ||
+                                                    `Item Kargo #${idx + 1}`}
+                                            </div>
+                                        </div>
 
-                                {item.itemCode && item.itemCode !== '-' && (
-                                    <div
-                                        style={{
-                                            fontSize: 11,
-                                            color: '#94A3B8',
-                                            marginTop: 1,
-                                        }}
-                                    >
-                                        HS Code: {item.itemCode}
+                                        {cargo.type && cargo.type !== '-' && (
+                                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-white text-zinc-600 font-medium shrink-0 border border-zinc-200">
+                                                {cargo.type}
+                                            </span>
+                                        )}
                                     </div>
-                                )}
-                            </div>
 
-                            <StatusBadge status={item.status} />
-                        </div>
-
-                        {/* Rute Pengiriman */}
-                        <div
-                            className="p-3"
-                            style={{
-                                backgroundColor: '#F8FAFB',
-                                borderRadius: 8,
-                                border: '1px solid #E2E8F0',
-                            }}
-                        >
-                            <div
-                                style={{
-                                    fontSize: 10,
-                                    fontWeight: 600,
-                                    color: '#94A3B8',
-                                    letterSpacing: '0.05em',
-                                }}
-                            >
-                                RUTE PENGIRIMAN
-                            </div>
-
-                            <div className="flex items-center justify-between mt-2 text-xs">
-                                <div>
-                                    <span className="text-[10px] text-slate-400 uppercase font-semibold block">Pelabuhan Muat (Asal)</span>
-                                    <span className="font-semibold text-slate-800">{item.origin || '-'}</span>
-                                </div>
-                                <span className="text-slate-300 font-bold">&rarr;</span>
-                                <div className="text-right">
-                                    <span className="text-[10px] text-slate-400 uppercase font-semibold block">Pelabuhan Bongkar (Tujuan)</span>
-                                    <span className="font-semibold text-slate-800">{item.finalDestination ?? item.destination}</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Spesifikasi Ringkasan Kargo */}
-                        <div
-                            className="p-3 grid grid-cols-3 gap-y-3 gap-x-2"
-                            style={{
-                                backgroundColor: '#FFF7ED',
-                                borderRadius: 8,
-                                border: '1px solid #FED7AA',
-                            }}
-                        >
-                            <div>
-                                <div style={{ fontSize: 10, color: '#9A3412', fontWeight: 600 }}>
-                                    BERAT KESELURUHAN
-                                </div>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: '#1E293B', marginTop: 1 }}>
-                                    {item.totalWeight ?? '-'}
-                                </div>
-                            </div>
-
-                            <div>
-                                <div style={{ fontSize: 10, color: '#9A3412', fontWeight: 600 }}>
-                                    TOTAL ITEM KARGO
-                                </div>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: '#1E293B', marginTop: 1 }}>
-                                    {cargoList.length > 0 ? `${cargoList.length} Barang` : (item.itemCount ? `${item.itemCount} Barang` : '1 Barang')}
-                                </div>
-                            </div>
-
-                            <div>
-                                <div style={{ fontSize: 10, color: '#9A3412', fontWeight: 600 }}>
-                                    BRAND
-                                </div>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: '#1E293B', marginTop: 1 }}>
-                                    {item.manufacturer && item.manufacturer !== '-' ? item.manufacturer : '-'}
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Rincian Seluruh Barang dari Konsolidasi Dokumen (Merged Cargo) */}
-                        <div>
-                            <div
-                                className="flex items-center justify-between"
-                                style={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: '#94A3B8',
-                                    letterSpacing: '0.05em',
-                                    marginBottom: 8,
-                                }}
-                            >
-                                <span>RINCIAN SEMUA BARANG ({cargoList.length})</span>
-                                <span className="flex items-center gap-1 text-slate-500 font-normal text-[10px]">
-                                    <Boxes size={12} /> {cargoList.length} Item terdaftar
-                                </span>
-                            </div>
-
-                            {cargoList.length === 0 ? (
-                                <div className="p-3 bg-slate-50 border border-slate-100 rounded-lg text-xs text-slate-400">
-                                    Belum ada data barang spesifik.
-                                </div>
-                            ) : (
-                                <div className="flex flex-col gap-2.5">
-                                    {cargoList.map((cargo, idx) => (
-                                        <div
-                                            key={idx}
-                                            className="p-3 bg-slate-50 border border-slate-200 rounded-lg hover:border-slate-300 transition-colors"
-                                        >
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div>
-                                                    <div className="text-[10px] text-slate-400 font-medium">
-                                                        Item #{idx + 1}
-                                                    </div>
-                                                    <div className="font-semibold text-xs text-slate-800">
-                                                        {cargo.descriptionOfGoods || `Barang #${idx + 1}`}
-                                                    </div>
-                                                </div>
-                                                {cargo.type && cargo.type !== '-' && (
-                                                    <span className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold shrink-0 border border-blue-100">
-                                                        {cargo.type}
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 mt-2.5 text-[11px] text-slate-500 bg-white p-2 rounded border border-slate-100">
-                                                <div>
-                                                    <span className="text-slate-400 block text-[10px]">Brand</span>
-                                                    <span className="text-slate-700 font-medium">{cargo.brand || '-'}</span>
-                                                </div>
-                                                <div>
-                                                    <span className="text-slate-400 block text-[10px]">Jumlah</span>
-                                                    <span className="text-slate-700 font-medium">
-                                                        {cargo.quantity || '-'} {cargo.unit || ''}
-                                                    </span>
-                                                </div>
-                                                {cargo.netWeight && (
-                                                    <div>
-                                                        <span className="text-slate-400 block text-[10px]">Net Weight</span>
-                                                        <span className="text-slate-700 font-medium">{cargo.netWeight} kg</span>
-                                                    </div>
-                                                )}
-                                                {cargo.grossWeight && (
-                                                    <div>
-                                                        <span className="text-slate-400 block text-[10px]">Gross Weight</span>
-                                                        <span className="text-slate-700 font-medium">{cargo.grossWeight} kg</span>
-                                                    </div>
-                                                )}
-                                                {cargo.price && (
-                                                    <div>
-                                                        <span className="text-slate-400 block text-[10px]">Harga</span>
-                                                        <span className="text-slate-700 font-medium">{cargo.price}</span>
-                                                    </div>
-                                                )}
-                                                {cargo.hsCode && cargo.hsCode !== '-' && (
-                                                    <div className="col-span-2">
-                                                        <span className="text-slate-400 block text-[10px]">HS Code</span>
-                                                        <span className="text-slate-700 font-medium">{cargo.hsCode}</span>
-                                                    </div>
-                                                )}
-                                            </div>
+                                    <div className="px-3.5 py-2.5 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
+                                        <div>
+                                            <span className="block text-[10px] text-zinc-400">
+                                                Brand
+                                            </span>
+                                            <span className="text-zinc-800 font-medium">
+                                                {cargo.brand && cargo.brand !== '-'
+                                                    ? cargo.brand
+                                                    : '—'}
+                                            </span>
                                         </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
 
-                        {/* Dokumen Terlampir */}
-                        <div>
-                            <div
-                                style={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: '#94A3B8',
-                                    letterSpacing: '0.05em',
-                                    marginBottom: 8,
-                                }}
-                            >
-                                BERKAS DOKUMEN DISERAHKAN ({item.documents.length})
-                            </div>
+                                        <div>
+                                            <span className="block text-[10px] text-zinc-400">
+                                                Jumlah
+                                            </span>
+                                            <span className="text-zinc-800 font-medium tabular-nums">
+                                                {cargo.quantity || '—'} {cargo.unit || ''}
+                                            </span>
+                                        </div>
 
-                            {item.documents.length === 0 ? (
-                                <div className="p-3 bg-slate-50 border border-slate-100 rounded-lg text-xs text-slate-400">
-                                    Belum ada berkas PDF yang terunggah.
-                                </div>
-                            ) : (
-                                <div className="flex flex-col gap-2">
-                                    {item.documents.map((doc) => (
-                                        <div
-                                            key={doc.id}
-                                            className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg transition-colors"
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <FileText size={16} className="text-blue-600 shrink-0" />
-                                                <div className="truncate">
-                                                    <div className="text-xs font-semibold text-slate-800 truncate">
-                                                        {doc.type}
-                                                    </div>
-                                                    <div className="text-[10px] text-slate-400 truncate">
-                                                        {doc.name}
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                                                <span
-                                                    className="text-[10px] px-2 py-0.5 rounded font-medium"
-                                                    style={{
-                                                        backgroundColor:
-                                                            doc.status === 'Disetujui'
-                                                                ? '#DCFCE7'
-                                                                : doc.status === 'Ditolak'
-                                                                    ? '#FEE2E2'
-                                                                    : '#FEF3C7',
-                                                        color:
-                                                            doc.status === 'Disetujui'
-                                                                ? '#166534'
-                                                                : doc.status === 'Ditolak'
-                                                                    ? '#991B1B'
-                                                                    : '#92400E',
-                                                    }}
-                                                >
-                                                    {doc.status}
+                                        {cargo.netWeight && (
+                                            <div>
+                                                <span className="block text-[10px] text-zinc-400">
+                                                    Berat Bersih (Net)
                                                 </span>
+                                                <span className="text-zinc-800 font-medium tabular-nums">
+                                                    {formatWeight(cargo.netWeight)}
+                                                </span>
+                                            </div>
+                                        )}
 
-                                                {doc.fileUrl && (
-                                                    <a
-                                                        href={doc.fileUrl}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                                                        title="Buka Dokumen PDF"
-                                                    >
-                                                        <ExternalLink size={14} />
-                                                    </a>
-                                                )}
+                                        {cargo.grossWeight && (
+                                            <div>
+                                                <span className="block text-[10px] text-zinc-400">
+                                                    Berat Kotor (Gross)
+                                                </span>
+                                                <span className="text-zinc-800 font-medium tabular-nums">
+                                                    {formatWeight(cargo.grossWeight)}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        {cargo.price && (
+                                            <div>
+                                                <span className="block text-[10px] text-zinc-400">
+                                                    Harga
+                                                </span>
+                                                <span className="text-zinc-800 font-medium tabular-nums">
+                                                    {cargo.price}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        {cargo.hsCode && cargo.hsCode !== '-' && (
+                                            <div className="col-span-2">
+                                                <span className="block text-[10px] text-zinc-400">
+                                                    HS Code
+                                                </span>
+                                                <span className="text-zinc-800 font-medium tabular-nums">
+                                                    {cargo.hsCode}
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+
+                {/* 5. Dokumen Terlampir */}
+                <section>
+                    <div className="flex items-center justify-between mb-2">
+                        <h4 className="text-xs font-semibold text-zinc-900">
+                            Dokumen Terlampir ({item.documents.length})
+                        </h4>
+                        <span className="text-[11px] text-zinc-400 tabular-nums">
+                            {item.documents.length} berkas
+                        </span>
+                    </div>
+
+                    {item.documents.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50/40 px-3.5 py-4 text-center text-xs text-zinc-400">
+                            Belum ada berkas PDF yang diunggah.
+                        </div>
+                    ) : (
+                        <div className="rounded-lg border border-zinc-200/80 bg-white divide-y divide-zinc-100">
+                            {item.documents.map((doc) => (
+                                <div
+                                    key={doc.id}
+                                    className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 hover:bg-zinc-50/70 transition-colors"
+                                >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <FileText
+                                            size={14}
+                                            className="text-zinc-400 shrink-0"
+                                            strokeWidth={1.8}
+                                        />
+                                        <div className="min-w-0">
+                                            <div className="text-xs font-medium text-zinc-900 truncate">
+                                                {doc.type}
+                                            </div>
+                                            <div className="text-[11px] text-zinc-400 truncate">
+                                                {doc.name}
                                             </div>
                                         </div>
-                                    ))}
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <DocumentStatusPill status={doc.status} />
+
+                                        {doc.fileUrl && (
+                                            <a
+                                                href={doc.fileUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="w-7 h-7 rounded-md inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors"
+                                                title="Buka Dokumen PDF"
+                                                aria-label={`Buka dokumen ${doc.type}`}
+                                            >
+                                                <ArrowUpRight size={14} />
+                                            </a>
+                                        )}
+                                    </div>
                                 </div>
-                            )}
+                            ))}
                         </div>
+                    )}
+                </section>
 
-                        {/* Riwayat Status Pengiriman */}
-                        <div>
-                            <div
-                                style={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: '#94A3B8',
-                                    letterSpacing: '0.05em',
-                                    marginBottom: 10,
-                                }}
-                            >
-                                RIWAYAT STATUS PENGIRIMAN
-                            </div>
+                {/* 6. Riwayat Status Pengiriman */}
+                <section>
+                    <div className="flex items-center justify-between mb-2">
+                        <h4 className="text-xs font-semibold text-zinc-900">
+                            Riwayat Status Pengiriman
+                        </h4>
+                        <span className="text-[11px] text-zinc-400 tabular-nums">
+                            {item.completedCheckpoints} dari {item.totalCheckpoints} tahap
+                        </span>
+                    </div>
 
-                            <div className="flex flex-col">
-                                {item.checkpoints.map((cp, idx, arr) => {
-                                    const isActive =
-                                        cp.status === 'current' ||
-                                        cp.status === 'completed';
+                    <div className="rounded-lg border border-zinc-200/80 bg-white px-4 py-3.5">
+                        <div className="flex flex-col">
+                            {item.checkpoints.map((cp, idx, arr) => {
+                                const isCompleted = cp.status === 'completed';
+                                const isCurrent = cp.status === 'current';
+                                const isLast = idx === arr.length - 1;
+                                const timestamp = [cp.date, cp.time].filter(Boolean).join(', ');
 
-                                    return (
+                                return (
+                                    <div key={cp.id} className="flex gap-3 relative">
+                                        <div className="flex flex-col items-center">
+                                            {isCompleted ? (
+                                                <span className="w-4 h-4 rounded-full bg-emerald-500 text-white inline-flex items-center justify-center shrink-0 mt-0.5">
+                                                    <Check size={9} strokeWidth={3.5} />
+                                                </span>
+                                            ) : isCurrent ? (
+                                                <span className="w-4 h-4 rounded-full border border-zinc-900 bg-white inline-flex items-center justify-center shrink-0 mt-0.5">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-zinc-900" />
+                                                </span>
+                                            ) : (
+                                                <span className="w-4 h-4 rounded-full border border-zinc-200 bg-zinc-50 inline-flex items-center justify-center shrink-0 mt-0.5">
+                                                    <span className="w-1 h-1 rounded-full bg-zinc-300" />
+                                                </span>
+                                            )}
+
+                                            {!isLast && (
+                                                <span className="w-px flex-1 bg-zinc-200 my-1 min-h-[20px]" />
+                                            )}
+                                        </div>
+
                                         <div
-                                            key={cp.id}
-                                            className="flex gap-3 relative"
+                                            className={`flex-1 min-w-0 ${isLast ? 'pb-0' : 'pb-3.5'}`}
                                         >
-                                            <div className="flex flex-col items-center">
-                                                <span
-                                                    className="rounded-full shrink-0"
-                                                    style={{
-                                                        width: 8,
-                                                        height: 8,
-                                                        marginTop: 4,
-                                                        backgroundColor: isActive
-                                                            ? '#2563EB'
-                                                            : '#CBD5E1',
-                                                    }}
-                                                />
-
-                                                {idx < arr.length - 1 && (
-                                                    <span
-                                                        style={{
-                                                            width: 1,
-                                                            flex: 1,
-                                                            backgroundColor:
-                                                                '#CBD5E1',
-                                                            minHeight: 24,
-                                                        }}
-                                                    />
-                                                )}
-                                            </div>
-
-                                            <div className="pb-3">
+                                            <div className="flex items-baseline justify-between gap-2">
                                                 <div
-                                                    style={{
-                                                        fontSize: 13,
-                                                        fontWeight: 600,
-                                                        color: '#1E293B',
-                                                    }}
+                                                    className={`text-xs font-medium ${
+                                                        isCompleted || isCurrent
+                                                            ? 'text-zinc-900'
+                                                            : 'text-zinc-400'
+                                                    }`}
                                                 >
                                                     {cp.name}
                                                 </div>
 
-                                                {cp.notes && (
-                                                    <div
-                                                        style={{
-                                                            fontSize: 12,
-                                                            color: '#64748B',
-                                                            marginTop: 2,
-                                                        }}
-                                                    >
-                                                        {cp.notes}
-                                                    </div>
+                                                {timestamp && (
+                                                    <span className="text-[10px] text-zinc-400 tabular-nums shrink-0">
+                                                        {timestamp}
+                                                    </span>
                                                 )}
                                             </div>
+
+                                            {cp.notes && (
+                                                <p
+                                                    className={`text-[11px] mt-0.5 leading-relaxed ${
+                                                        isCompleted || isCurrent
+                                                            ? 'text-zinc-500'
+                                                            : 'text-zinc-400'
+                                                    }`}
+                                                >
+                                                    {cp.notes}
+                                                </p>
+                                            )}
                                         </div>
-                                    );
-                                })}
-                            </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     </div>
-                </div>
+                </section>
             </div>
-        </>
+        </dialog>
     );
 }

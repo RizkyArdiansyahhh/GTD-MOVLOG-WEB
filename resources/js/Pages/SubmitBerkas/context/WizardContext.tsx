@@ -26,6 +26,7 @@ interface WizardContextValue {
   stepStatuses: StepStatus[];
   assignmentNoRef: string | null;
   selectedCustomer: Customer | null;
+  isReadOnly: boolean;
   setSelectedCustomer: (customer: Customer | null) => Promise<void>;
   saveStepData: <T, >(key: FormStepKey, data: T, pdf: PdfFile | null) => void;
   goNext: () => void;
@@ -33,8 +34,8 @@ interface WizardContextValue {
   goToStep: (index: number) => void;
   isStepUnlocked: (index: number) => boolean;
   resetWizard: () => void;
-  /** Hydrate seluruh step wizard dari data database penugasan yang sudah ada (untuk mode revisi/lanjutkan draft). */
-  hydrateFromExisting: (existingDocs: any[], customer: Customer, assignmentRef: string) => void;
+  /** Hydrate seluruh step wizard dari data database penugasan yang sudah ada (untuk mode revisi/lanjutkan draft/read-only). */
+  hydrateFromExisting: (existingDocs: any[], customer: Customer, assignmentRef: string, status?: string) => void;
 }
 
 export const WizardContext = createContext<WizardContextValue | null>(null);
@@ -52,12 +53,14 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
   const [wizardData, setWizardData] = useState<WizardData>(EMPTY_WIZARD_DATA);
   const [selectedCustomer, setSelectedCustomerState] = useState<Customer | null>(null);
   const [assignmentNoRef, setAssignmentNoRef] = useState<string | null>(null);
+  const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
 
   /**
    * Mengatur customer aktif dan meminta `assignment_no_ref` baru ke backend.
    */
   const setSelectedCustomer = useCallback(async (customer: Customer | null) => {
     setSelectedCustomerState(customer);
+    setIsReadOnly(false);
 
     if (!customer) {
       setAssignmentNoRef(null);
@@ -85,14 +88,16 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
     setWizardData(EMPTY_WIZARD_DATA);
     setSelectedCustomerState(null);
     setAssignmentNoRef(null);
+    setIsReadOnly(false);
   }, []);
 
   /**
    * Hydrate data dokumen dari database ke dalam WizardContext.
    */
-  const hydrateFromExisting = useCallback((existingDocs: any[], customer: Customer, assignmentRef: string) => {
+  const hydrateFromExisting = useCallback((existingDocs: any[], customer: Customer, assignmentRef: string, status?: string) => {
     setSelectedCustomerState(customer);
     setAssignmentNoRef(assignmentRef);
+    setIsReadOnly(status === 'VERIFIED');
 
     const newWizardData: WizardData = {
       billOfLading: null,
@@ -104,6 +109,7 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
 
     existingDocs.forEach((doc) => {
       const typeId = Number(doc.document_type_id);
+      const typeName = (doc.document_type?.name ?? doc.documentType?.name ?? '').toLowerCase();
       const record = {
         data: doc.document_data,
         pdf: doc.file_name ? { name: doc.file_name, sizeLabel: 'PDF', url: doc.file_path } : null,
@@ -111,11 +117,11 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
         remarks: doc.remarks ?? null,
       };
 
-      if (typeId === 1) newWizardData.billOfLading = record as any;
-      if (typeId === 2) newWizardData.commercialInvoice = record as any;
-      if (typeId === 3) newWizardData.packingList = record as any;
-      if (typeId === 4) newWizardData.certificateOfOrigin = record as any;
-      if (typeId === 5) newWizardData.insurance = record as any;
+      if (typeId === 1 || typeName.includes('lading')) newWizardData.billOfLading = record as any;
+      else if (typeId === 2 || typeName.includes('invoice')) newWizardData.commercialInvoice = record as any;
+      else if (typeId === 3 || typeName.includes('packing')) newWizardData.packingList = record as any;
+      else if (typeId === 4 || typeName.includes('origin')) newWizardData.certificateOfOrigin = record as any;
+      else if (typeId === 5 || typeName.includes('insurance')) newWizardData.insurance = record as any;
     });
 
     setWizardData(newWizardData);
@@ -124,6 +130,7 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
 
   // Highest index reachable via the stepper (grows as steps are completed).
   const highestUnlockedIndex = useMemo(() => {
+    if (isReadOnly) return TOTAL_STEPS - 1;
     let unlocked = 0;
     for (const key of FORM_STEP_KEYS) {
       if (wizardData[key]?.completed) {
@@ -133,26 +140,26 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
       }
     }
     return Math.min(unlocked, TOTAL_STEPS - 1);
-  }, [wizardData]);
+  }, [wizardData, isReadOnly]);
 
   const stepStatuses = useMemo<StepStatus[]>(() => {
     return STEP_DEFINITIONS.map((step, index) => {
       if (index === currentStepIndex) return 'active';
       const key = FORM_STEP_KEYS[index];
-      if (key && wizardData[key]?.completed) return 'completed';
+      if (isReadOnly || (key && wizardData[key]?.completed)) return 'completed';
       return 'upcoming';
     });
-  }, [currentStepIndex, wizardData]);
+  }, [currentStepIndex, wizardData, isReadOnly]);
 
   const isStepUnlocked = useCallback(
-    (index: number) => index <= highestUnlockedIndex,
-    [highestUnlockedIndex],
+    (index: number) => isReadOnly || index <= highestUnlockedIndex,
+    [highestUnlockedIndex, isReadOnly],
   );
 
   const saveStepData = useCallback(<T,>(key: FormStepKey, data: T, pdf: PdfFile | null) => {
     setWizardData((prev) => ({
       ...prev,
-      [key]: { data, pdf, completed: true },
+      [key]: { data, pdf, completed: true, remarks: null, status: 'DRAFT' },
     }));
   }, []);
 
@@ -180,6 +187,7 @@ export function WizardProvider({ children }: { children: React.ReactNode }) {
     stepStatuses,
     assignmentNoRef,
     selectedCustomer,
+    isReadOnly,
     setSelectedCustomer,
     saveStepData,
     goNext,

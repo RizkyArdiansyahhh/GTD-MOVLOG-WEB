@@ -23,19 +23,25 @@ class ShippingSession extends Model
         'cargo_name',
         'total_quantity',
         'unit',
+        'cargo_type',
+        'requires_lashing',
         'origin',
         'destination',
         'current_checkpoint_id',
         'status',
         'notes',
+        'finance_triggered_at',
+        'finance_triggered_by',
+        'finance_notes',
     ];
 
     protected function casts(): array
     {
         return [
             'total_quantity' => 'decimal:2',
+            'requires_lashing' => 'boolean',
             'status' => ShippingSessionStatus::class,
-
+            'finance_triggered_at' => 'datetime',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
@@ -78,5 +84,26 @@ class ShippingSession extends Model
     public function units(): HasMany
     {
         return $this->hasMany(SessionUnit::class, 'shipping_session_id');
+    }
+
+    public function financeTriggeredBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'finance_triggered_by');
+    }
+
+    public function dischargeProgressLogs(): HasMany
+    {
+        return $this->hasMany(DischargeProgressLog::class, 'shipping_session_id');
+    }
+
+    public function packingListItems(): HasMany
+    {
+        return $this->hasMany(PackingListItem::class, 'shipping_session_id')
+            ->orderBy('line_no');
+    }
+
+    public function quantityLogs(): HasMany
+    {
+        return $this->hasMany(QuantityLog::class, 'shipping_session_id');
     }
 }

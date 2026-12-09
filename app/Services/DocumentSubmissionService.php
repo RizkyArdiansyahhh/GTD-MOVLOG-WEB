@@ -39,7 +39,7 @@ class DocumentSubmissionService
         // Normalisasi path agar tidak ada leading slash '/'
         $filePath = !empty($data['file_path'])
             ? ltrim($data['file_path'], '/')
-            : ('documents/' . $data['assignment_no_ref'] . '/' . $fileName);
+            : ('pdf_dokumen/' . $data['assignment_no_ref'] . '/' . $fileName);
 
         return DB::transaction(function () use ($data, $fileName, $filePath, $uploadedBy) {
             return Document::updateOrCreate(
@@ -53,6 +53,7 @@ class DocumentSubmissionService
                     'file_name'      => $fileName,
                     'file_path'      => $filePath,
                     'status'         => DocumentStatus::DRAFT,
+                    'remarks'        => null,
                     'uploaded_by'    => $uploadedBy ?? auth()->id(),
                     'uploaded_at'    => now(),
                 ]
@@ -84,12 +85,12 @@ class DocumentSubmissionService
                 DB::raw('MAX(created_at) as created_at'),
                 DB::raw('COUNT(id) as total_documents'),
                 DB::raw("
-                    MAX(CASE
-                        WHEN status = 'VERIFIED'  THEN 'VERIFIED'
-                        WHEN status = 'REJECTED'  THEN 'REJECTED'
-                        WHEN status = 'PENDING'   THEN 'PENDING'
-                        ELSE 'DRAFT'
-                    END) as dominant_status
+                    CASE
+                        WHEN SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) > 0 THEN 'REJECTED'
+                        WHEN SUM(CASE WHEN status = 'PENDING'  THEN 1 ELSE 0 END) > 0 THEN 'PENDING'
+                        WHEN SUM(CASE WHEN status = 'DRAFT'    THEN 1 ELSE 0 END) > 0 THEN 'DRAFT'
+                        ELSE 'VERIFIED'
+                    END as dominant_status
                 ")
             )
             ->with('customer:id,company_name,pic_name')
@@ -100,7 +101,7 @@ class DocumentSubmissionService
                 return [
                     'assignment_no_ref' => $doc->assignment_no_ref,
                     'customer_id'       => $doc->customer_id,
-                    'customer_name'     => $doc->customer?->company_name ?? 'Customer Tidak Diketahui',
+                    'customer_name'     => $doc->customer?->company_name ?? 'Unknown Customer',
                     'customer_pic'      => $doc->customer?->pic_name ?? '-',
                     'total_documents'   => (int) $doc->total_documents,
                     'status'            => $doc->dominant_status ?? 'DRAFT',
@@ -122,9 +123,10 @@ class DocumentSubmissionService
                 ->get();
 
             $this->assertComplete($documents, $assignmentNoRef);
-            $this->assertAllDraft($documents);
 
+            // Update only documents that are not already verified (e.g. DRAFT or REJECTED) to PENDING
             Document::where('assignment_no_ref', $assignmentNoRef)
+                ->where('status', '!=', DocumentStatus::VERIFIED->value)
                 ->update([
                     'status'     => DocumentStatus::PENDING->value,
                     'updated_at' => now(),
@@ -161,7 +163,7 @@ class DocumentSubmissionService
 
         if ($nonDraft->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'assignment_no_ref' => 'Sebagian dokumen sudah pernah disubmit sebelumnya.',
+                'assignment_no_ref' => 'Some documents have already been submitted previously.',
             ]);
         }
     }
@@ -176,7 +178,7 @@ class DocumentSubmissionService
 
         if ($existingCustomerId && $existingCustomerId !== $customerId) {
             throw ValidationException::withMessages([
-                'customer_id' => 'Customer tidak sesuai dengan assignment yang sedang berjalan.',
+                'customer_id' => 'Customer does not match the active assignment.',
             ]);
         }
     }

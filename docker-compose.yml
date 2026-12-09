@@ -17,9 +17,14 @@ services:
     volumes:
       - .:/var/www/html
       - ./docker/app/php.ini:/usr/local/etc/php/conf.d/custom.ini
+      - ./docker/app/opcache.ini:/usr/local/etc/php/conf.d/opcache.ini
 
     environment:
       - PHP_OPCACHE_VALIDATE_TIMESTAMPS=1
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,7 +88,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${FORWARD_REDIS_PORT:-6380}:6379"
     healthcheck:
       test: [ "CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD:-secret}", "ping" ]
       interval: 10s

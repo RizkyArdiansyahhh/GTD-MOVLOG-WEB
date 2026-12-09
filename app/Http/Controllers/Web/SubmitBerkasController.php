@@ -28,22 +28,34 @@ class SubmitBerkasController extends Controller
     }
 
     /**
-     * Simpan customer baru dari CustomerSelectModal.
+     * Simpan customer baru dari AddCustomerModal.
      */
     public function storeCustomer(Request $request)
     {
         $validated = $request->validate([
-            'company_name' => 'required|string|max:255',
-            'address'      => 'nullable|string',
-            'phone'        => 'nullable|string|max:50',
-            'email'        => 'nullable|email|max:255',
-            'pic_name'     => 'nullable|string|max:255',
+            'company_name' => 'required|string|min:3|max:255',
+            'pic_name'     => 'required|string|min:2|max:255',
+            'phone'        => ['required', 'string', 'min:10', 'max:15', 'regex:/^[0-9+\-\s()]+$/'],
+            'email'        => 'required|email|max:255',
+            'address'      => 'required|string|min:5|max:500',
+        ], [
+            'company_name.required' => 'Nama perusahaan wajib diisi.',
+            'company_name.min'      => 'Nama perusahaan minimal 3 karakter.',
+            'pic_name.required'     => 'Nama PIC wajib diisi.',
+            'phone.required'        => 'Nomor telepon wajib diisi.',
+            'phone.min'             => 'Nomor telepon minimal 10 karakter.',
+            'phone.max'             => 'Nomor telepon maksimal 15 karakter.',
+            'phone.regex'           => 'Nomor telepon hanya boleh berisi angka.',
+            'email.required'        => 'Email perusahaan wajib diisi.',
+            'email.email'           => 'Format email tidak valid.',
+            'address.required'      => 'Alamat lengkap wajib diisi.',
+            'address.min'           => 'Alamat lengkap minimal 5 karakter.',
         ]);
 
         $customer = Customer::create($validated);
 
         return response()->json([
-            'message'  => 'Customer berhasil ditambahkan',
+            'message'  => 'Customer added successfully',
             'customer' => $customer,
         ], 201);
     }
@@ -69,7 +81,7 @@ class SubmitBerkasController extends Controller
         // Simpan file fisik jika diunggah langsung
         if ($request->hasFile('pdf')) {
             $file = $request->file('pdf');
-            $path = $file->store('documents/' . $data['assignment_no_ref'], 'public');
+            $path = $file->store('pdf_dokumen/' . $data['assignment_no_ref'], 'public');
             
             $data['file_name'] = $file->getClientOriginalName();
             $data['file_path'] = $path;
@@ -101,7 +113,7 @@ class SubmitBerkasController extends Controller
         $this->documentSubmissionService->submitFinal($assignmentNoRef);
         return redirect()
             ->route('submit-berkas.index')
-            ->with('success', "Berkas untuk penugasan {$assignmentNoRef} berhasil disubmit dan menunggu verifikasi.");
+            ->with('success', "Seluruh berkas assignment {$assignmentNoRef} berhasil disimpan.");
     }
 
     /**

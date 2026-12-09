@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\MovementStatus;
+use App\Enums\ReportStatus;
 use App\Enums\SessionCheckpointStatus;
 use App\Enums\ShippingSessionStatus;
 use App\Enums\SyncStatus;
@@ -13,13 +15,21 @@ use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Models\Checkpoint;
 use App\Models\Customer;
+use App\Models\Movement;
+use App\Models\Report;
 use App\Models\SessionCheckpoint;
+use App\Models\SessionCheckpointPic;
 use App\Models\SessionUnit;
 use App\Models\ShippingSession;
 use App\Models\User;
+use App\Services\MovementService;
+use App\Services\PackingListProgressService;
 use App\Services\SessionCheckpointService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,13 +37,14 @@ use Inertia\Response;
 /**
  * Sesi Pekerja Controller (Web / Inertia)
  *
- * Used by Super Admin to manage heavy equipment work sessions and monitor
- * overall logistics checkpoints according to the official ERD.
+ * Used by Super Admin to manage heavy equipment work sessions, monitor checkpoints,
+ * manage physical movement identities (Tongkang/Truck), and inspect isolated per-movement reports.
  */
 class SesiPekerjaController extends Controller
 {
     public function __construct(
         private readonly SessionCheckpointService $sessionCheckpointService,
+        private readonly MovementService $movementService,
     ) {}
 
     /**
@@ -45,13 +56,13 @@ class SesiPekerjaController extends Controller
         $this->authorizeSuperAdmin($request);
 
         $fieldWorkers = $this->getActiveFieldWorkers();
+        $masterCheckpoints = $this->getMasterCheckpoints();
 
-        $masterCheckpoints = Checkpoint::orderBy('sequence', 'asc')->get();
-
-        // Load sessions with session checkpoints, current checkpoint, and units
         $sessions = ShippingSession::with([
+            'customer:id,company_name',
             'sessionCheckpoints.checkpoint',
             'sessionCheckpoints.picUser',
+            'sessionCheckpoints.pics.user',
             'currentCheckpoint',
             'units',
         ])
@@ -61,11 +72,15 @@ class SesiPekerjaController extends Controller
                 $stages = $this->buildFullStagesForSession($session, $masterCheckpoints);
 
                 $activeStage = collect($stages)->firstWhere('status', 'aktif');
+                $isDelivered = ($session->status === ShippingSessionStatus::DELIVERED);
 
-                $currentStageName = $activeStage['stage_name']
-                    ?? ($session->status === ShippingSessionStatus::DELIVERED ? 'Site' : 'Kapal');
+                $currentStageName = $isDelivered
+                    ? 'Site'
+                    : ($activeStage['stage_name'] ?? 'Kapal');
 
-                $petugas = $activeStage['pic_user']['name'] ?? '-';
+                $petugas = $isDelivered
+                    ? (collect($stages)->last()['pic_user']['name'] ?? '-')
+                    : ($activeStage['pic_user']['name'] ?? '-');
 
                 $unitSummary = $session->units->isNotEmpty()
                     ? $session->units->map(fn (SessionUnit $u) => $u->unit_name . ($u->quantity > 1 ? " (×{$u->quantity})" : ''))->join(', ')
@@ -90,8 +105,13 @@ class SesiPekerjaController extends Controller
                 return [
                     'id'           => (string) $session->id,
                     'sessionId'    => $session->assignment_no ?? (string) $session->id,
+                    'customerName' => $session->customer?->company_name,
+                    'origin'       => $session->origin,
+                    'destination'  => $session->destination,
                     'unitName'     => $unitSummary,
                     'currentStage' => $currentStageName,
+                    'status'       => $session->status->value,
+                    'isDelivered'  => $isDelivered,
                     'petugas'      => $petugas,
                     'createdAt'    => $session->created_at?->format('Y-m-d H:i'),
                     'units'        => $unitsList,
@@ -107,106 +127,41 @@ class SesiPekerjaController extends Controller
     }
 
     /**
-     * GET /sesi-pekerja/tambah
-     * Display the form page for creating a new heavy equipment session.
+     * GET /sesi-pekerja/{session}
+     * Display session detail with checkpoint progression stepper and physical movements.
      */
-    public function create(Request $request): Response
+    public function show(Request $request, string $session): Response
     {
-        $this->authorizeSuperAdmin($request);
+        $this->authorizeSessionViewer($request);
 
         $fieldWorkers = $this->getActiveFieldWorkers();
+        $canEditAllocation = $this->canManageMovementAllocation($request->user());
 
-        return Inertia::render('KelolaSesi/Create', [
-            'fieldWorkers' => $fieldWorkers,
-        ]);
-    }
+        $sessionModel = ShippingSession::with([
+            'customer:id,company_name',
+            'sessionCheckpoints.checkpoint',
+            'sessionCheckpoints.picUser',
+            'sessionCheckpoints.pics.user',
+            'currentCheckpoint',
+            'units',
+        ])
+            ->where('id', $session)
+            ->orWhere('assignment_no', $session)
+            ->first();
 
-    /**
-     * POST /sesi-pekerja
-     * Store a new session and initialize checkpoint progression.
-     */
-    public function store(Request $request): RedirectResponse
-    {
-        $this->authorizeSuperAdmin($request);
-
-        $validated = $request->validate([
-            'id_sesi'            => ['required', 'string', 'max:50'],
-            'notes'              => ['nullable', 'string', 'max:1000'],
-
-            // Units list
-            'units'              => ['required', 'array', 'min:1'],
-            'units.*.unit_name'  => ['required', 'string', 'max:255'],
-            'units.*.quantity'   => ['required', 'integer', 'min:1'],
-
-            // Kapal checkpoint PIC assignment
-            'kapal_pic_user_id'  => [
-                'required',
-                'string',
-                Rule::exists('users', 'id')->where(function ($query) {
-                    $query->where('status', UserStatus::Active->value);
-                }),
-            ],
-            'kapal_worker_ids'   => ['nullable', 'array'],
-        ]);
-
-        $firstUnitName = $validated['units'][0]['unit_name'] ?? 'Unit';
-        $joinedUnitNames = collect($validated['units'])->pluck('unit_name')->join(', ');
-        $totalQuantity = collect($validated['units'])->sum('quantity');
-
-        // Create shipping session
-        $session = ShippingSession::create([
-            'assignment_no'  => $validated['id_sesi'],
-            'cargo_name'     => $joinedUnitNames ?: $firstUnitName,
-            'total_quantity' => $totalQuantity,
-            'unit'           => 'unit',
-            'status'         => ShippingSessionStatus::PENDING,
-            'notes'          => $validated['notes'] ?? null,
-            'created_by'     => $request->user()->id,
-            'customer_id'    => $this->getDefaultCustomerId(),
-        ]);
-
-        // Create SessionUnit rows for all units
-        foreach ($validated['units'] as $unitData) {
-            SessionUnit::create([
-                'shipping_session_id' => $session->id,
-                'unit_name'           => trim((string) $unitData['unit_name']),
-                'quantity'            => (int) $unitData['quantity'],
-                'notes'               => null,
+        if (!$sessionModel) {
+            return Inertia::render('KelolaSesi/Show', [
+                'session'      => null,
+                'requestedId'  => $session,
+                'fieldWorkers' => $fieldWorkers,
             ]);
         }
 
-        // Initialize session checkpoints (Kapal -> Tongkang -> Pelabuhan -> Site)
-        $this->sessionCheckpointService->createCheckpointsForSession($session, [
-            'pic_user_id' => $validated['kapal_pic_user_id'],
-        ]);
+        $masterCheckpoints = $this->getMasterCheckpoints();
+        $stages = $this->buildFullStagesForSession($sessionModel, $masterCheckpoints);
 
-        return redirect()
-            ->route('sesi-pekerja')
-            ->with('success', 'Sesi pekerja berhasil dibuat.');
-    }
-
-    /**
-     * GET /sesi-pekerja/{session}
-     * Display session detail with checkpoint progression stepper.
-     */
-    public function show(Request $request, ShippingSession $session): Response
-    {
-        $this->authorizeSuperAdmin($request);
-
-        $session->load([
-            'sessionCheckpoints.checkpoint',
-            'sessionCheckpoints.picUser',
-            'currentCheckpoint',
-            'units',
-        ]);
-
-        $masterCheckpoints = Checkpoint::orderBy('sequence', 'asc')->get();
-        $stages = $this->buildFullStagesForSession($session, $masterCheckpoints);
-
-        $fieldWorkers = $this->getActiveFieldWorkers();
-
-        $unitsList = $session->units->isNotEmpty()
-            ? $session->units->map(fn (SessionUnit $u) => [
+        $unitsList = $sessionModel->units->isNotEmpty()
+            ? $sessionModel->units->map(fn (SessionUnit $u) => [
                 'id'        => (string) $u->id,
                 'unit_name' => $u->unit_name,
                 'quantity'  => (int) $u->quantity,
@@ -214,29 +169,91 @@ class SesiPekerjaController extends Controller
             ])->values()->toArray()
             : [
                 [
-                    'id'        => (string) $session->id,
-                    'unit_name' => $session->cargo_name ?? '-',
-                    'quantity'  => (int) $session->total_quantity,
+                    'id'        => (string) $sessionModel->id,
+                    'unit_name' => $sessionModel->cargo_name ?? '-',
+                    'quantity'  => (int) $sessionModel->total_quantity,
                     'notes'     => null,
                 ],
             ];
 
         return Inertia::render('KelolaSesi/Show', [
             'session' => [
-                'id'        => (string) $session->id,
-                'sessionId' => $session->assignment_no ?? (string) $session->id,
-                'notes'     => $session->notes,
-                'createdAt' => $session->created_at?->format('Y-m-d H:i'),
-                'units'     => $unitsList,
-                'stages'    => $stages,
+                'id'                   => (string) $sessionModel->id,
+                'sessionId'            => $sessionModel->assignment_no ?? (string) $sessionModel->id,
+                'status'               => $sessionModel->status->value,
+                'customerName'         => $sessionModel->customer?->company_name,
+                'origin'               => $sessionModel->origin,
+                'destination'          => $sessionModel->destination,
+                'cargoName'            => $sessionModel->cargo_name,
+                'totalQuantity'        => (float) $sessionModel->total_quantity,
+                'cargoUnit'            => $sessionModel->unit ?? 'Unit',
+                'notes'                => $sessionModel->notes,
+                'createdAt'            => $sessionModel->created_at?->format('Y-m-d H:i'),
+                'units'                => $unitsList,
+                'stages'               => $stages,
+                'finance_triggered_at' => $sessionModel->finance_triggered_at?->toISOString(),
+                'finance_notes'        => $sessionModel->finance_notes,
             ],
-            'fieldWorkers' => $fieldWorkers,
+            'requestedId'       => $session,
+            'fieldWorkers'      => $fieldWorkers,
+            'canEditAllocation' => $canEditAllocation,
         ]);
     }
 
     /**
+     * PATCH /sesi-pekerja/{session}/movements/{movement}/allocation
+     * Admin or Supervisor updates a movement's allocated quantity/unit via Web.
+     * Allowed even after the movement has reports or quantity logs (workers are locked on mobile).
+     */
+    public function updateMovementAllocation(
+        Request $request,
+        ShippingSession $session,
+        Movement $movement,
+    ): RedirectResponse|JsonResponse {
+        if (!$this->canManageMovementAllocation($request->user())) {
+            abort(403, 'Hanya Admin atau Supervisor yang dapat mengubah alokasi armada melalui Web.');
+        }
+
+        $movement->loadMissing('sessionCheckpoint');
+        abort_unless(
+            $movement->sessionCheckpoint && $movement->sessionCheckpoint->shipping_session_id === $session->id,
+            404,
+            'Armada tidak ditemukan pada sesi pengiriman ini.'
+        );
+
+        $validated = $request->validate([
+            'allocated_quantity' => ['nullable', 'numeric', 'min:0'],
+            'allocated_unit'     => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $movement->update([
+            'allocated_quantity' => array_key_exists('allocated_quantity', $validated) && $validated['allocated_quantity'] !== null
+                ? (float) $validated['allocated_quantity']
+                : null,
+            'allocated_unit'     => $validated['allocated_unit'] ?? $movement->allocated_unit,
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Alokasi armada berhasil diperbarui.',
+                'data'    => [
+                    'id'                 => $movement->id,
+                    'movement_name'      => $movement->movement_name,
+                    'allocated_quantity' => $movement->allocated_quantity !== null ? (float) $movement->allocated_quantity : null,
+                    'allocated_unit'     => $movement->allocated_unit,
+                ],
+            ]);
+        }
+
+        return redirect()
+            ->back()
+            ->with('success', 'Alokasi armada berhasil diperbarui.');
+    }
+
+    /**
      * POST /sesi-pekerja/{session}/stages/{stage}/assign
-     * Assign PIC and optional workers to a session checkpoint.
+     * Assign PIC to a session checkpoint.
      */
     public function assignStage(
         Request $request,
@@ -253,7 +270,7 @@ class SesiPekerjaController extends Controller
 
         $validated = $request->validate([
             'pic_user_id' => [
-                'required',
+                'nullable',
                 'string',
                 Rule::exists('users', 'id'),
             ],
@@ -261,10 +278,30 @@ class SesiPekerjaController extends Controller
         ]);
 
         try {
-            $this->sessionCheckpointService->assignCheckpoint(
-                $stage,
-                $validated['pic_user_id'],
-            );
+            $workerIds = $request->input('worker_ids');
+            if (is_array($workerIds) && !empty($workerIds)) {
+                $filteredIds = array_values(array_filter(array_map('strval', $workerIds)));
+                if (!empty($filteredIds)) {
+                    $primaryId = $filteredIds[0];
+                    $this->sessionCheckpointService->assignCheckpoint($stage, $primaryId, 'ALL', true);
+                    foreach (array_slice($filteredIds, 1) as $wId) {
+                        $this->sessionCheckpointService->assignCheckpoint($stage, $wId, 'ALL', false);
+                    }
+                    SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
+                        ->whereNotIn('user_id', $filteredIds)
+                        ->delete();
+                }
+            } elseif (!empty($validated['pic_user_id'])) {
+                $this->sessionCheckpointService->assignCheckpoint(
+                    $stage,
+                    $validated['pic_user_id'],
+                    'ALL',
+                    true,
+                );
+                SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
+                    ->where('user_id', '!=', $validated['pic_user_id'])
+                    ->delete();
+            }
         } catch (BusinessException $e) {
             return redirect()->back()->withErrors(['stage' => $e->getMessage()]);
         }
@@ -274,6 +311,56 @@ class SesiPekerjaController extends Controller
         return redirect()
             ->route('sesi-pekerja.show', $session)
             ->with('success', 'Assignment ' . $stageName . ' berhasil disimpan.');
+    }
+
+    /**
+     * POST /sesi-pekerja/{session}/assign-all
+     * Batch assign PIC for all session checkpoints at once.
+     */
+    public function assignAllStages(
+        Request $request,
+        ShippingSession $session,
+    ): RedirectResponse {
+        $this->authorizeSuperAdmin($request);
+
+        $validated = $request->validate([
+            'assignments' => ['required', 'array'],
+        ]);
+
+        foreach ($validated['assignments'] as $stageId => $picData) {
+            if (empty($picData)) {
+                continue;
+            }
+            $stage = $session->sessionCheckpoints()->find($stageId);
+            if ($stage && $stage->status !== SessionCheckpointStatus::COMPLETED) {
+                try {
+                    if (is_array($picData)) {
+                        $workerIds = array_values(array_filter(array_map('strval', $picData)));
+                        if (!empty($workerIds)) {
+                            $primaryId = $workerIds[0];
+                            $this->sessionCheckpointService->assignCheckpoint($stage, $primaryId, 'ALL', true);
+                            foreach (array_slice($workerIds, 1) as $workerId) {
+                                $this->sessionCheckpointService->assignCheckpoint($stage, $workerId, 'ALL', false);
+                            }
+                            SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
+                                ->whereNotIn('user_id', $workerIds)
+                                ->delete();
+                        }
+                    } elseif (is_string($picData)) {
+                        $this->sessionCheckpointService->assignCheckpoint($stage, $picData, 'ALL', true);
+                        SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
+                            ->where('user_id', '!=', $picData)
+                            ->delete();
+                    }
+                } catch (BusinessException $e) {
+                    // Ignore stage that cannot be updated
+                }
+            }
+        }
+
+        return redirect()
+            ->route('sesi-pekerja.show', $session)
+            ->with('success', 'Penugasan seluruh petugas PIC berhasil disimpan.');
     }
 
     /**
@@ -307,8 +394,262 @@ class SesiPekerjaController extends Controller
     }
 
     /**
+     * POST /sesi-pekerja/{session}/stages/{stage}/movements
+     * Register a new physical movement (Step 1 Tongkang or Step 3 Truck).
+     */
+    public function storeMovement(
+        Request $request,
+        ShippingSession $session,
+        SessionCheckpoint $stage,
+    ): RedirectResponse {
+        $this->authorizeSuperAdmin($request);
+
+        abort_unless(
+            $stage->shipping_session_id === $session->id,
+            404,
+            'Checkpoint tidak ditemukan untuk sesi ini.'
+        );
+
+        $validated = $request->validate([
+            'movement_name'      => ['nullable', 'string', 'max:255'],
+            'barge_id'           => ['nullable', 'integer'],
+            'truck_id'           => ['nullable', 'integer'],
+            'parent_movement_id' => ['nullable', 'string'],
+            'allocated_quantity' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        try {
+            $this->movementService->createMovement(
+                $session,
+                $stage,
+                $validated,
+                $request->user()->id
+            );
+        } catch (BusinessException $e) {
+            return redirect()->back()->withErrors(['movement' => $e->getMessage()]);
+        }
+
+        return redirect()
+            ->route('sesi-pekerja.show', $session)
+            ->with('success', 'Armada fisik berhasil didaftarkan.');
+    }
+
+    /**
+     * DELETE /sesi-pekerja/{session}/movements/{movement}
+     * Delete an unstarted movement.
+     */
+    public function deleteMovement(
+        Request $request,
+        ShippingSession $session,
+        Movement $movement,
+    ): RedirectResponse {
+        $this->authorizeSuperAdmin($request);
+
+        try {
+            $this->movementService->deleteMovement($session, $movement);
+        } catch (BusinessException $e) {
+            return redirect()->back()->withErrors(['movement' => $e->getMessage()]);
+        }
+
+        return redirect()
+            ->route('sesi-pekerja.show', $session)
+            ->with('success', 'Armada berhasil dihapus.');
+    }
+
+    /**
+     * POST /sesi-pekerja/{session}/stages/{stage}/movements/{movement}/reports
+     * Save isolated movement-specific report form values and uploaded photos.
+     */
+    public function saveReport(
+        Request $request,
+        ShippingSession $session,
+        SessionCheckpoint $stage,
+        Movement $movement,
+    ): RedirectResponse|JsonResponse {
+        $this->authorizeSuperAdminOnly($request);
+
+        abort_unless(
+            $stage->shipping_session_id === $session->id,
+            404,
+            'Checkpoint tidak ditemukan untuk sesi ini.'
+        );
+
+        $validated = $request->validate([
+            'base_version' => ['nullable', 'integer', 'min:1'],
+            'fields'       => ['nullable', 'array'],
+            'latitude'     => ['nullable', 'numeric'],
+            'longitude'    => ['nullable', 'numeric'],
+            'event_at'     => ['nullable', 'date'],
+            'photos'       => ['nullable', 'array'],
+            'photos.*'     => ['nullable', 'file', 'image', 'max:10240'],
+        ]);
+
+        $fieldValues = $validated['fields'] ?? [];
+        $baseVersion = isset($validated['base_version']) ? (int) $validated['base_version'] : null;
+        $photosData = [];
+
+        // Handle direct file uploads keyed by field_key
+        if ($request->hasFile('photos')) {
+            foreach ($request->file('photos') as $fieldKey => $uploadedFile) {
+                if ($uploadedFile && $uploadedFile->isValid()) {
+                    $path = $uploadedFile->store('reports/photos', 'public');
+                    $photosData[] = [
+                        'field_key'  => (string) $fieldKey,
+                        'photo_url'  => Storage::disk('public')->url($path),
+                        'taken_at'   => Carbon::now(),
+                        'sort_order' => 0,
+                    ];
+                }
+            }
+        }
+
+        try {
+            $report = $this->movementService->saveMovementReportData(
+                $session,
+                $stage,
+                $movement,
+                $fieldValues,
+                $photosData,
+                $request->user()->id,
+                isset($validated['latitude']) ? (float) $validated['latitude'] : null,
+                isset($validated['longitude']) ? (float) $validated['longitude'] : null,
+                !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+                baseVersion: $baseVersion,
+            );
+        } catch (BusinessException $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success'    => false,
+                    'message'    => $e->getMessage(),
+                    'error_code' => $e->getErrorCode() ?: 'BUSINESS_RULE_VIOLATION',
+                ], 422);
+            }
+            return redirect()->back()->withErrors(['report' => $e->getMessage()]);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Laporan armada berhasil disimpan.',
+                'data'    => [
+                    'id'      => $report->id,
+                    'version' => $report->version,
+                ],
+            ]);
+        }
+
+        return redirect()
+            ->route('sesi-pekerja.show', $session)
+            ->with('success', 'Laporan armada berhasil disimpan.');
+    }
+
+    /**
+     * POST /sesi-pekerja/{session}/stages/{stage}/movements/{movement}/complete-report
+     * Mark an isolated movement report as COMPLETED.
+     */
+    public function completeReport(
+        Request $request,
+        ShippingSession $session,
+        SessionCheckpoint $stage,
+        Movement $movement,
+    ): RedirectResponse|JsonResponse {
+        $this->authorizeSuperAdminOnly($request);
+
+        abort_unless(
+            $stage->shipping_session_id === $session->id,
+            404,
+            'Checkpoint tidak ditemukan untuk sesi ini.'
+        );
+
+        $validated = $request->validate([
+            'base_version' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $baseVersion = isset($validated['base_version']) ? (int) $validated['base_version'] : null;
+
+        try {
+            $report = $this->movementService->completeMovementReport(
+                $session,
+                $stage,
+                $movement,
+                userId: (string) $request->user()->id,
+                baseVersion: $baseVersion
+            );
+        } catch (BusinessException $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success'    => false,
+                    'message'    => $e->getMessage(),
+                    'error_code' => $e->getErrorCode() ?: 'BUSINESS_RULE_VIOLATION',
+                ], 422);
+            }
+            return redirect()->back()->withErrors(['report' => $e->getMessage()]);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Laporan armada '{$movement->movement_name}' berhasil diselesaikan.",
+                'data'    => [
+                    'id'      => $report->id,
+                    'version' => $report->version,
+                    'status'  => $report->status->value,
+                ],
+            ]);
+        }
+
+        return redirect()
+            ->route('sesi-pekerja.show', $session)
+            ->with('success', "Laporan armada '{$movement->movement_name}' berhasil diselesaikan.");
+    }
+
+    /**
+     * POST /sesi-pekerja/{session}/stages/{stage}/movements/{movement}/discharge-progress
+     * Record repeated discharge progress for a movement.
+     */
+    public function storeDischargeProgress(
+        Request $request,
+        ShippingSession $session,
+        SessionCheckpoint $stage,
+        Movement $movement,
+    ): RedirectResponse {
+        $this->authorizeSuperAdminOnly($request);
+
+        abort_unless(
+            $stage->shipping_session_id === $session->id,
+            404,
+            'Checkpoint tidak ditemukan untuk sesi ini.'
+        );
+
+        $validated = $request->validate([
+            'quantity' => ['required', 'numeric', 'min:0.01'],
+            'notes'    => ['nullable', 'string', 'max:500'],
+            'event_at' => ['nullable', 'date'],
+        ]);
+
+        try {
+            $this->movementService->recordDischargeProgress(
+                $session,
+                $stage,
+                $movement,
+                (float) $validated['quantity'],
+                !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
+                $validated['notes'] ?? null,
+                $request->user()->id,
+                null
+            );
+        } catch (BusinessException $e) {
+            return redirect()->back()->withErrors(['discharge' => $e->getMessage()]);
+        }
+
+        return redirect()
+            ->route('sesi-pekerja.show', $session)
+            ->with('success', 'Pencatatan progres pembongkaran muatan berhasil disimpan.');
+    }
+
+    /**
      * Build the full array of 4 sequential stages (Kapal, Tongkang, Pelabuhan, Site)
-     * ensuring no stage is skipped even if some records were missing from older sessions.
+     * including resolved physical movements and isolated report instances.
      */
     private function buildFullStagesForSession(ShippingSession $session, $masterCheckpoints): array
     {
@@ -317,12 +658,32 @@ class SesiPekerjaController extends Controller
         $stageTypes = ['kapal', 'tongkang', 'pelabuhan', 'site'];
         $stageLabels = ['Kapal', 'Tongkang', 'Pelabuhan', 'Site'];
 
-        return $masterCheckpoints->map(function ($checkpoint, $index) use ($session, $existingSessionCheckpoints, $stageTypes, $stageLabels) {
+        // Parent tongkangs available for Step 3
+        $step1Checkpoint = $session->sessionCheckpoints->first(fn ($sc) => $sc->checkpoint?->sequence === 1);
+        $availableParentTongkangs = $step1Checkpoint
+            ? Movement::where('session_checkpoint_id', $step1Checkpoint->id)->get()->map(fn ($m) => [
+                'id'            => (string) $m->id,
+                'movement_name' => $m->movement_name,
+            ])->toArray()
+            : [];
+
+        // Runtime packing list item options from session units
+        $packingListOptions = $session->units->isNotEmpty()
+            ? $session->units->map(fn ($u) => $u->unit_name . ($u->quantity > 1 ? " ({$u->quantity}x)" : ''))->toArray()
+            : (!empty($session->cargo_name) ? [$session->cargo_name] : []);
+
+        return $masterCheckpoints->map(function ($checkpoint, $index) use (
+            $session,
+            $existingSessionCheckpoints,
+            $stageTypes,
+            $stageLabels,
+            $availableParentTongkangs,
+            $packingListOptions
+        ) {
             /** @var SessionCheckpoint|null $sc */
             $sc = $existingSessionCheckpoints->get($checkpoint->id);
 
             if (!$sc) {
-                // Determine if this should be in_progress (if first and no other is active) or pending
                 $anyActive = $session->sessionCheckpoints->where('status', SessionCheckpointStatus::IN_PROGRESS)->count() > 0;
                 $defaultStatus = ($index === 0 && !$anyActive) ? SessionCheckpointStatus::IN_PROGRESS : SessionCheckpointStatus::PENDING;
 
@@ -343,30 +704,214 @@ class SesiPekerjaController extends Controller
 
             $stageType = $stageTypes[$index] ?? 'kapal';
             $stageName = $stageLabels[$index] ?? ($checkpoint->name ?? 'Tahap ' . ($index + 1));
+            $sequence = (int) ($checkpoint->sequence ?? ($index + 1));
+
+            // Resolve physical movements for this stage using MovementService
+            try {
+                $rawMovements = $this->movementService->resolveMovementsForCheckpoint($session, $sc);
+            } catch (\Throwable) {
+                $rawMovements = collect();
+            }
+
+            $movementsList = $rawMovements->map(function (Movement $mov) use ($session, $sc) {
+                try {
+                    $report = $this->movementService->getReportForMovement($session, $sc, $mov);
+                } catch (\Throwable) {
+                    $report = null;
+                }
+
+                $reportValuesMap = [];
+                if ($report) {
+                    foreach ($report->reportValues as $rv) {
+                        $key = $rv->templateField?->field_key ?? (string) $rv->template_field_id;
+                        $rawVal = $rv->value;
+                        if (is_string($rawVal) && (str_starts_with($rawVal, '{') || str_starts_with($rawVal, '['))) {
+                            $decoded = json_decode($rawVal, true);
+                            $reportValuesMap[$key] = (json_last_error() === JSON_ERROR_NONE) ? $decoded : $rawVal;
+                        } else {
+                            $reportValuesMap[$key] = $rawVal;
+                        }
+                    }
+                }
+
+                $photosList = [];
+                if ($report) {
+                    foreach ($report->photos as $rp) {
+                        $photosList[] = [
+                            'id'                => (string) $rp->id,
+                            'template_field_id' => $rp->template_field_id,
+                            'field_key'         => $rp->field_key ?? $rp->templateField?->field_key,
+                            'photo_url'         => $rp->photo_url,
+                            'caption'           => $rp->caption,
+                            'taken_at'          => $rp->taken_at?->format('Y-m-d H:i:s'),
+                        ];
+                    }
+                }
+
+                $reportStatusStr = $report?->status?->value ?? 'not_started';
+                $isCompleted = ($report?->status === ReportStatus::COMPLETED);
+
+                // Discharge progress logs & metrics for this movement
+                try {
+                    $dischargeLogsData = $this->movementService->getDischargeProgressLogs($session, $sc, $mov);
+                } catch (\Throwable) {
+                    $dischargeLogsData = ['logs' => [], 'total_quantity' => 0];
+                }
+                $dischargeLogs = array_map(fn ($log) => [
+                    'id'        => (string) $log['id'],
+                    'quantity'  => (float) $log['quantity'],
+                    'event_at'  => $log['event_at'],
+                    'notes'     => $log['notes'],
+                    'user_name' => $log['created_by']['name'] ?? 'Petugas',
+                ], $dischargeLogsData['logs']);
+
+                $allocatedQty = (float) ($mov->allocated_quantity ?? 0);
+                $reportedQty = (float) $dischargeLogsData['total_quantity'];
+                $remainingQty = max(0.0, $allocatedQty - $reportedQty);
+                $percentage = $allocatedQty > 0 ? round(($reportedQty / $allocatedQty) * 100, 2) : 0.0;
+
+                return [
+                    'id'                 => (string) $mov->id,
+                    'movement_name'      => $mov->movement_name,
+                    'movement_type'      => $mov->movement_type->value ?? 'transfer',
+                    'parent_movement_id' => $mov->parent_movement_id ? (string) $mov->parent_movement_id : null,
+                    'parent_name'        => $mov->parentMovement?->movement_name,
+                    'sequence'           => (int) $mov->sequence,
+                    'status'             => $mov->status->value,
+                    'report_status'      => $reportStatusStr,
+                    'is_completed'       => $isCompleted,
+                    'allocated_quantity' => $allocatedQty,
+                    'reported_quantity'  => $reportedQty,
+                    'remaining_quantity' => $remainingQty,
+                    'percentage'         => $percentage,
+                    'discharge_logs'     => $dischargeLogs,
+                    'report'             => $report ? [
+                        'id'          => (string) $report->id,
+                        'status'      => $report->status->value,
+                        'version'     => (int) $report->version,
+                        'event_at'    => $report->event_at?->format('Y-m-d H:i:s'),
+                        'latitude'    => $report->latitude ? (float) $report->latitude : null,
+                        'longitude'   => $report->longitude ? (float) $report->longitude : null,
+                        'values'      => $reportValuesMap,
+                        'photos'      => $photosList,
+                    ] : null,
+                ];
+            })->values()->toArray();
+
+            $completedCount = collect($movementsList)->where('is_completed', true)->count();
+            $totalCount = count($movementsList);
+
+            // Inject runtime packing list item options into snapshot fields if present
+            $snapshot = $sc->template_snapshot;
+            if ($snapshot && isset($snapshot['fields']) && is_array($snapshot['fields'])) {
+                foreach ($snapshot['fields'] as &$field) {
+                    if (($field['field_key'] ?? '') === 'packing_list_item' && empty($field['options'])) {
+                        $field['options'] = $packingListOptions;
+                    }
+                }
+            }
+
+            $workersList = [];
+            if ($sc->relationLoaded('pics') || $sc->pics()->exists()) {
+                $picsCollection = $sc->pics->sortByDesc('is_primary');
+                foreach ($picsCollection as $picRecord) {
+                    if ($picRecord->user) {
+                        $workersList[] = [
+                            'id'                   => (string) $picRecord->user->id,
+                            'name'                 => $picRecord->user->name,
+                            'email'                => $picRecord->user->email,
+                            'phone'                => $picRecord->user->phone,
+                            'employee_id'          => $picRecord->user->phone ? 'ID: ' . $picRecord->user->phone : null,
+                            'is_primary'           => (bool) $picRecord->is_primary,
+                            'responsibility_scope' => $picRecord->responsibility_scope ?? 'ALL',
+                        ];
+                    }
+                }
+            }
+            if (empty($workersList) && $sc->picUser) {
+                $workersList[] = [
+                    'id'                   => (string) $sc->picUser->id,
+                    'name'                 => $sc->picUser->name,
+                    'email'                => $sc->picUser->email,
+                    'phone'                => $sc->picUser->phone,
+                    'employee_id'          => $sc->picUser->phone ? 'ID: ' . $sc->picUser->phone : null,
+                    'is_primary'           => true,
+                    'responsibility_scope' => 'ALL',
+                ];
+            }
+
+            $packingListProgress = app(PackingListProgressService::class)->getCheckpointProgress($session, $sc);
 
             return [
-                'id'           => (string) $sc->id,
-                'stage_type'   => $stageType,
-                'stage_name'   => $stageName,
-                'stage_order'  => (int) ($checkpoint->sequence ?? ($index + 1)),
-                'status'       => $statusStr,
-                'pic_user'     => $sc->picUser ? [
+                'id'                       => (string) $sc->id,
+                'stage_type'               => $stageType,
+                'stage_name'               => $stageName,
+                'stage_order'              => $sequence,
+                'status'                   => $statusStr,
+                'can_add_movement'         => ($sequence === 1 || $sequence === 3),
+                'movement_label'           => ($sequence === 1 || $sequence === 2) ? 'Tongkang / LCT' : 'Armada Truk',
+                'completed_movement_count' => $completedCount,
+                'total_movement_count'     => $totalCount,
+                'is_ready_to_complete'     => ($totalCount > 0 && $completedCount === $totalCount),
+                'template_snapshot'        => $snapshot,
+                'available_parents'        => ($sequence === 3) ? $availableParentTongkangs : [],
+                'movements'                => $movementsList,
+                'packing_list_progress'    => $packingListProgress,
+                'pic_user'                 => $sc->picUser ? [
                     'id'    => (string) $sc->picUser->id,
                     'name'  => $sc->picUser->name,
                     'email' => $sc->picUser->email,
-                ] : null,
-                'workers'      => $sc->picUser ? [
-                    [
-                        'id'    => (string) $sc->picUser->id,
-                        'name'  => $sc->picUser->name,
-                        'email' => $sc->picUser->email,
-                    ],
-                ] : [],
-                'notes'        => null,
-                'started_at'   => $sc->actual_start?->toISOString(),
-                'completed_at' => $sc->actual_finish?->toISOString(),
+                ] : (!empty($workersList) ? [
+                    'id'    => $workersList[0]['id'],
+                    'name'  => $workersList[0]['name'],
+                    'email' => $workersList[0]['email'],
+                ] : null),
+                'workers'                  => $workersList,
+                'notes'                    => null,
+                'started_at'               => $sc->actual_start?->toISOString(),
+                'completed_at'             => $sc->actual_finish?->toISOString(),
             ];
         })->values()->toArray();
+    }
+
+    /**
+     * Authorize viewing session detail (Super Admin, Staff, or Supervisor).
+     */
+    private function authorizeSessionViewer(Request $request): void
+    {
+        $user = $request->user();
+
+        $hasAccess = $user && (
+            $user->hasRole(UserRole::SuperAdmin->value) ||
+            $user->hasRole('super-admin') ||
+            $user->hasRole('Super Admin') ||
+            $user->hasRole('Super-Admin') ||
+            $user->hasRole('staff') ||
+            $user->hasRole('Staff') ||
+            $user->hasRole('supervisor') ||
+            $user->hasRole('Supervisor')
+        );
+
+        if (!$hasAccess) {
+            abort(403, 'Anda tidak memiliki akses ke halaman Kelola Sesi Pekerja.');
+        }
+    }
+
+    /**
+     * Only Admin or Supervisor may adjust movement allocations on Web.
+     */
+    private function canManageMovementAllocation(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->hasRole(UserRole::SuperAdmin->value)
+            || $user->hasRole('super-admin')
+            || $user->hasRole('Super Admin')
+            || $user->hasRole('Super-Admin')
+            || $user->hasRole('supervisor')
+            || $user->hasRole('Supervisor');
     }
 
     /**
@@ -376,15 +921,36 @@ class SesiPekerjaController extends Controller
     {
         $user = $request->user();
 
-        $hasSuperAdminRole = $user && (
+        $hasAccess = $user && (
+            $user->hasRole(UserRole::SuperAdmin->value) ||
+            $user->hasRole('super-admin') ||
+            $user->hasRole('Super Admin') ||
+            $user->hasRole('Super-Admin') ||
+            $user->hasRole('staff') ||
+            $user->hasRole('Staff')
+        );
+
+        if (!$hasAccess) {
+            abort(403, 'Anda tidak memiliki akses ke halaman Kelola Sesi Pekerja.');
+        }
+    }
+
+    /**
+     * Authorize that the current user is strictly Super Admin (mutations restricted from staff).
+     */
+    private function authorizeSuperAdminOnly(Request $request): void
+    {
+        $user = $request->user();
+
+        $isSuperAdmin = $user && (
             $user->hasRole(UserRole::SuperAdmin->value) ||
             $user->hasRole('super-admin') ||
             $user->hasRole('Super Admin') ||
             $user->hasRole('Super-Admin')
         );
 
-        if (!$hasSuperAdminRole) {
-            abort(403, 'Anda tidak memiliki akses ke halaman Kelola Sesi Pekerja.');
+        if (!$isSuperAdmin) {
+            abort(403, 'Aksi ini hanya dapat dilakukan oleh Super Admin.');
         }
     }
 
@@ -430,6 +996,34 @@ class SesiPekerjaController extends Controller
                 'status_label' => 'Active',
             ];
         });
+    }
+
+    /**
+     * Ensure the 4 sequential master checkpoints exist and return them ordered by sequence.
+     */
+    private function getMasterCheckpoints()
+    {
+        $checkpoints = Checkpoint::orderBy('sequence', 'asc')->get();
+
+        if ($checkpoints->isEmpty()) {
+            $defaults = [
+                ['name' => 'Kapal', 'sequence' => 1, 'description' => 'Proses pengiriman menggunakan Kapal Utama'],
+                ['name' => 'Tongkang', 'sequence' => 2, 'description' => 'Transfer kargo melalui Tongkang ke muara'],
+                ['name' => 'Pelabuhan', 'sequence' => 3, 'description' => 'Bongkar muat dan inspeksi di Pelabuhan Semayang'],
+                ['name' => 'Site', 'sequence' => 4, 'description' => 'Tiba di lokasi site tambang / proyek tujuan akhir'],
+            ];
+
+            foreach ($defaults as $cp) {
+                Checkpoint::firstOrCreate(
+                    ['name' => $cp['name']],
+                    ['sequence' => $cp['sequence'], 'description' => $cp['description']]
+                );
+            }
+
+            $checkpoints = Checkpoint::orderBy('sequence', 'asc')->get();
+        }
+
+        return $checkpoints;
     }
 
     /**

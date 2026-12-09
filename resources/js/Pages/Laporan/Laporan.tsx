@@ -1,6 +1,7 @@
 import React from 'react';
 import { Head } from '@inertiajs/react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import { useLaporan } from './hooks/useLaporan';
 import { DateRangeCard, FileFormatCard } from './components/ExportOptionsCards';
 import { DownloadHistoryTable } from './components/DownloadHistoryTable';
@@ -28,12 +29,12 @@ export default function Laporan() {
     /* ── Processing State ─────────────────────────────── */
     if (exportStatus === 'processing') {
         return (
-            <DashboardLayout title="Laporan">
-                <Head title="Laporan" />
-                <div style={{ padding: 24, background: '#F5F7FA', minHeight: '100%' }}>
+            <DashboardLayout title="Reports">
+                <Head title="Reports" />
+                <div className="space-y-6">
                     <ExportProcessing
                         progress={progress}
-                        reportType="Laporan Pengiriman"
+                        reportType="Shipment Report"
                         periodLabel={periodLabel}
                         formatLabel={formatLabel}
                         onCancel={handleCancel}
@@ -46,9 +47,9 @@ export default function Laporan() {
     /* ── Done State ───────────────────────────────────── */
     if (exportStatus === 'done' && exportResult) {
         return (
-            <DashboardLayout title="Laporan">
-                <Head title="Laporan" />
-                <div style={{ padding: 24, background: '#F5F7FA', minHeight: '100%' }}>
+            <DashboardLayout title="Reports">
+                <Head title="Reports" />
+                <div className="space-y-6">
                     <ExportSuccess
                         result={exportResult}
                         periodLabel={periodLabel}
@@ -61,53 +62,20 @@ export default function Laporan() {
 
     /* ── Idle State (Main Page) ───────────────────────── */
     return (
-        <DashboardLayout title="Laporan">
-            <Head title="Laporan" />
+        <DashboardLayout title="Reports">
+            <Head title="Reports" />
 
-            <div
-                style={{
-                    padding: 24,
-                    background: '#F5F7FA',
-                    minHeight: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 24,
-                    boxSizing: 'border-box',
-                }}
-            >
+            <div className="space-y-6">
                 {/* Page Header */}
-                <div>
-                    <h1
-                        style={{
-                            fontFamily: 'Poppins, sans-serif',
-                            fontWeight: 600,
-                            fontSize: 32,
-                            color: '#06283A',
-                            margin: 0,
-                        }}
-                    >
-                        Laporan
-                    </h1>
-                </div>
+                <PageHeader
+                    title="Laporan & Rekapitulasi"
+                    subtitle="Ekspor dan unduh rekapitulasi pengiriman logistik dalam format Excel atau PDF."
+                />
 
-                {/* 2-Column Layout */}
-                <div
-                    style={{
-                        display: 'flex',
-                        gap: 24,
-                        alignItems: 'flex-start',
-                    }}
-                >
-                    {/* Left Column — 70% */}
-                    <div
-                        style={{
-                            flex: '0 0 70%',
-                            maxWidth: '70%',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 20,
-                        }}
-                    >
+                {/* 2-Column Responsive Layout */}
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+                    {/* Left Column */}
+                    <div className="space-y-5">
                         <DateRangeCard
                             selectedPreset={selectedPreset}
                             dateRange={dateRange}
@@ -123,41 +91,16 @@ export default function Laporan() {
                         <DownloadHistoryTable />
                     </div>
 
-                    {/* Right Column — 30% */}
-                    <div
-                        style={{
-                            flex: '0 0 calc(30% - 24px)',
-                            maxWidth: 'calc(30% - 24px)',
-                            position: 'sticky',
-                            top: 24,
-                        }}
-                    >
+                    {/* Right Column */}
+                    <div className="lg:sticky lg:top-6">
                         <ExportSummary
-                            reportType="Laporan Pengiriman"
+                            reportType="Shipment Report"
                             periodLabel={periodLabel}
                             formatLabel={formatLabel}
                             onExport={handleExport}
                         />
                     </div>
                 </div>
-
-                {/* Responsive overrides via style tag */}
-                <style>{`
-                    @media (max-width: 1024px) {
-                        .laporan-grid {
-                            flex-direction: column !important;
-                        }
-                        .laporan-left {
-                            flex: none !important;
-                            max-width: 100% !important;
-                        }
-                        .laporan-right {
-                            flex: none !important;
-                            max-width: 100% !important;
-                            position: static !important;
-                        }
-                    }
-                `}</style>
             </div>
         </DashboardLayout>
     );

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ReportStatus;
 use App\Enums\ReportType;
 use App\Enums\SyncStatus;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -17,6 +18,7 @@ class Report extends Model
         'session_checkpoint_id',
         'movement_id',
         'report_template_id',
+        'status',
         'event_at',
         'report_type',
         'moved_quantity',
@@ -25,11 +27,23 @@ class Report extends Model
         'longitude',
         'created_by',
         'sync_status',
+        'version',
+        'scope',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Report $report) {
+            if (empty($report->scope)) {
+                $report->scope = empty($report->movement_id) ? 'CHECKPOINT' : 'MOVEMENT';
+            }
+        });
+    }
 
     protected function casts(): array
     {
         return [
+            'status' => ReportStatus::class,
             'event_at' => 'datetime',
 
             'moved_quantity' => 'decimal:2',
@@ -39,6 +53,7 @@ class Report extends Model
 
             'report_type' => ReportType::class,
             'sync_status' => SyncStatus::class,
+            'version' => 'integer',
 
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -81,10 +96,31 @@ class Report extends Model
         );
     }
 
+    public function values(): HasMany
+    {
+        return $this->hasMany(
+            ReportValue::class
+        );
+    }
+
     public function photos(): HasMany
     {
         return $this->hasMany(
             ReportPhoto::class
+        );
+    }
+
+    public function dischargeProgressLogs(): HasMany
+    {
+        return $this->hasMany(
+            DischargeProgressLog::class
+        );
+    }
+
+    public function dischargeSessions(): HasMany
+    {
+        return $this->hasMany(
+            DischargeSession::class
         );
     }
 }

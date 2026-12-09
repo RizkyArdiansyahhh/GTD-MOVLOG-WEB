@@ -1,156 +1,163 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Eye, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/Components/ui/table';
+import { DataPagination } from '@/Components/ui/pagination';
 import type { MonitoringItem } from '../types/monitoringBarang';
 import { StatusBadge } from './StatusBadge';
 import { formatDateTime } from '../utils/formatter';
 
 interface MonitoringTableProps {
-  data: MonitoringItem[];
-  onViewDetail: (item: MonitoringItem) => void;
-  selectedId?: string;
-  itemsPerPage?: number;
+    data: MonitoringItem[];
+    onViewDetail: (item: MonitoringItem) => void;
+    selectedId?: string;
+    itemsPerPage?: number;
 }
 
-export function MonitoringTable({ data, onViewDetail, selectedId, itemsPerPage = 10 }: MonitoringTableProps) {
-  const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = Math.max(1, Math.ceil(data.length / itemsPerPage));
+export function MonitoringTable({
+    data,
+    onViewDetail,
+    selectedId,
+    itemsPerPage = 8,
+}: MonitoringTableProps) {
+    const [currentPage, setCurrentPage] = useState(1);
+    const totalPages = Math.max(1, Math.ceil(data.length / itemsPerPage));
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [data]);
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [data]);
 
-  const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
-    return data.slice(start, start + itemsPerPage);
-  }, [data, currentPage, itemsPerPage]);
+    const paginatedData = useMemo(() => {
+        const start = (currentPage - 1) * itemsPerPage;
+        return data.slice(start, start + itemsPerPage);
+    }, [data, currentPage, itemsPerPage]);
 
-  const rangeStart = data.length === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
-  const rangeEnd = Math.min(currentPage * itemsPerPage, data.length);
+    if (data.length === 0) {
+        return (
+            <div className="rounded-lg border border-zinc-200/90 bg-white py-14 px-4 text-center">
+                <p className="text-xs font-medium text-zinc-700">Tidak ada data pengiriman</p>
+                <p className="text-[11px] text-zinc-400 mt-1">
+                    Coba ubah filter status atau kata kunci pencarian.
+                </p>
+            </div>
+        );
+    }
 
-  return (
-    <div className="bg-white w-full overflow-hidden" style={{ borderRadius: 10, border: '1px solid #E5E7EB' }}>
-      <table className="w-full border-collapse">
-        <thead>
-          <tr style={{ height: 42, borderBottom: '1px solid #F1F5F9' }}>
-            {['No Kontrak & Assignment', 'Daftar Barang', 'Asal', 'Tujuan', 'Status', 'Update Terakhir', 'Aksi'].map((col) => (
-              <th
-                key={col}
-                className="text-left px-4"
-                style={{ fontSize: 11, fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}
-              >
-                {col}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {paginatedData.map((item) => {
-            const cargoList = item.cargos && item.cargos.length > 0 ? item.cargos : [];
+    return (
+        <div className="space-y-3">
+            <div className="rounded-lg border border-zinc-200/90 bg-white overflow-hidden">
+                <Table>
+                    <TableHeader>
+                        <TableRow className="hover:bg-transparent">
+                            <TableHead className="pl-5">Kontrak &amp; Penugasan</TableHead>
+                            <TableHead>Muatan</TableHead>
+                            <TableHead>Asal</TableHead>
+                            <TableHead>Tujuan</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Pembaruan Terakhir</TableHead>
+                            <TableHead className="w-12 pr-4 text-right" />
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {paginatedData.map((item) => {
+                            const cargoList =
+                                item.cargos && item.cargos.length > 0 ? item.cargos : [];
+                            const primaryCargo =
+                                cargoList.length > 0
+                                    ? cargoList[0].descriptionOfGoods
+                                    : item.itemName;
+                            const extraCargoCount = Math.max(0, cargoList.length - 1);
+                            const isSelected = selectedId === item.id;
 
-            return (
-              <tr
-                key={item.id}
-                onClick={() => onViewDetail(item)}
-                className="cursor-pointer transition-colors duration-200"
-                style={{
-                  minHeight: 44,
-                  backgroundColor: selectedId === item.id ? '#FFF8EC' : undefined,
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FFF8EC')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = selectedId === item.id ? '#FFF8EC' : '')}
-              >
-                {/* Kolom 1: Menampilkan No Kontrak berdasarkan No Assignment */}
-                <td className="px-4 py-2.5 text-xs">
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-slate-800">
-                      {item.contractId && item.contractId !== '-' ? item.contractId : item.id}
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-normal">
-                      {item.shippingSession || item.id}
-                    </span>
-                  </div>
-                </td>
+                            return (
+                                <TableRow
+                                    key={item.id}
+                                    className={isSelected ? 'bg-zinc-50' : undefined}
+                                >
+                                    {/* 1. Kontrak & Penugasan */}
+                                    <TableCell className="pl-5 whitespace-nowrap">
+                                        <div className="font-medium text-zinc-900">
+                                            {item.contractId && item.contractId !== '-'
+                                                ? item.contractId
+                                                : item.id}
+                                        </div>
+                                        <div className="text-[11px] text-zinc-400">
+                                            {item.shippingSession || item.id}
+                                        </div>
+                                    </TableCell>
 
-                {/* Kolom 2: Menampilkan seluruh barang yang diisi aslinya */}
-                <td className="px-4 text-xs py-2.5" style={{ color: '#334155' }}>
-                  {cargoList.length > 0 ? (
-                    <div className="flex flex-col gap-1.5">
-                      {cargoList.map((cargo, idx) => (
-                        <div key={idx} className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-medium text-slate-800">
-                            {cargo.descriptionOfGoods}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex flex-col">
-                      <span className="font-medium text-slate-800">{item.itemName}</span>
-                    </div>
-                  )}
-                </td>
+                                    {/* 2. Muatan */}
+                                    <TableCell className="max-w-[220px]">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <span
+                                                className="text-zinc-800 truncate"
+                                                title={primaryCargo}
+                                            >
+                                                {primaryCargo || '—'}
+                                            </span>
+                                            {extraCargoCount > 0 && (
+                                                <span className="text-[10px] px-1.5 py-0.2 rounded-full border border-zinc-200 bg-zinc-50 text-zinc-500 shrink-0">
+                                                    +{extraCargoCount}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </TableCell>
 
-                <td className="px-4 text-xs" style={{ color: '#334155' }}>{item.origin}</td>
-                <td className="px-4 text-xs" style={{ color: '#334155' }}>{item.destination}</td>
-                <td className="px-4"><StatusBadge status={item.status} /></td>
-                <td className="px-4 text-xs" style={{ color: '#64748B' }}>{formatDateTime(item.lastUpdate)}</td>
-                <td className="px-4">
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onViewDetail(item); }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150"
-                    style={{ color: '#2563EB', backgroundColor: '#EFF6FF' }}
-                  >
-                    <Eye size={14} />
-                    Detail
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                                    {/* 3. Asal */}
+                                    <TableCell className="text-zinc-600 max-w-[160px] truncate">
+                                        <span title={item.origin}>{item.origin || '—'}</span>
+                                    </TableCell>
 
-      <div
-        className="px-4 py-3 flex items-center justify-between text-xs"
-        style={{ color: '#94A3B8', borderTop: '1px solid #F1F5F9' }}
-      >
-        <span>
-          Menampilkan {rangeStart} - {rangeEnd} dari {data.length} data
-        </span>
+                                    {/* 4. Tujuan */}
+                                    <TableCell className="text-zinc-600 max-w-[160px] truncate">
+                                        <span title={item.destination}>
+                                            {item.destination || '—'}
+                                        </span>
+                                    </TableCell>
 
-        {totalPages > 1 && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ color: '#334155' }}
-              onMouseEnter={(e) => currentPage > 1 && (e.currentTarget.style.backgroundColor = '#F1F5F9')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            >
-              <ChevronLeft size={14} />
-              Previous
-            </button>
-            <span style={{ color: '#64748B' }}>
-              {currentPage} / {totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ color: '#334155' }}
-              onMouseEnter={(e) => currentPage < totalPages && (e.currentTarget.style.backgroundColor = '#F1F5F9')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            >
-              Next
-              <ChevronRight size={14} />
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+                                    {/* 5. Status */}
+                                    <TableCell className="whitespace-nowrap">
+                                        <StatusBadge status={item.status} />
+                                    </TableCell>
+
+                                    {/* 6. Pembaruan Terakhir */}
+                                    <TableCell className="text-zinc-500 whitespace-nowrap">
+                                        {formatDateTime(item.lastUpdate)}
+                                    </TableCell>
+
+                                    {/* 7. Aksi (Hanya ikon panah kanan atas untuk buka detail) */}
+                                    <TableCell className="pr-4 text-right whitespace-nowrap">
+                                        <button
+                                            type="button"
+                                            onClick={() => onViewDetail(item)}
+                                            title="Lihat detail kargo"
+                                            aria-label={`Lihat detail ${item.contractId || item.id}`}
+                                            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-transparent text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 hover:border-zinc-200/80 transition-colors cursor-pointer"
+                                        >
+                                            <ArrowUpRight size={15} strokeWidth={2} />
+                                        </button>
+                                    </TableCell>
+                                </TableRow>
+                            );
+                        })}
+                    </TableBody>
+                </Table>
+            </div>
+
+            <DataPagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={data.length}
+                itemsPerPage={itemsPerPage}
+                onPageChange={setCurrentPage}
+                itemLabel="pengiriman"
+            />
+        </div>
+    );
 }

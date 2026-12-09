@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Users, ShieldCheck, UserCheck, UserX, Plus, AlertCircle } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import type { PageProps } from '@/types';
 import UserStatsCard from './components/UserStatsCard';
 import UserFilters from './components/UserFilters';
@@ -17,11 +18,11 @@ import { seederUsers, seederStats, roleOptions as defaultRoleOptions } from './d
 // Props interface
 // ─────────────────────────────────────────────
 interface StatsData {
-    totalPengguna: number;
-    totalPenggunaBulanIni: number;
+    totalUsers: number;
+    totalUsersThisMonth: number;
     adminInternal: number;
     customer: number;
-    akunNonaktif: number;
+    inactiveAccounts: number;
 }
 
 interface PaginatedUsers {
@@ -76,8 +77,8 @@ export default function Index() {
     const baseUsers: KelolaAkunUser[] = hasServerData ? users.data : localUsers;
 
     const [search, setSearch] = useState(filters?.search ?? '');
-    const [roleFilter, setRoleFilter] = useState(filters?.role ?? 'Semua Role');
-    const [statusFilter, setStatusFilter] = useState(filters?.status ?? 'Semua Status');
+    const [roleFilter, setRoleFilter] = useState(filters?.role ?? 'All Roles');
+    const [statusFilter, setStatusFilter] = useState(filters?.status ?? 'All Statuses');
     const [currentPage, setCurrentPage] = useState(users?.current_page ?? 1);
 
     // State for Status Confirmation Modal, Delete Confirmation Modal & Toast
@@ -116,10 +117,10 @@ export default function Index() {
                 user.email.toLowerCase().includes(search.toLowerCase());
 
             const matchRole =
-                roleFilter === 'Semua Role' || user.role === roleFilter;
+                roleFilter === 'All Roles' || roleFilter === 'Semua Role' || user.role === roleFilter;
 
             const matchStatus =
-                statusFilter === 'Semua Status' || user.status === statusFilter;
+                statusFilter === 'All Statuses' || statusFilter === 'Semua Status' || user.status === statusFilter || (statusFilter === 'Active' && (user.status === 'Active' || user.status === 'Aktif')) || (statusFilter === 'Inactive' && (user.status === 'Inactive' || user.status === 'Tidak Aktif'));
 
             return matchSearch && matchRole && matchStatus;
         });
@@ -132,24 +133,24 @@ export default function Index() {
         const total = baseUsers.length;
         const customerCount = baseUsers.filter((u) => u.role === 'Customer').length;
         const adminCount = total - customerCount;
-        const inactiveCount = baseUsers.filter((u) => u.status === 'Tidak Aktif').length;
+        const inactiveCount = baseUsers.filter((u) => u.status === 'Inactive').length;
 
         return {
-            totalPengguna: total,
-            totalPenggunaBulanIni: total,
+            totalUsers: total,
+            totalUsersThisMonth: total,
             adminInternal: adminCount,
             customer: customerCount,
-            akunNonaktif: inactiveCount,
+            inactiveAccounts: inactiveCount,
         };
     }, [stats, baseUsers]);
 
     // Available role options
     const roleOptions = availableRoles && availableRoles.length > 0
-        ? ['Semua Role', ...availableRoles]
+        ? ['All Roles', ...availableRoles]
         : Array.from(defaultRoleOptions);
 
     // Handlers
-    const hasActiveFilters = search !== '' || roleFilter !== 'Semua Role' || statusFilter !== 'Semua Status';
+    const hasActiveFilters = search !== '' || (roleFilter !== 'All Roles' && roleFilter !== 'Semua Role') || (statusFilter !== 'All Statuses' && statusFilter !== 'Semua Status');
 
     const handleSearchChange = (value: string) => {
         setSearch(value);
@@ -180,8 +181,8 @@ export default function Index() {
 
     const handleReset = () => {
         setSearch('');
-        setRoleFilter('Semua Role');
-        setStatusFilter('Semua Status');
+        setRoleFilter('All Roles');
+        setStatusFilter('All Statuses');
         setCurrentPage(1);
         if (hasServerData) {
             router.get('/kelola-akun', {}, { preserveState: true, preserveScroll: true });
@@ -203,8 +204,8 @@ export default function Index() {
     const handleConfirmStatusChange = () => {
         if (!modalUser) return;
 
-        const nextStatus = modalUser.status === 'Aktif' ? 'Tidak Aktif' : 'Aktif';
-        const actionLabel = nextStatus === 'Aktif' ? 'diaktifkan' : 'dinonaktifkan';
+        const nextStatus = modalUser.status === 'Active' ? 'Inactive' : 'Active';
+        const actionLabel = nextStatus === 'Active' ? 'activated' : 'deactivated';
 
         setIsSubmittingStatus(true);
         setUpdatingUserId(modalUser.id);
@@ -231,14 +232,14 @@ export default function Index() {
                         setToast({
                             id: String(Date.now()),
                             type: 'success',
-                            message: `Status akun ${modalUser.name} berhasil ${actionLabel}.`,
+                            message: `Account status for ${modalUser.name} has been ${actionLabel}.`,
                         });
                     },
                     onError: (errors) => {
                         setIsSubmittingStatus(false);
                         setUpdatingUserId(null);
                         setModalUser(null);
-                        const errMessage = errors?.status || `Gagal mengubah status akun ${modalUser.name}.`;
+                        const errMessage = errors?.status || `Failed to update account status for ${modalUser.name}.`;
                         setToast({
                             id: String(Date.now()),
                             type: 'error',
@@ -261,7 +262,7 @@ export default function Index() {
                 setToast({
                     id: String(Date.now()),
                     type: 'success',
-                    message: `Status akun ${modalUser.name} berhasil ${actionLabel}.`,
+                    message: `Account status for ${modalUser.name} has been ${actionLabel}.`,
                 });
             }, 300);
         }
@@ -292,7 +293,7 @@ export default function Index() {
                     setToast({
                         id: String(Date.now()),
                         type: 'success',
-                        message: '✅ Pengguna berhasil dihapus.',
+                        message: '✅ User deleted successfully.',
                     });
                 },
                 onError: (errors) => {
@@ -302,7 +303,7 @@ export default function Index() {
                     setToast({
                         id: String(Date.now()),
                         type: 'error',
-                        message: `❌ Gagal menghapus pengguna.${errMessage ? ` ${errMessage}` : ''}`,
+                        message: `❌ Failed to delete user.${errMessage ? ` ${errMessage}` : ''}`,
                     });
                 },
                 onFinish: () => {
@@ -317,7 +318,7 @@ export default function Index() {
                 setToast({
                     id: String(Date.now()),
                     type: 'success',
-                    message: '✅ Pengguna berhasil dihapus.',
+                    message: '✅ User deleted successfully.',
                 });
             }, 300);
         }
@@ -330,7 +331,7 @@ export default function Index() {
 
     return (
         <DashboardLayout>
-            <Head title="Kelola Akun — Global Trans Djaya" />
+            <Head title="Account Management — Global Trans Djaya" />
 
             {/* Floating Toast Notification */}
             <ToastNotification toast={toast} onClose={() => setToast(null)} />
@@ -361,67 +362,55 @@ export default function Index() {
                     >
                         <AlertCircle size={28} className="text-red-500" strokeWidth={1.8} />
                     </div>
-                    <h2 className="text-lg font-bold text-gray-900 mb-1">Akses Ditolak</h2>
+                    <h2 className="text-lg font-bold text-gray-900 mb-1">Access Denied</h2>
                     <p className="text-sm text-gray-500 max-w-md mx-auto">
-                        Halaman <strong>Kelola Akun</strong> hanya dapat diakses oleh pengguna dengan role <strong>super-admin</strong>.
+                        The <strong>Account Management</strong> page is only accessible to users with the <strong>super-admin</strong> role.
                     </p>
                 </div>
             ) : (
-                <>
+                <div className="space-y-6">
                     {/* ── Header ── */}
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-                        <div>
-                            <h1
-                                className="text-2xl font-bold"
-                                style={{ color: '#06283A' }}
+                    <PageHeader
+                        title="Account Management"
+                        subtitle="Manage all user accounts including roles, status, and recent activity."
+                        actions={
+                            <Link
+                                href="/kelola-akun/tambah"
+                                className="inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-xs transition-all duration-200 hover:brightness-110 active:scale-[0.98] shrink-0 cursor-pointer bg-[#F5B800] text-[#06283A]"
                             >
-                                Kelola Akun
-                            </h1>
-                            <p className="text-sm text-gray-500 mt-1">
-                                Kelola seluruh akun pengguna beserta role, status, dan aktivitas terakhir.
-                            </p>
-                        </div>
-                        <Link
-                            href="/kelola-akun/tambah"
-                            className="flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold shadow-lg transition-all duration-200 hover:shadow-xl hover:brightness-110 active:scale-[0.98] shrink-0 cursor-pointer w-full sm:w-auto text-decoration-none"
-                            style={{
-                                height: 44,
-                                backgroundColor: '#F5B800',
-                                color: '#06283A',
-                            }}
-                        >
-                            <Plus size={18} strokeWidth={2.2} />
-                            Tambah Pengguna Baru
-                        </Link>
-                    </div>
+                                <Plus size={18} strokeWidth={2.2} />
+                                Add New User
+                            </Link>
+                        }
+                    />
 
                     {/* ── Stats Cards ── */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <UserStatsCard
-                            label="Total Pengguna"
-                            value={displayStats.totalPengguna.toLocaleString('id-ID')}
-                            subtitle={`+${displayStats.totalPenggunaBulanIni} pengguna bulan ini`}
+                            label="Total Users"
+                            value={displayStats.totalUsers.toLocaleString('en-US')}
+                            subtitle={`+${displayStats.totalUsersThisMonth} users this month`}
                             icon={Users}
                             accent="#6366f1"
                         />
                         <UserStatsCard
                             label="Admin Internal"
-                            value={displayStats.adminInternal.toLocaleString('id-ID')}
-                            subtitle="Aktif"
+                            value={displayStats.adminInternal.toLocaleString('en-US')}
+                            subtitle="Active"
                             icon={ShieldCheck}
                             accent="#3b82f6"
                         />
                         <UserStatsCard
                             label="Customer"
-                            value={displayStats.customer.toLocaleString('id-ID')}
-                            subtitle="Terdaftar"
+                            value={displayStats.customer.toLocaleString('en-US')}
+                            subtitle="Registered"
                             icon={UserCheck}
                             accent="#10b981"
                         />
                         <UserStatsCard
-                            label="Akun Nonaktif"
-                            value={displayStats.akunNonaktif.toLocaleString('id-ID')}
-                            subtitle="Perlu ditinjau"
+                            label="Inactive Accounts"
+                            value={displayStats.inactiveAccounts.toLocaleString('en-US')}
+                            subtitle="Needs review"
                             icon={UserX}
                             accent="#ef4444"
                         />
@@ -458,7 +447,7 @@ export default function Index() {
                         totalItems={totalItems}
                         itemsPerPage={ITEMS_PER_PAGE}
                     />
-                </>
+                </div>
             )}
         </DashboardLayout>
     );

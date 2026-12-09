@@ -82,6 +82,44 @@ class AdminUserSeeder extends Seeder
         );
         $fieldWorker2->assignRole(UserRole::FieldWorker->value);
 
+        // --- Additional Field Workers (PICs for Multi-PIC & Companion Assignment) ---
+        $additionalFieldWorkers = [
+            [
+                'email' => 'andi.w@lms.local',
+                'name'  => 'Andi Wijaya',
+                'phone' => '+62 811 2233 4455',
+            ],
+            [
+                'email' => 'dedi.k@lms.local',
+                'name'  => 'Dedi Kurniawan',
+                'phone' => '+62 815 6677 8899',
+            ],
+            [
+                'email' => 'fajar.p@lms.local',
+                'name'  => 'Fajar Pratama',
+                'phone' => '+62 817 3344 5566',
+            ],
+            [
+                'email' => 'hendro.s@lms.local',
+                'name'  => 'Hendro Saputra',
+                'phone' => '+62 818 7788 9900',
+            ],
+        ];
+
+        foreach ($additionalFieldWorkers as $fw) {
+            $user = User::updateOrCreate(
+                ['email' => $fw['email']],
+                [
+                    'name'              => $fw['name'],
+                    'phone'             => $fw['phone'],
+                    'password'          => Hash::make('Admin@1234'),
+                    'status'            => UserStatus::Active->value,
+                    'email_verified_at' => now(),
+                ]
+            );
+            $user->assignRole(UserRole::FieldWorker->value);
+        }
+
         // --- Customer --------------------------------------------------
         $customerRecord = Customer::where('email', 'customer@lms.local')->first();
         $customer = User::updateOrCreate(

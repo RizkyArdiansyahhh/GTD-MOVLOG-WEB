@@ -9,7 +9,7 @@ import type {
 
 export const MOCK_BOL_PDF: PdfFile = {
     name: 'Bill_of_Lading_Sample.pdf',
-    sizeLabel: '1.4 MB',
+    sizeLabel: '1.2 MB',
 };
 
 export const MOCK_BOL_DATA: BillOfLadingData = {
@@ -62,6 +62,52 @@ export const MOCK_BOL_DATA: BillOfLadingData = {
         totalPackages: '2',
         totalPackagesUnit: 'Unit',
         totalVolume: '147.8',
+        totalVolumeUnit: 'm³',
+    },
+};
+
+export const MOCK_BOL_BULK_DATA: BillOfLadingData = {
+    documentDetail: {
+        number: 'BL-2026-BULK-01',
+        date: '2026-12-06',
+    },
+    shipper: {
+        name: 'PT Energi Bara Kaltim',
+        address: 'Jl. Pelabuhan Samudera No. 88, Samarinda, Indonesia',
+        taxId: '01.987.654.3-210.000',
+    },
+    consignee: {
+        name: 'PT Tambang Kalimantan Jaya',
+        address: 'Jl. Tambang Utama No. 5, Kalimantan Timur, Indonesia',
+        taxId: '02.345.678.9-012.000',
+    },
+    notifyParty: {
+        name: 'PT Tambang Kalimantan Jaya',
+        address: 'Jl. Tambang Utama No. 5, Kalimantan Timur, Indonesia',
+        taxId: '02.345.678.9-012.000',
+    },
+    transportDetail: {
+        portOfLoading: 'Samarinda',
+        portOfDischarge: 'Balikpapan',
+        shippName: 'MV Borneo Coal Star',
+        voyage: 'V.305B',
+    },
+    cargoDetail: [
+        {
+            id: 'mock-bol-bulk-item-1',
+            descriptionOfGoods: 'Batu Bara Thermal 5000 kcal',
+            hsCodePol: '2701.12.90',
+            grossWeight: '500000',
+            packages: '500',
+            volume: '620.0',
+        },
+    ],
+    quantity: {
+        totalGrossWeight: '500000',
+        totalGrossWeightUnit: 'kg',
+        totalPackages: '500',
+        totalPackagesUnit: 'MT',
+        totalVolume: '620.0',
         totalVolumeUnit: 'm³',
     },
 };
@@ -138,6 +184,59 @@ export const MOCK_CI_DATA: CommercialInvoiceData = {
     },
 };
 
+export const MOCK_CI_BULK_DATA: CommercialInvoiceData = {
+    documentDetail: {
+        number: 'CI-2026-BULK-01',
+        date: '2026-12-06',
+        shipmentContractNumber: 'SC-2026-COAL-01',
+        termOfShipment: 'FOB',
+        oceanFreightCurrency: 'USD',
+        oceanFreight: '12500',
+        insuranceCurrency: 'USD',
+        insurance: '1500',
+    },
+    shipper: {
+        name: 'PT Energi Bara Kaltim',
+        address: 'Jl. Pelabuhan Samudera No. 88, Samarinda, Indonesia',
+        taxId: '01.987.654.3-210.000',
+    },
+    consignee: {
+        name: 'PT Tambang Kalimantan Jaya',
+        address: 'Jl. Tambang Utama No. 5, Kalimantan Timur, Indonesia',
+        taxId: '02.345.678.9-012.000',
+    },
+    transportDetail: {
+        portOfLoading: 'Samarinda',
+        portOfDischarge: 'Balikpapan',
+        shippName: 'MV Borneo Coal Star',
+        voyage: 'V.305B',
+    },
+    cargoDetail: [
+        {
+            id: 'mock-ci-bulk-item-1',
+            descriptionOfGoods: 'Batu Bara Thermal 5000 kcal',
+            quantityOfGoods: '500',
+            goodsUnitMeasurement: 'MT',
+            quantityOfPackage: '500',
+            packageUnitMeasurement: 'MT',
+            currency: 'USD',
+            priceOfGoods: '42500',
+            type: 'Thermal Coal (GAR 5000)',
+            brand: 'Kaltim Coal',
+            hsCodePol: '2701.12.90',
+            hsCodePod: '2701.12.90',
+        },
+    ],
+    totalQuantity: {
+        totalPackages: '500',
+        totalPackagesUnit: 'MT',
+        totalGoods: '500',
+        totalGoodsUnit: 'MT',
+        totalPrice: '42500',
+        totalPriceCurrency: 'USD',
+    },
+};
+
 export const MOCK_PL_PDF: PdfFile = {
     name: 'Packing_List_Sample.pdf',
     sizeLabel: '870 KB',
@@ -196,6 +295,50 @@ export const MOCK_PL_DATA: PackingListData = {
             netWeight: '17900',
             grossWeight: '18400',
             volumeDimension: '62.3',
+        },
+    ],
+};
+
+export const MOCK_PL_BULK_DATA: PackingListData = {
+    documentDetail: {
+        number: 'PL-2026-BULK-01',
+        date: '2026-12-06',
+        shipmentContractNumber: 'SC-2026-COAL-01',
+        termOfShipment: 'FOB',
+        oceanFreightCurrency: 'USD',
+        oceanFreight: '12500',
+        insuranceCurrency: 'USD',
+        insurance: '1500',
+    },
+    shipper: {
+        name: 'PT Energi Bara Kaltim',
+        address: 'Jl. Pelabuhan Samudera No. 88, Samarinda, Indonesia',
+        taxId: '01.987.654.3-210.000',
+    },
+    consignee: {
+        name: 'PT Tambang Kalimantan Jaya',
+        address: 'Jl. Tambang Utama No. 5, Kalimantan Timur, Indonesia',
+        taxId: '02.345.678.9-012.000',
+    },
+    transportDetail: {
+        portOfLoading: 'Samarinda',
+        portOfDischarge: 'Balikpapan',
+        shippName: 'MV Borneo Coal Star',
+        voyage: 'V.305B',
+    },
+    cargoDetail: [
+        {
+            id: 'mock-pl-bulk-item-1',
+            descriptionOfGoods: 'Batu Bara Thermal 5000 kcal',
+            quantityOfGoods: '500',
+            goodsUnitMeasurement: 'MT',
+            quantityOfPackage: '500',
+            packageUnitMeasurement: 'MT',
+            type: 'Thermal Coal (GAR 5000)',
+            brand: 'Kaltim Coal',
+            netWeight: '500000',
+            grossWeight: '500000',
+            volumeDimension: '620.0',
         },
     ],
 };
@@ -262,6 +405,10 @@ export const MOCK_INSURANCE_PDF: PdfFile = {
 };
 
 export const MOCK_INSURANCE_DATA: InsuranceData = {
+    documentDetail: {
+        number: 'INS-2024-0077',
+        date: '2024-11-07',
+    },
     documentReference: {
         commercialInvoiceNumber: 'CI-2024-0077',
         billOfLadingNumber: 'BL-2024-0091',
@@ -295,5 +442,81 @@ export const MOCK_INSURANCE_DATA: InsuranceData = {
     },
     insurance: {
         amountInsured: '800',
+    },
+};
+
+export const MOCK_COO_BULK_DATA: CertificateOfOriginData = {
+    documentDetail: {
+        number: 'COO-2026-BULK-01',
+        date: '2026-12-06',
+    },
+    shipper: {
+        name: 'PT Energi Bara Kaltim',
+        address: 'Jl. Pelabuhan Samudera No. 88, Samarinda, Indonesia',
+        taxId: '01.987.654.3-210.000',
+    },
+    consignee: {
+        name: 'PT Tambang Kalimantan Jaya',
+        address: 'Jl. Tambang Utama No. 5, Kalimantan Timur, Indonesia',
+        taxId: '02.345.678.9-012.000',
+    },
+    transportDetail: {
+        portOfLoading: 'Samarinda',
+        portOfDischarge: 'Balikpapan',
+        shippName: 'MV Borneo Coal Star',
+        voyage: 'V.305B',
+    },
+    cargoDetail: [
+        {
+            id: 'mock-coo-bulk-item-1',
+            descriptionOfGoods: 'Batu Bara Thermal 5000 kcal',
+            quantityOfPackage: '500',
+            packageUnitMeasurement: 'MT',
+            type: 'Thermal Coal (GAR 5000)',
+            hsCodePol: '2701.12.90',
+            netWeight: '500000',
+            grossWeight: '500000',
+            volume: '620.0',
+        },
+    ],
+    commercialInvoiceRef: {
+        number: 'CI-2026-BULK-01',
+        date: '2026-12-06',
+    },
+};
+
+export const MOCK_INSURANCE_BULK_DATA: InsuranceData = {
+    documentDetail: {
+        number: 'INS-2026-BULK-01',
+        date: '2026-12-06',
+    },
+    documentReference: {
+        commercialInvoiceNumber: 'CI-2026-BULK-01',
+        billOfLadingNumber: 'BL-2026-BULK-01',
+        shipmentContractNumber: 'SC-2026-COAL-01',
+    },
+    transportDetail: {
+        portOfLoading: 'Samarinda',
+        portOfDischarge: 'Balikpapan',
+        shippName: 'MV Borneo Coal Star',
+        voyage: 'V.305B',
+    },
+    cargoDetail: [
+        {
+            id: 'mock-ins-bulk-item-1',
+            descriptionOfGoods: 'Batu Bara Thermal 5000 kcal',
+            hsCodePol: '2701.12.90',
+        },
+    ],
+    quantity: {
+        totalGrossWeight: '500000',
+        totalGrossWeightUnit: 'kg',
+        totalPackages: '500',
+        totalPackagesUnit: 'MT',
+        totalVolume: '620.0',
+        totalVolumeUnit: 'm³',
+    },
+    insurance: {
+        amountInsured: '1500',
     },
 };

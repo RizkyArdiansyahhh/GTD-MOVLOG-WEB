@@ -187,6 +187,10 @@ export interface InsuranceCargoItem {
 }
 
 export interface InsuranceData {
+  documentDetail: {
+    number: string;
+    date: string;
+  };
   documentReference: {
     commercialInvoiceNumber: string;
     billOfLadingNumber: string;
@@ -226,6 +230,7 @@ export interface StepRecord<T> {
   pdf: PdfFile | null;
   completed: boolean;
   remarks: string | null;
+  status?: string | null;
 }
 
 export interface WizardData {
@@ -258,4 +263,3 @@ export interface AssignmentSummary {
   created_at: string;
   updated_at?: string;
 }
-

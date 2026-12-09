@@ -1,396 +1,741 @@
-import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Clock, User, Users } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Check, Plus, Trash2, Pencil, Search, X, CheckCircle2, User } from 'lucide-react';
 import { router } from '@inertiajs/react';
-import type { SessionStage, FieldWorker } from '../types';
+import type { SessionStage, FieldWorker, MovementItem } from '../types';
 import { STAGE_LABELS } from '../types';
-import FieldWorkerSelect from './FieldWorkerSelect';
-import WorkerMultiSelect from './WorkerMultiSelect';
+import AddMovementModal from './AddMovementModal';
+import MovementReportModal from './MovementReportModal';
 
 interface StageStepperProps {
     sessionId: string;
     stages: SessionStage[];
     fieldWorkers: FieldWorker[];
+    isMockSession?: boolean;
+    onModalOpenChange?: (isOpen: boolean) => void;
 }
 
-export default function StageStepper({ sessionId, stages, fieldWorkers }: StageStepperProps) {
-    return (
-        <div className="space-y-0">
-            {stages.map((stage, idx) => (
-                <StageItem
-                    key={stage.id || idx}
-                    stage={stage}
-                    sessionId={sessionId}
-                    fieldWorkers={fieldWorkers}
-                    isLast={idx === stages.length - 1}
-                    prevStageName={
-                        idx > 0
-                            ? (STAGE_LABELS[stages[idx - 1].stage_type] || stages[idx - 1].stage_name || stages[idx - 1].stage_type)
-                            : null
-                    }
-                />
-            ))}
-        </div>
-    );
-}
+function getStagePrimaryWorker(
+    stage: SessionStage | undefined,
+    fieldWorkers: FieldWorker[],
+    localOverrideId?: string
+): FieldWorker | null {
+    if (!stage) return null;
 
-interface StageItemProps {
-    stage: SessionStage;
-    sessionId: string;
-    fieldWorkers: FieldWorker[];
-    isLast: boolean;
-    prevStageName: string | null;
-}
+    if (localOverrideId) {
+        const found = fieldWorkers.find((w) => w.id === localOverrideId);
+        if (found) return found;
+    }
 
-function StageItem({ stage, sessionId, fieldWorkers, isLast, prevStageName }: StageItemProps) {
-    const [picUserId, setPicUserId] = useState(stage.pic_user?.id || '');
-    const [workerIds, setWorkerIds] = useState<string[]>(
-        stage.workers ? stage.workers.map((w) => w.id) : []
-    );
-    const [isPrePlanOpen, setIsPrePlanOpen] = useState(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-
-    const label = STAGE_LABELS[stage.stage_type] || stage.stage_name || stage.stage_type.toUpperCase();
-    const isSelesai = stage.status === 'selesai';
-    const isAktif = stage.status === 'aktif';
-    const isPending = stage.status === 'pending';
-
-    const needsAssignment = isAktif && !stage.pic_user;
-    const canComplete = isAktif && stage.pic_user !== null;
-
-    const handleAssign = () => {
-        if (!picUserId) return;
-        setIsSubmitting(true);
-        router.post(
-            `/sesi-pekerja/${sessionId}/stages/${stage.id}/assign`,
-            { pic_user_id: picUserId, worker_ids: workerIds },
-            { onFinish: () => setIsSubmitting(false), preserveScroll: true }
+    if (stage.pic_user?.id) {
+        const fromList = fieldWorkers.find((w) => w.id === stage.pic_user?.id);
+        return (
+            fromList || {
+                id: stage.pic_user.id,
+                name: stage.pic_user.name,
+                email: stage.pic_user.email,
+            }
         );
+    }
+
+    if (stage.workers && stage.workers.length > 0) {
+        const sorted = [...stage.workers].sort(
+            (a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0)
+        );
+        const primary = sorted[0];
+        if (primary) {
+            const fromList = fieldWorkers.find((w) => w.id === primary.id);
+            return (
+                fromList || {
+                    id: primary.id,
+                    name: primary.name,
+                    email: primary.email,
+                    phone: primary.phone,
+                }
+            );
+        }
+    }
+
+    return null;
+}
+
+function getInitials(name?: string): string {
+    if (!name) return 'PIC';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export default function StageStepper({
+    sessionId,
+    stages,
+    fieldWorkers,
+    isMockSession = false,
+    onModalOpenChange,
+}: StageStepperProps) {
+    const defaultStageIndex = () => {
+        const activeIdx = stages.findIndex((s) => s.status === 'aktif');
+        if (activeIdx !== -1) return activeIdx;
+        const allDone = stages.length > 0 && stages.every((s) => s.status === 'selesai');
+        return allDone ? stages.length - 1 : 0;
     };
 
-    const handleComplete = () => {
-        setIsSubmitting(true);
+    const [selectedIdx, setSelectedIdx] = useState<number>(defaultStageIndex);
+    const currentStage = stages[selectedIdx] || stages[0];
+
+    const [picOverrides, setPicOverrides] = useState<Record<string, string>>({});
+    const [picSuccessMessage, setPicSuccessMessage] = useState<string | null>(null);
+
+    // Edit PIC Modal state
+    const [isEditPicOpen, setIsEditPicOpen] = useState(false);
+    const [selectedWorkerId, setSelectedWorkerId] = useState<string>('');
+    const [applyToAllStages, setApplyToAllStages] = useState(false);
+    const [workerSearch, setWorkerSearch] = useState('');
+    const [isSavingPic, setIsSavingPic] = useState(false);
+
+    // Stage completion & Movement modals state
+    const [isSubmittingStage, setIsSubmittingStage] = useState(false);
+    const [isAddMovementOpen, setIsAddMovementOpen] = useState(false);
+    const [selectedMovementForReport, setSelectedMovementForReport] = useState<MovementItem | null>(
+        null
+    );
+
+    useEffect(() => {
+        setSelectedIdx(defaultStageIndex());
+        setPicOverrides({});
+        setPicSuccessMessage(null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sessionId]);
+
+    const notifyModalState = (
+        addMovOpen: boolean,
+        reportMov: MovementItem | null,
+        editPicOpen: boolean
+    ) => {
+        onModalOpenChange?.(addMovOpen || reportMov !== null || editPicOpen);
+    };
+
+    const setAddMovementOpen = (open: boolean) => {
+        setIsAddMovementOpen(open);
+        notifyModalState(open, selectedMovementForReport, isEditPicOpen);
+    };
+
+    const setSelectedMovement = (mov: MovementItem | null) => {
+        setSelectedMovementForReport(mov);
+        notifyModalState(isAddMovementOpen, mov, isEditPicOpen);
+    };
+
+    const openEditPicModal = () => {
+        const currentPic = getStagePrimaryWorker(
+            currentStage,
+            fieldWorkers,
+            currentStage ? picOverrides[currentStage.id] : undefined
+        );
+        setSelectedWorkerId(currentPic?.id || fieldWorkers[0]?.id || '');
+        setApplyToAllStages(false);
+        setWorkerSearch('');
+        setIsEditPicOpen(true);
+        notifyModalState(isAddMovementOpen, selectedMovementForReport, true);
+    };
+
+    const closeEditPicModal = () => {
+        setIsEditPicOpen(false);
+        notifyModalState(isAddMovementOpen, selectedMovementForReport, false);
+    };
+
+    const filteredWorkers = useMemo(() => {
+        if (!workerSearch.trim()) return fieldWorkers;
+        const q = workerSearch.toLowerCase().trim();
+        return fieldWorkers.filter(
+            (w) =>
+                w.name.toLowerCase().includes(q) ||
+                (w.email && w.email.toLowerCase().includes(q)) ||
+                (w.phone && w.phone.toLowerCase().includes(q))
+        );
+    }, [fieldWorkers, workerSearch]);
+
+    if (!currentStage) {
+        return (
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-12 text-center text-sm text-slate-400">
+                Data tahapan belum tersedia.
+            </div>
+        );
+    }
+
+    const stageTitle =
+        currentStage.stage_name ||
+        STAGE_LABELS[currentStage.stage_type] ||
+        `Tahap ${currentStage.stage_order}`;
+    const movementLabel =
+        currentStage.movement_label ||
+        (currentStage.stage_order <= 2 ? 'Tongkang / LCT' : 'Armada Truk');
+
+    const isSelesai = currentStage.status === 'selesai';
+    const isAktif = currentStage.status === 'aktif';
+
+    const currentPicWorker = getStagePrimaryWorker(
+        currentStage,
+        fieldWorkers,
+        picOverrides[currentStage.id]
+    );
+
+    const movements = currentStage.movements || [];
+    const isReadyToComplete = Boolean(currentStage.is_ready_to_complete);
+    const hasPic = Boolean(currentPicWorker);
+    const canComplete = isAktif && hasPic && isReadyToComplete;
+
+    const handleSavePic = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedWorkerId) return;
+
+        const chosenWorker = fieldWorkers.find((w) => w.id === selectedWorkerId);
+        const chosenName = chosenWorker?.name || 'Petugas';
+
+        if (isMockSession) {
+            setIsSavingPic(true);
+            setTimeout(() => {
+                if (applyToAllStages) {
+                    const nextOverrides: Record<string, string> = {};
+                    stages.forEach((st) => {
+                        nextOverrides[st.id] = selectedWorkerId;
+                    });
+                    setPicOverrides((prev) => ({ ...prev, ...nextOverrides }));
+                    setPicSuccessMessage(
+                        `PIC seluruh tahapan berhasil diubah menjadi ${chosenName}.`
+                    );
+                } else {
+                    setPicOverrides((prev) => ({ ...prev, [currentStage.id]: selectedWorkerId }));
+                    setPicSuccessMessage(
+                        `PIC Tahap ${stageTitle} berhasil diubah menjadi ${chosenName}.`
+                    );
+                }
+                setIsSavingPic(false);
+                closeEditPicModal();
+            }, 250);
+            return;
+        }
+
+        setIsSavingPic(true);
+
+        if (applyToAllStages) {
+            const assignmentsPayload: Record<string, string[]> = {};
+            stages.forEach((st) => {
+                assignmentsPayload[st.id] = [selectedWorkerId];
+            });
+
+            router.post(
+                `/sesi-pekerja/${sessionId}/assign-all`,
+                { assignments: assignmentsPayload },
+                {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        const nextOverrides: Record<string, string> = {};
+                        stages.forEach((st) => {
+                            nextOverrides[st.id] = selectedWorkerId;
+                        });
+                        setPicOverrides((prev) => ({ ...prev, ...nextOverrides }));
+                        setPicSuccessMessage(
+                            `PIC seluruh tahapan berhasil diubah menjadi ${chosenName}.`
+                        );
+                        closeEditPicModal();
+                    },
+                    onFinish: () => setIsSavingPic(false),
+                }
+            );
+        } else {
+            router.post(
+                `/sesi-pekerja/${sessionId}/stages/${currentStage.id}/assign`,
+                {
+                    pic_user_id: selectedWorkerId,
+                    worker_ids: [selectedWorkerId],
+                },
+                {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        setPicOverrides((prev) => ({
+                            ...prev,
+                            [currentStage.id]: selectedWorkerId,
+                        }));
+                        setPicSuccessMessage(
+                            `PIC Tahap ${stageTitle} berhasil diubah menjadi ${chosenName}.`
+                        );
+                        closeEditPicModal();
+                    },
+                    onFinish: () => setIsSavingPic(false),
+                }
+            );
+        }
+    };
+
+    const handleCompleteStage = () => {
+        if (
+            !confirm(
+                `Selesaikan Tahap ${stageTitle}? Sesi logistik akan otomatis berlanjut ke tahap berikutnya.`
+            )
+        ) {
+            return;
+        }
+        setIsSubmittingStage(true);
         router.post(
-            `/sesi-pekerja/${sessionId}/stages/${stage.id}/complete`,
+            `/sesi-pekerja/${sessionId}/stages/${currentStage.id}/complete`,
             {},
-            { onFinish: () => setIsSubmitting(false), preserveScroll: true }
+            { onFinish: () => setIsSubmittingStage(false), preserveScroll: true }
         );
     };
 
-    // ── Node & connector styles ─────────────────────────────────────────────
-    const nodeStyle: React.CSSProperties = isSelesai
-        ? {
-              width: '22px',
-              height: '22px',
-              borderRadius: '50%',
-              backgroundColor: '#10B981',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-          }
-        : isAktif
-        ? {
-              width: '22px',
-              height: '22px',
-              borderRadius: '50%',
-              backgroundColor: '#F5B800',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-              boxShadow: '0 0 0 4px rgba(245, 184, 0, 0.22)',
-          }
-        : {
-              width: '22px',
-              height: '22px',
-              borderRadius: '50%',
-              backgroundColor: 'transparent',
-              border: '1.5px solid #CBD5E1',
-              flexShrink: 0,
-          };
-
-    const connectorColor = isSelesai ? '#10B981' : '#E2E8F0';
+    const handleDeleteMovement = (mov: MovementItem) => {
+        if (!confirm(`Hapus armada '${mov.movement_name}'?`)) return;
+        router.delete(`/sesi-pekerja/${sessionId}/movements/${mov.id}`, {
+            preserveScroll: true,
+        });
+    };
 
     return (
-        <div
-            className="flex gap-4"
-            style={{ opacity: isPending ? 0.5 : 1, transition: 'opacity 0.2s' }}
-        >
-            {/* ── Timeline Column ── */}
-            <div className="flex flex-col items-center shrink-0" style={{ width: '22px' }}>
-                {/* Circle node */}
-                <div style={nodeStyle}>
-                    {isSelesai && <Check size={13} strokeWidth={3} color="white" />}
-                    {isAktif && (
-                        <span
-                            style={{
-                                width: '6px',
-                                height: '6px',
-                                borderRadius: '50%',
-                                backgroundColor: 'white',
-                                display: 'block',
-                            }}
-                        />
-                    )}
-                </div>
+        <div className="space-y-4">
+            {/* ── 1. Tab Tahap Minimalis (Tanpa Kotak & Tombol Berulang) ── */}
+            <div className="flex items-center gap-6 overflow-x-auto border-b border-slate-200 px-1">
+                {stages.map((st, idx) => {
+                    const active = selectedIdx === idx;
+                    const stName =
+                        st.stage_name || STAGE_LABELS[st.stage_type] || `Tahap ${st.stage_order}`;
+                    const stDone = st.status === 'selesai';
+                    const stAktif = st.status === 'aktif';
 
-                {/* Vertical connector line */}
-                {!isLast && (
-                    <div
-                        style={{
-                            width: '2px',
-                            backgroundColor: connectorColor,
-                            flexGrow: 1,
-                            minHeight: '36px',
-                            marginTop: '4px',
-                            transition: 'background-color 0.2s',
-                        }}
-                    />
-                )}
+                    return (
+                        <button
+                            key={st.id || idx}
+                            type="button"
+                            onClick={() => {
+                                setSelectedIdx(idx);
+                                setPicSuccessMessage(null);
+                            }}
+                            className={`relative pb-3 pt-1 inline-flex items-center gap-2 text-sm transition-colors cursor-pointer shrink-0 ${
+                                active
+                                    ? 'text-[#06283A] font-semibold'
+                                    : 'text-slate-500 hover:text-slate-800 font-medium'
+                            }`}
+                        >
+                            <span>
+                                {st.stage_order}. {stName}
+                            </span>
+
+                            {stDone ? (
+                                <span className="w-4 h-4 rounded-full bg-emerald-50 text-emerald-600 inline-flex items-center justify-center">
+                                    <Check size={10} strokeWidth={3} />
+                                </span>
+                            ) : stAktif ? (
+                                <span
+                                    className="w-2 h-2 rounded-full bg-[#F5B800]"
+                                    title="Tahap Aktif"
+                                />
+                            ) : null}
+
+                            {active && (
+                                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#06283A] rounded-full" />
+                            )}
+                        </button>
+                    );
+                })}
             </div>
 
-            {/* ── Content area — no card wrapper ── */}
-            <div className={`grow ${isLast ? 'pb-0' : 'pb-6'}`}>
-                {/* Header: Stage Name + Status text */}
-                <div className="flex items-start justify-between gap-3" style={{ minHeight: '22px' }}>
-                    <h3 className="text-sm font-semibold text-[#06283A] leading-5">
-                        Tahap {stage.stage_order}: {label}
-                    </h3>
-
-                    {/* Status as plain text — no pill */}
-                    <span
-                        className="text-xs shrink-0 mt-0.5"
-                        style={{
-                            color: isSelesai
-                                ? '#10B981'
-                                : isAktif
-                                ? '#D97706'
-                                : '#94A3B8',
-                            fontWeight: isAktif ? 500 : 400,
-                        }}
+            {/* ── 2. Notifikasi Sukses Ubah PIC ── */}
+            {picSuccessMessage && (
+                <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-between gap-3 text-xs font-medium text-emerald-800">
+                    <div className="flex items-center gap-2">
+                        <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                        <span>{picSuccessMessage}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setPicSuccessMessage(null)}
+                        className="text-emerald-600 hover:text-emerald-800 p-0.5 cursor-pointer"
                     >
-                        {isSelesai ? 'Selesai' : isAktif ? 'Sedang Berjalan' : 'Menunggu'}
-                    </span>
+                        <X size={14} />
+                    </button>
                 </div>
+            )}
 
-                {/* ── STATE: SELESAI ── */}
-                {isSelesai && (
-                    <div className="mt-2 text-xs text-slate-500 space-y-1">
-                        <div className="flex items-center gap-1.5">
-                            <User size={12} className="text-slate-400" />
-                            <span>
-                                PIC:{' '}
-                                <strong className="text-slate-700 font-medium">
-                                    {stage.pic_user?.name || '-'}
-                                </strong>
-                            </span>
+            {/* ── 3. Kartu Konten Tahap Terpilih ── */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs overflow-hidden">
+                {/* Bagian A: Area Petugas Lapangan (PIC) */}
+                <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 text-[#06283A] flex items-center justify-center text-xs font-bold shrink-0">
+                            {currentPicWorker ? (
+                                getInitials(currentPicWorker.name)
+                            ) : (
+                                <User size={16} className="text-slate-400" />
+                            )}
                         </div>
-                        {stage.workers && stage.workers.length > 0 && (
-                            <div className="flex items-center gap-1.5 text-slate-400">
-                                <Users size={12} className="text-slate-400" />
-                                <span>Workers: {stage.workers.map((w) => w.name).join(', ')}</span>
-                            </div>
-                        )}
-                        {stage.completed_at && (
-                            <div className="flex items-center gap-1.5 text-slate-400">
-                                <Clock size={12} />
-                                <span>
-                                    Selesai:{' '}
-                                    {new Date(stage.completed_at).toLocaleString('id-ID', {
-                                        day: 'numeric',
-                                        month: 'short',
-                                        year: 'numeric',
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                    })}
+
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-medium text-slate-400">
+                                    PIC Tahap {stageTitle}
+                                </span>
+                                <span className="text-slate-300">·</span>
+                                <span
+                                    className={`text-xs font-medium ${
+                                        isSelesai
+                                            ? 'text-emerald-600'
+                                            : isAktif
+                                            ? 'text-[#06283A]'
+                                            : 'text-slate-400'
+                                    }`}
+                                >
+                                    {isSelesai
+                                        ? 'Selesai'
+                                        : isAktif
+                                        ? 'Sedang Berjalan'
+                                        : 'Menunggu Giliran'}
                                 </span>
                             </div>
-                        )}
-                    </div>
-                )}
 
-                {/* ── STATE: AKTIF ── */}
-                {isAktif && (
-                    <div className="mt-3 space-y-3">
-                        {/* Inline warning text — replaces alert box */}
-                        {needsAssignment && (
-                            <p className="text-xs" style={{ color: '#D97706' }}>
-                                Tentukan petugas PIC untuk tahap ini agar pekerjaan dapat diselesaikan.
-                            </p>
-                        )}
-
-                        {/* Current PIC & Workers summary */}
-                        {stage.pic_user && (
-                            <div className="text-xs space-y-1 text-slate-500">
-                                <div className="flex items-center gap-1.5">
-                                    <User size={12} className="text-slate-400" />
-                                    <span>
-                                        PIC:{' '}
-                                        <strong className="text-slate-700 font-medium">
-                                            {stage.pic_user.name}
-                                        </strong>
+                            {currentPicWorker ? (
+                                <div className="flex items-baseline gap-2 flex-wrap mt-0.5">
+                                    <span className="text-sm font-semibold text-[#06283A]">
+                                        {currentPicWorker.name}
                                     </span>
-                                </div>
-                                {stage.workers && stage.workers.length > 0 && (
-                                    <div className="flex items-center gap-1.5">
-                                        <Users size={12} className="text-slate-400" />
-                                        <span>
-                                            Workers: {stage.workers.map((w) => w.name).join(', ')}
+                                    {(currentPicWorker.email || currentPicWorker.phone) && (
+                                        <span className="text-xs text-slate-400 truncate">
+                                            {[currentPicWorker.email, currentPicWorker.phone]
+                                                .filter(Boolean)
+                                                .join(' • ')}
                                         </span>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {/* Assignment / Reassignment Form — thin border on form only */}
-                        <div
-                            className="space-y-3 p-3.5 rounded-xl bg-white"
-                            style={{ border: '0.5px solid #E2E8F0' }}
-                        >
-                            <div className="text-xs font-semibold text-[#06283A]">
-                                {stage.pic_user
-                                    ? 'Ubah Petugas (PIC & Worker)'
-                                    : 'Tugaskan Petugas (PIC & Worker)'}
-                            </div>
-
-                            <div className="space-y-1">
-                                <label className="block text-[11px] font-semibold text-slate-600 uppercase">
-                                    Petugas PIC <span className="text-red-500">*</span>
-                                </label>
-                                <FieldWorkerSelect
-                                    fieldWorkers={fieldWorkers}
-                                    value={picUserId}
-                                    onChange={setPicUserId}
-                                    placeholder="-- Pilih Petugas PIC --"
-                                />
-                            </div>
-
-                            <div className="space-y-1">
-                                <label className="block text-[11px] font-semibold text-slate-600 uppercase">
-                                    Anggota Worker (Opsional)
-                                </label>
-                                <WorkerMultiSelect
-                                    fieldWorkers={fieldWorkers}
-                                    value={workerIds}
-                                    onChange={setWorkerIds}
-                                    placeholder="-- Pilih Pekerja Lapangan Tambahan --"
-                                />
-                            </div>
-
-                        </div>
-
-                        {/* Validation hint + action buttons — right-aligned row */}
-                        <div className="space-y-2">
-                            {!canComplete && (
-                                <p className="text-xs text-right" style={{ color: '#D97706' }}>
-                                    Lengkapi assignment PIC terlebih dahulu untuk menyelesaikan tahap ini.
+                                    )}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-slate-400 mt-0.5">
+                                    Belum ada petugas yang ditugaskan
                                 </p>
                             )}
-                            <div className="flex justify-end gap-2">
-                                <button
-                                    type="button"
-                                    onClick={handleAssign}
-                                    disabled={!picUserId || isSubmitting}
-                                    style={{
-                                        fontSize: '12px',
-                                        fontWeight: 500,
-                                        padding: '7px 14px',
-                                        borderRadius: '6px',
-                                        background: '#F8FAFC',
-                                        color: '#475569',
-                                        border: '1px solid #E2E8F0',
-                                        cursor: !picUserId || isSubmitting ? 'not-allowed' : 'pointer',
-                                        opacity: !picUserId || isSubmitting ? 0.4 : 1,
-                                        transition: 'opacity 0.15s',
-                                    }}
-                                >
-                                    {isSubmitting ? 'Menyimpan...' : 'Simpan Penugasan'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handleComplete}
-                                    disabled={!canComplete || isSubmitting}
-                                    style={{
-                                        fontSize: '12px',
-                                        fontWeight: 500,
-                                        padding: '7px 14px',
-                                        borderRadius: '6px',
-                                        background: '#10B981',
-                                        color: 'white',
-                                        border: 'none',
-                                        cursor: !canComplete || isSubmitting ? 'not-allowed' : 'pointer',
-                                        opacity: !canComplete || isSubmitting ? 0.4 : 1,
-                                        transition: 'opacity 0.15s',
-                                    }}
-                                >
-                                    {isSubmitting ? 'Memproses...' : 'Selesaikan Tahap'}
-                                </button>
-                            </div>
                         </div>
                     </div>
-                )}
 
-                {/* ── STATE: PENDING ── */}
-                {isPending && (
-                    <div className="mt-1">
-                        <p className="text-xs text-slate-400">
-                            {stage.pic_user
-                                ? `Pra-penugasan: PIC ${stage.pic_user.name} — aktif otomatis setelah ${prevStageName || 'tahap sebelumnya'} selesai.`
-                                : `Pra-tugaskan PIC & worker (opsional) — aktif otomatis setelah ${prevStageName || 'tahap sebelumnya'} selesai.`}
-                        </p>
-                        <button
-                            type="button"
-                            onClick={() => setIsPrePlanOpen(!isPrePlanOpen)}
-                            className="mt-1.5 flex items-center gap-1 text-xs text-slate-400 hover:text-[#06283A] transition-colors"
-                        >
-                            <span>{isPrePlanOpen ? 'Tutup' : 'Pra-tugaskan'}</span>
-                            {isPrePlanOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                        </button>
+                    <button
+                        type="button"
+                        onClick={openEditPicModal}
+                        className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                            currentPicWorker
+                                ? 'border border-slate-200 bg-white hover:bg-slate-50 text-[#06283A]'
+                                : 'bg-[#06283A] hover:bg-slate-800 text-white'
+                        }`}
+                    >
+                        <Pencil size={13} />
+                        {currentPicWorker ? 'Ubah PIC' : 'Pilih PIC'}
+                    </button>
+                </div>
 
-                        {isPrePlanOpen && (
-                            <div
-                                className="mt-3 p-3.5 rounded-xl bg-white space-y-3"
-                                style={{ border: '0.5px solid #E2E8F0' }}
-                            >
-                                <div className="space-y-1">
-                                    <label className="block text-[11px] font-semibold text-slate-600 uppercase">
-                                        Petugas PIC
-                                    </label>
-                                    <FieldWorkerSelect
-                                        fieldWorkers={fieldWorkers}
-                                        value={picUserId}
-                                        onChange={setPicUserId}
-                                        placeholder="-- Pilih Petugas PIC --"
-                                    />
-                                </div>
+                {/* Bagian B: Daftar Armada & Laporan */}
+                <div className="px-6 py-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h3 className="text-sm font-semibold text-[#06283A]">
+                                Daftar {movementLabel}{' '}
+                                <span className="text-slate-400 font-normal">
+                                    ({movements.length})
+                                </span>
+                            </h3>
+                            <p className="text-xs text-slate-400 mt-0.5">
+                                Klik baris armada untuk membuka rincian laporan dan dokumentasi foto.
+                            </p>
+                        </div>
 
-                                <div className="space-y-1">
-                                    <label className="block text-[11px] font-semibold text-slate-600 uppercase">
-                                        Anggota Worker
-                                    </label>
-                                    <WorkerMultiSelect
-                                        fieldWorkers={fieldWorkers}
-                                        value={workerIds}
-                                        onChange={setWorkerIds}
-                                        placeholder="-- Pilih Pekerja Lapangan Tambahan --"
-                                    />
-                                </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {isAktif && currentStage.can_add_movement && (
+                                <button
+                                    type="button"
+                                    onClick={() => setAddMovementOpen(true)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#06283A] transition-colors cursor-pointer"
+                                >
+                                    <Plus size={14} />
+                                    Tambah {currentStage.stage_order === 1 ? 'Tongkang' : 'Truk'}
+                                </button>
+                            )}
 
-                                <div className="flex justify-end pt-1">
-                                    <button
-                                        type="button"
-                                        onClick={handleAssign}
-                                        disabled={!picUserId || isSubmitting}
-                                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#06283A] text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-sm"
-                                    >
-                                        {isSubmitting ? 'Menyimpan...' : 'Simpan Pra-Penugasan'}
-                                    </button>
-                                </div>
-                            </div>
-                        )}
+                            {canComplete && (
+                                <button
+                                    type="button"
+                                    onClick={handleCompleteStage}
+                                    disabled={isSubmittingStage}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#06283A] hover:bg-slate-800 transition-colors cursor-pointer"
+                                >
+                                    <Check size={14} />
+                                    {isSubmittingStage ? 'Memproses...' : 'Selesaikan Tahap'}
+                                </button>
+                            )}
+                        </div>
                     </div>
-                )}
+
+                    {movements.length === 0 ? (
+                        <div className="py-12 px-4 text-center rounded-xl bg-slate-50/50 border border-slate-100">
+                            <p className="text-sm font-medium text-slate-600">
+                                Belum ada {movementLabel.toLowerCase()} terdaftar
+                            </p>
+                            <p className="text-xs text-slate-400 mt-1">
+                                {isAktif && currentStage.can_add_movement
+                                    ? `Klik "+ Tambah ${currentStage.stage_order === 1 ? 'Tongkang' : 'Truk'}" di atas untuk mendaftarkan armada.`
+                                    : 'Data armada akan muncul setelah tahapan ini berjalan.'}
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto -mx-6">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="border-y border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                        <th className="py-3 pl-6 pr-4">Nama {movementLabel}</th>
+                                        <th className="py-3 px-4">Keterangan</th>
+                                        <th className="py-3 px-4">Status Laporan</th>
+                                        <th className="py-3 pl-4 pr-6 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {movements.map((mov) => {
+                                        const hasQty =
+                                            mov.allocated_quantity !== undefined &&
+                                            mov.allocated_quantity > 0;
+                                        const infoText = [
+                                            mov.parent_name ? `Asal: ${mov.parent_name}` : null,
+                                            hasQty
+                                                ? `${mov.reported_quantity || 0} / ${mov.allocated_quantity} Ton`
+                                                : null,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' • ');
+
+                                        return (
+                                            <tr
+                                                key={mov.id}
+                                                onClick={() => setSelectedMovement(mov)}
+                                                className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                                            >
+                                                <td className="py-3.5 pl-6 pr-4 whitespace-nowrap">
+                                                    <span className="text-sm font-semibold text-[#06283A]">
+                                                        {mov.movement_name}
+                                                    </span>
+                                                </td>
+
+                                                <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-500">
+                                                    {infoText || `Armada #${mov.sequence}`}
+                                                </td>
+
+                                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                                                        <span
+                                                            className={`w-1.5 h-1.5 rounded-full ${
+                                                                mov.is_completed
+                                                                    ? 'bg-emerald-500'
+                                                                    : mov.report_status ===
+                                                                      'in_progress'
+                                                                    ? 'bg-[#F5B800]'
+                                                                    : 'bg-slate-300'
+                                                            }`}
+                                                        />
+                                                        {mov.is_completed
+                                                            ? 'Selesai'
+                                                            : mov.report_status === 'in_progress'
+                                                            ? 'Dalam Proses'
+                                                            : 'Belum Lapor'}
+                                                    </span>
+                                                </td>
+
+                                                <td
+                                                    className="py-3.5 pl-4 pr-6 text-right whitespace-nowrap"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    <div className="inline-flex items-center justify-end gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setSelectedMovement(mov)}
+                                                            className="text-xs font-semibold text-[#06283A] hover:underline cursor-pointer"
+                                                        >
+                                                            Lihat Laporan
+                                                        </button>
+
+                                                        {isAktif &&
+                                                            currentStage.can_add_movement &&
+                                                            !mov.is_completed &&
+                                                            mov.report_status === 'not_started' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        handleDeleteMovement(mov)
+                                                                    }
+                                                                    className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
+                                                                    title="Hapus armada"
+                                                                >
+                                                                    <Trash2 size={14} />
+                                                                </button>
+                                                            )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </div>
             </div>
+
+            {/* ── Modal Ubah Petugas PIC ── */}
+            {isEditPicOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <div>
+                                <h3 className="text-sm font-bold text-[#06283A]">
+                                    Ubah PIC — Tahap {stageTitle}
+                                </h3>
+                                <p className="text-xs text-slate-400 mt-0.5">
+                                    Pilih petugas lapangan yang bertanggung jawab pada tahap ini.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={closeEditPicModal}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSavePic}>
+                            <div className="p-6 space-y-4">
+                                {fieldWorkers.length > 3 && (
+                                    <div className="relative">
+                                        <Search
+                                            size={14}
+                                            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={workerSearch}
+                                            onChange={(e) => setWorkerSearch(e.target.value)}
+                                            placeholder="Cari nama atau email petugas..."
+                                            className="w-full pl-9 pr-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-[#06283A] placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#06283A]"
+                                        />
+                                    </div>
+                                )}
+
+                                <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                                    {filteredWorkers.length === 0 ? (
+                                        <div className="py-8 text-center text-xs text-slate-400">
+                                            Tidak ada petugas lapangan yang ditemukan.
+                                        </div>
+                                    ) : (
+                                        filteredWorkers.map((worker) => {
+                                            const isSelected = selectedWorkerId === worker.id;
+                                            const isCurrentPic = currentPicWorker?.id === worker.id;
+
+                                            return (
+                                                <div
+                                                    key={worker.id}
+                                                    onClick={() => setSelectedWorkerId(worker.id)}
+                                                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                                                        isSelected
+                                                            ? 'border-[#06283A] bg-slate-50/90 ring-1 ring-[#06283A]'
+                                                            : 'border-slate-200 bg-white hover:border-slate-300'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div
+                                                            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                                                isSelected
+                                                                    ? 'bg-[#06283A] text-white'
+                                                                    : 'bg-slate-100 text-slate-600'
+                                                            }`}
+                                                        >
+                                                            {getInitials(worker.name)}
+                                                        </div>
+
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="text-sm font-semibold text-[#06283A] truncate">
+                                                                    {worker.name}
+                                                                </span>
+                                                                {isCurrentPic && (
+                                                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 shrink-0">
+                                                                        Saat ini
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <p className="text-xs text-slate-400 truncate">
+                                                                {[worker.email, worker.phone]
+                                                                    .filter(Boolean)
+                                                                    .join(' • ')}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div
+                                                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                                            isSelected
+                                                                ? 'border-[#06283A] bg-[#06283A] text-white'
+                                                                : 'border-slate-300 bg-white'
+                                                        }`}
+                                                    >
+                                                        {isSelected && (
+                                                            <Check size={10} strokeWidth={3} />
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })
+                                    )}
+                                </div>
+
+                                <label className="flex items-center gap-2.5 pt-3 border-t border-slate-100 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={applyToAllStages}
+                                        onChange={(e) => setApplyToAllStages(e.target.checked)}
+                                        className="rounded border-slate-300 text-[#06283A] focus:ring-[#06283A]"
+                                    />
+                                    <span className="text-xs text-slate-600">
+                                        Terapkan juga ke semua tahapan (Tahap 1–4)
+                                    </span>
+                                </label>
+                            </div>
+
+                            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={closeEditPicModal}
+                                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isSavingPic || !selectedWorkerId}
+                                    className="px-4 py-2 rounded-xl bg-[#06283A] hover:bg-slate-800 disabled:opacity-50 text-xs font-semibold text-white transition-colors cursor-pointer"
+                                >
+                                    {isSavingPic ? 'Menyimpan...' : 'Simpan PIC'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ── Modals Armada & Laporan ── */}
+            <AddMovementModal
+                sessionId={sessionId}
+                stage={currentStage}
+                isOpen={isAddMovementOpen}
+                onClose={() => setAddMovementOpen(false)}
+            />
+
+            {selectedMovementForReport && (
+                <MovementReportModal
+                    sessionId={sessionId}
+                    stage={currentStage}
+                    movement={selectedMovementForReport}
+                    isOpen={Boolean(selectedMovementForReport)}
+                    onClose={() => setSelectedMovement(null)}
+                />
+            )}
         </div>
     );
 }

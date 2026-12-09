@@ -13,10 +13,25 @@ class TemplateField extends Model
      */
     protected $fillable = [
         'template_id',
+        'scope',
+        'movement_type',
+        'field_key',
+        'action_key',
         'field_name',
+        'label',
         'field_type',
+        'input_type',
         'required',
+        'is_required',
+        'allow_multiple',
+        'is_repeatable',
+        'options',
+        'options_source',
+        'options_json',
+        'gate_rule',
         'sort_order',
+        'is_active',
+        'replaced_by',
     ];
 
     /**
@@ -25,8 +40,14 @@ class TemplateField extends Model
     protected function casts(): array
     {
         return [
-            'required' => 'boolean',
-            'sort_order' => 'integer',
+            'required'       => 'boolean',
+            'is_required'    => 'boolean',
+            'allow_multiple' => 'boolean',
+            'is_repeatable'  => 'boolean',
+            'is_active'      => 'boolean',
+            'options'        => 'array',
+            'options_json'   => 'array',
+            'sort_order'     => 'integer',
 
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
@@ -50,5 +71,13 @@ class TemplateField extends Model
     public function reportValues(): HasMany
     {
         return $this->hasMany(ReportValue::class);
+    }
+
+    /**
+     * Get all report photos associated with this photo slot template field.
+     */
+    public function photos(): HasMany
+    {
+        return $this->hasMany(ReportPhoto::class, 'template_field_id');
     }
 }

@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             DocumentTypeSeeder::class,
             ReportTemplateSeeder::class,
             TemplateFieldSeeder::class,
+            MasterDataSeeder::class,
             ShippingSessionSeeder::class,
             SessionCheckpointSeeder::class,
             MovementSeeder::class,

@@ -10,6 +10,8 @@ class ReportValue extends Model
     protected $fillable = [
         'report_id',
         'template_field_id',
+        'field_key',
+        'action_key',
         'value',
     ];
 

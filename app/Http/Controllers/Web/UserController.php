@@ -8,6 +8,7 @@ use App\DTOs\UserDTO;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
+use App\Models\Customer;
 use App\Services\UserService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -93,15 +94,31 @@ class UserController extends Controller
 
         Gate::authorize('update', $userData);
 
+        // Load customer relation so we can pass customer_id to the frontend
+        $userData->loadMissing('customer');
+
+        $companies = Customer::orderBy('company_name', 'asc')
+            ->get(['id', 'company_name'])
+            ->unique('company_name')
+            ->values()
+            ->map(fn (Customer $customer) => [
+                'id'           => (string) $customer->id,
+                'name'         => $customer->company_name,
+                'company_name' => $customer->company_name,
+            ])
+            ->all();
+
         return Inertia::render('Users/Edit', [
             'user' => [
-                'id'     => (string) $userData->id,
-                'name'   => $userData->name,
-                'email'  => $userData->email,
-                'role'   => $userData->roles->first()?->name ?? 'staff',
-                'status' => $userData->status->value,
-                'phone'  => $userData->phone,
+                'id'          => (string) $userData->id,
+                'name'        => $userData->name,
+                'email'       => $userData->email,
+                'role'        => $userData->roles->first()?->name ?? 'staff',
+                'status'      => $userData->status->value,
+                'phone'       => $userData->phone,
+                'customer_id' => $userData->customer_id,
             ],
+            'companies' => $companies,
         ]);
     }
 
@@ -114,7 +131,7 @@ class UserController extends Controller
         $this->userService->update($user, UserDTO::from($request->validated()));
 
         return redirect()->route('kelola-akun')
-            ->with('success', 'Data pengguna berhasil diperbarui.');
+            ->with('success', 'User data updated successfully.');
     }
 
     /**
@@ -130,14 +147,14 @@ class UserController extends Controller
             if ($request->expectsJson() && !$request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Pengguna tidak ditemukan.',
+                    'message' => 'User not found.',
                 ], 404);
             }
-            return redirect()->back()->withErrors(['error' => 'Pengguna tidak ditemukan.']);
+            return redirect()->back()->withErrors(['error' => 'User not found.']);
         }
 
         if ($request->user() && $request->user()->cannot('delete', $userModel)) {
-            $msg = 'Anda tidak memiliki akses untuk menghapus pengguna ini.';
+            $msg = 'You do not have permission to delete this user.';
             if ($request->expectsJson() && !$request->header('X-Inertia')) {
                 return response()->json(['success' => false, 'message' => $msg], 403);
             }
@@ -158,15 +175,15 @@ class UserController extends Controller
             if ($request->expectsJson() && !$request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Pengguna tidak ditemukan.',
+                    'message' => 'User not found.',
                 ], 404);
             }
-            return redirect()->back()->withErrors(['error' => 'Pengguna tidak ditemukan.']);
+            return redirect()->back()->withErrors(['error' => 'User not found.']);
         } catch (\Throwable $e) {
             if ($request->expectsJson() && !$request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
-                    'message' => $e->getMessage() ?: 'Gagal menghapus pengguna.',
+                    'message' => $e->getMessage() ?: 'Failed to delete user.',
                 ], 500);
             }
             return redirect()->back()->withErrors(['error' => $e->getMessage()]);
@@ -175,10 +192,10 @@ class UserController extends Controller
         if ($request->expectsJson() && !$request->header('X-Inertia')) {
             return response()->json([
                 'success' => true,
-                'message' => 'Pengguna berhasil dihapus.',
+                'message' => 'User deleted successfully.',
             ]);
         }
 
-        return redirect()->back()->with('success', 'Pengguna berhasil dihapus.');
+        return redirect()->back()->with('success', 'User deleted successfully.');
     }
 }

@@ -38,7 +38,7 @@ class AuthService extends BaseService
 
         if (! $user->isActive()) {
             throw ValidationException::withMessages([
-                'email' => ['Akun Anda saat ini dinonaktifkan. Silakan hubungi Administrator untuk informasi lebih lanjut.'],
+                'email' => ['Your account is currently deactivated. Please contact an Administrator for further information.'],
             ]);
         }
 
@@ -48,29 +48,6 @@ class AuthService extends BaseService
         $user->touch();
 
         $token = $user->createToken($deviceName)->plainTextToken;
-
-        return [
-            'user'  => $user->load('roles'),
-            'token' => $token,
-        ];
-    }
-
-    /**
-     * Register a new user (public registration).
-     */
-    public function register(array $data): array
-    {
-        /** @var User $user */
-        $user = $this->userRepository->create([
-            'name'     => $data['name'],
-            'email'    => $data['email'],
-            'password' => Hash::make($data['password']),
-            'status'   => \App\Enums\UserStatus::Active->value,
-        ]);
-
-        $user->assignRole(\App\Enums\UserRole::Driver->value);
-
-        $token = $user->createToken('api')->plainTextToken;
 
         return [
             'user'  => $user->load('roles'),

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { router } from '@inertiajs/react';
 import axios from 'axios';
-import { FileText, Users, Bell, Ship, Boxes, Scale } from 'lucide-react';
+import { FileText, Users, Bell, Ship, Scale } from 'lucide-react';
 import { FormSection, FieldGroup, Field, FieldWithUnit } from '../FormSection';
-import { MOCK_BOL_DATA, MOCK_BOL_PDF } from '../../constants/mockData';
+import { MOCK_BOL_DATA, MOCK_BOL_BULK_DATA, MOCK_BOL_PDF } from '../../constants/mockData';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
 import { StepNavigation } from '../StepNavigation';
@@ -11,7 +11,7 @@ import { useWizard } from '../../hooks/useWizard';
 import type { BillOfLadingData, BolCargoItem, PdfFile } from '../../types/SubmitBerkas';
 
 const WEIGHT_UNITS = ['kg', 'ton'];
-const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
+const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
 const VOLUME_UNITS = ['m³', 'ft³'];
 
 const EMPTY_PARTY = { name: '', address: '', taxId: '' };
@@ -52,8 +52,7 @@ function createEmptyData(): BillOfLadingData {
 }
 
 export function BillOfLadingStep() {
-  // Ambil state dan helper termasuk assignmentNoRef & selectedCustomer langsung dari useWizard()
-  const { wizardData, saveStepData, goNext, assignmentNoRef, selectedCustomer } = useWizard();
+  const { wizardData, saveStepData, goNext, assignmentNoRef, selectedCustomer, isReadOnly } = useWizard();
 
   const [data, setData] = useState<BillOfLadingData>(
     wizardData.billOfLading?.data ?? createEmptyData(),
@@ -62,8 +61,10 @@ export function BillOfLadingStep() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
-  const update = <K extends keyof BillOfLadingData>(key: K, value: BillOfLadingData[K]) =>
+  const update = <K extends keyof BillOfLadingData>(key: K, value: BillOfLadingData[K]) => {
+    if (isReadOnly) return;
     setData((prev) => ({ ...prev, [key]: value }));
+  };
 
   // Total Quantity dihitung otomatis dari jumlah semua Cargo Item.
   useEffect(() => {
@@ -80,42 +81,48 @@ export function BillOfLadingStep() {
 
   const validate = (): boolean => {
     const next: Record<string, string> = {};
-    if (!data.documentDetail.number.trim()) next.documentNumber = 'Nomor dokumen wajib diisi.';
-    if (!data.shipper.name.trim()) next.shipperName = 'Nama shipper wajib diisi.';
-    if (!data.consignee.name.trim()) next.consigneeName = 'Nama consignee wajib diisi.';
-    if (!pdf) next.pdf = 'Dokumen PDF wajib diupload.';
+    if (!data.documentDetail.number.trim()) next.documentNumber = 'Document number is required.';
+    if (!data.shipper.name.trim()) next.shipperName = 'Shipper name is required.';
+    if (!data.consignee.name.trim()) next.consigneeName = 'Consignee name is required.';
+    if (!pdf) next.pdf = 'PDF document is required.';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-
   const handleSaveContinue = async () => {
+    if (isReadOnly) {
+      goNext();
+      return;
+    }
+
     if (!validate()) return;
-    // Validasi context sebelum request dikirim
     if (!assignmentNoRef || !selectedCustomer?.id) {
       setErrors((prev) => ({
         ...prev,
-        general: 'Data customer atau nomor assignment belum tersedia. Silakan pilih customer terlebih dahulu.',
+        general: 'Customer data or assignment number is not available. Please select a customer first.',
       }));
       return;
     }
     setIsSaving(true);
     try {
-      await axios.post('/submit-berkas/step', {
-        assignment_no_ref: assignmentNoRef,
-        customer_id: selectedCustomer?.id,
-        document_type_id: '1',
-        document_data: data,
-        file_name: pdf?.name ?? 'Bill_of_Lading.pdf',
-        file_path: pdf?.url ?? null,
+      const formData = new FormData();
+      formData.append('assignment_no_ref', assignmentNoRef);
+      formData.append('customer_id', String(selectedCustomer?.id));
+      formData.append('document_type_id', '1');
+      formData.append('document_data', JSON.stringify(data));
+      const fName = pdf?.name ?? 'Bill_of_Lading.pdf';
+      if (fName) formData.append('file_name', fName);
+      const fPath = pdf?.url ?? null;
+      if (fPath) formData.append('file_path', fPath);
+      if (pdf?.file) formData.append('pdf', pdf.file);
+      await axios.post('/submit-berkas/step', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
 
       saveStepData('billOfLading', data, pdf);
       goNext();
     } catch (error: any) {
       console.error('Gagal menyimpan step Bill of Lading:', error);
-
-      // Ekstrak pesan detail error dari object errors Laravel
       const validationErrors = error.response?.data?.errors;
       let errorMessage = error.response?.data?.message || 'Gagal menyimpan data ke server.';
       if (validationErrors && typeof validationErrors === 'object') {
@@ -139,41 +146,70 @@ export function BillOfLadingStep() {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          setData(MOCK_BOL_DATA);
-          setPdf(MOCK_BOL_PDF);
-        }}
-        style={{
-          alignSelf: 'flex-start',
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '8px 14px',
-          borderRadius: 8,
-          border: '1px dashed #B7791F',
-          background: '#FFF8EC',
-          color: '#B7791F',
-          fontSize: 12,
-          fontWeight: 600,
-          cursor: 'pointer',
-        }}
-      >
-        Isi Data Contoh
-      </button>
+      {!isReadOnly && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <button
+          type="button"
+          onClick={() => {
+            setData(MOCK_BOL_DATA);
+            setPdf(MOCK_BOL_PDF);
+          }}
+          style={{
+            alignSelf: 'flex-start',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 14px',
+            borderRadius: 8,
+            border: '1px dashed #B7791F',
+            background: '#FFF8EC',
+            color: '#B7791F',
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Isi Data Contoh (Alat Berat)
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setData(MOCK_BOL_BULK_DATA);
+            setPdf(MOCK_BOL_PDF);
+          }}
+          style={{
+            alignSelf: 'flex-start',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 14px',
+            borderRadius: 8,
+            border: '1px dashed #047857',
+            background: '#ECFDF5',
+            color: '#047857',
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Isi Data Contoh (Bulk / Batu Bara)
+        </button>
+        </div>
+      )}
 
       <FormSection title="Document Detail" icon={<FileText size={17} />}>
         <FieldGroup>
           <Field
             label="Number"
             value={data.documentDetail.number}
+            readOnly={isReadOnly}
             onChange={(v) => update('documentDetail', { ...data.documentDetail, number: v })}
             error={errors.documentNumber}
           />
           <Field
             label="Date"
             type="date"
+            readOnly={isReadOnly}
             value={data.documentDetail.date}
             onChange={(v) => update('documentDetail', { ...data.documentDetail, date: v })}
           />
@@ -185,12 +221,14 @@ export function BillOfLadingStep() {
           <Field
             label="Name"
             value={data.shipper.name}
+            readOnly={isReadOnly}
             onChange={(v) => update('shipper', { ...data.shipper, name: v })}
             error={errors.shipperName}
           />
           <Field
             label="Tax ID"
             value={data.shipper.taxId}
+            readOnly={isReadOnly}
             onChange={(v) => update('shipper', { ...data.shipper, taxId: v })}
           />
         </FieldGroup>
@@ -198,6 +236,7 @@ export function BillOfLadingStep() {
           <Field
             label="Address"
             value={data.shipper.address}
+            readOnly={isReadOnly}
             onChange={(v) => update('shipper', { ...data.shipper, address: v })}
           />
         </FieldGroup>
@@ -208,12 +247,14 @@ export function BillOfLadingStep() {
           <Field
             label="Name"
             value={data.consignee.name}
+            readOnly={isReadOnly}
             onChange={(v) => update('consignee', { ...data.consignee, name: v })}
             error={errors.consigneeName}
           />
           <Field
             label="Tax ID"
             value={data.consignee.taxId}
+            readOnly={isReadOnly}
             onChange={(v) => update('consignee', { ...data.consignee, taxId: v })}
           />
         </FieldGroup>
@@ -221,6 +262,7 @@ export function BillOfLadingStep() {
           <Field
             label="Address"
             value={data.consignee.address}
+            readOnly={isReadOnly}
             onChange={(v) => update('consignee', { ...data.consignee, address: v })}
           />
         </FieldGroup>
@@ -231,11 +273,13 @@ export function BillOfLadingStep() {
           <Field
             label="Name"
             value={data.notifyParty.name}
+            readOnly={isReadOnly}
             onChange={(v) => update('notifyParty', { ...data.notifyParty, name: v })}
           />
           <Field
             label="Tax ID"
             value={data.notifyParty.taxId}
+            readOnly={isReadOnly}
             onChange={(v) => update('notifyParty', { ...data.notifyParty, taxId: v })}
           />
         </FieldGroup>
@@ -243,6 +287,7 @@ export function BillOfLadingStep() {
           <Field
             label="Address"
             value={data.notifyParty.address}
+            readOnly={isReadOnly}
             onChange={(v) => update('notifyParty', { ...data.notifyParty, address: v })}
           />
         </FieldGroup>
@@ -253,11 +298,13 @@ export function BillOfLadingStep() {
           <Field
             label="Port of Loading"
             value={data.transportDetail.portOfLoading}
+            readOnly={isReadOnly}
             onChange={(v) => update('transportDetail', { ...data.transportDetail, portOfLoading: v })}
           />
           <Field
             label="Port of Discharge"
             value={data.transportDetail.portOfDischarge}
+            readOnly={isReadOnly}
             onChange={(v) => update('transportDetail', { ...data.transportDetail, portOfDischarge: v })}
           />
         </FieldGroup>
@@ -265,11 +312,13 @@ export function BillOfLadingStep() {
           <Field
             label="Shipp Name"
             value={data.transportDetail.shippName}
+            readOnly={isReadOnly}
             onChange={(v) => update('transportDetail', { ...data.transportDetail, shippName: v })}
           />
           <Field
             label="Voyage"
             value={data.transportDetail.voyage}
+            readOnly={isReadOnly}
             onChange={(v) => update('transportDetail', { ...data.transportDetail, voyage: v })}
           />
         </FieldGroup>
@@ -280,17 +329,20 @@ export function BillOfLadingStep() {
         items={data.cargoDetail}
         onChange={(items) => update('cargoDetail', items)}
         createEmptyItem={createEmptyCargoItem}
+        readOnly={isReadOnly}
         renderItem={(item, _index, updateItem) => (
           <>
             <FieldGroup>
               <Field
                 label="Description of Goods"
                 value={item.descriptionOfGoods}
+                readOnly={isReadOnly}
                 onChange={(v) => updateItem({ descriptionOfGoods: v })}
               />
               <Field
                 label="HS Code POL"
                 value={item.hsCodePol}
+                readOnly={isReadOnly}
                 onChange={(v) => updateItem({ hsCodePol: v })}
               />
             </FieldGroup>
@@ -298,18 +350,21 @@ export function BillOfLadingStep() {
               <Field
                 label="Gross Weight"
                 value={item.grossWeight}
+                readOnly={isReadOnly}
                 onChange={(v) => updateItem({ grossWeight: v })}
                 numeric
               />
               <Field
                 label="Packages"
                 value={item.packages}
+                readOnly={isReadOnly}
                 onChange={(v) => updateItem({ packages: v })}
                 numeric
               />
               <Field
                 label="Volume"
                 value={item.volume}
+                readOnly={isReadOnly}
                 onChange={(v) => updateItem({ volume: v })}
                 numeric
               />
@@ -325,6 +380,7 @@ export function BillOfLadingStep() {
             value={data.quantity.totalGrossWeight}
             unit={data.quantity.totalGrossWeightUnit}
             unitOptions={WEIGHT_UNITS}
+            readOnly={true}
             onUnitChange={(unit) => update('quantity', { ...data.quantity, totalGrossWeightUnit: unit })}
           />
           <FieldWithUnit
@@ -332,6 +388,7 @@ export function BillOfLadingStep() {
             value={data.quantity.totalPackages}
             unit={data.quantity.totalPackagesUnit}
             unitOptions={PACKAGE_UNITS}
+            readOnly={true}
             onUnitChange={(unit) => update('quantity', { ...data.quantity, totalPackagesUnit: unit })}
           />
           <FieldWithUnit
@@ -339,6 +396,7 @@ export function BillOfLadingStep() {
             value={data.quantity.totalVolume}
             unit={data.quantity.totalVolumeUnit}
             unitOptions={VOLUME_UNITS}
+            readOnly={true}
             onUnitChange={(unit) => update('quantity', { ...data.quantity, totalVolumeUnit: unit })}
           />
         </FieldGroup>
@@ -349,13 +407,14 @@ export function BillOfLadingStep() {
         onFileSelect={setPdf}
         onRemove={() => setPdf(null)}
         error={errors.pdf}
+        readOnly={isReadOnly}
       />
 
       <StepNavigation
-        backLabel="Kembali"
         onBack={() => router.visit('/submit-berkas')}
         onSaveContinue={handleSaveContinue}
         isSaving={isSaving}
+        readOnly={isReadOnly}
       />
     </div>
   );

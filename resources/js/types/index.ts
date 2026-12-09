@@ -67,6 +67,9 @@ export interface PageProps {
         user: User;
     };
     notifications?: CustomerNotificationsData | null;
+    alerts?: {
+        unassigned_pic_sessions_count: number;
+    } | null;
     flash?: {
         success?: string;
         error?: string;

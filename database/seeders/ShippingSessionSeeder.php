@@ -14,13 +14,12 @@ class ShippingSessionSeeder extends Seeder
 {
     public function run(): void
     {
-        $superAdmin = User::where('email', 'superadmin@lms.local')->first();
-        $custA = Customer::where('email', 'customer@lms.local')->first();
-        $custMining = Customer::where('email', 'logistics@unitedmining.co.id')->first();
-        $custCoal = Customer::where('email', 'supply@kalimantancoal.com')->first();
+        $defaultCust = Customer::first();
+        $superAdmin = User::where('email', 'superadmin@lms.local')->first() ?? User::first();
+        $custA = Customer::where('email', 'customer@lms.local')->first() ?? $defaultCust;
+        $custMining = Customer::where('email', 'logistics@unitedmining.co.id')->first() ?? $defaultCust;
 
         $cpKapal = Checkpoint::where('name', 'Kapal')->first();
-        $cpTongkang = Checkpoint::where('name', 'Tongkang')->first();
         $cpPelabuhan = Checkpoint::where('name', 'Pelabuhan')->first();
         $cpSite = Checkpoint::where('name', 'Site')->first();
 
@@ -50,18 +49,6 @@ class ShippingSessionSeeder extends Seeder
                 'status'                => 'in_transit',
             ],
             [
-                'assignment_no'         => 'TRK-2024-002',
-                'cargo_name'            => 'Dump Truck Hino 500',
-                'customer_id'           => $custCoal?->id,
-                'created_by'            => $superAdmin?->id,
-                'total_quantity'        => 4.00,
-                'unit'                  => 'Unit',
-                'origin'                => 'Surabaya Port',
-                'destination'           => 'Samarinda Port',
-                'current_checkpoint_id' => $cpTongkang?->id,
-                'status'                => 'in_transit',
-            ],
-            [
                 'assignment_no'         => 'TRK-2024-003',
                 'cargo_name'            => 'Komatsu PC200-8 Heavy Excavator',
                 'customer_id'           => $custMining?->id,
@@ -73,13 +60,36 @@ class ShippingSessionSeeder extends Seeder
                 'current_checkpoint_id' => $cpSite?->id,
                 'status'                => 'delivered',
             ],
+            [
+                'assignment_no'         => 'TRK-2024-004',
+                'cargo_name'            => 'Komatsu PC300 Excavator',
+                'customer_id'           => $custA?->id,
+                'created_by'            => $superAdmin?->id,
+                'total_quantity'        => 2.00,
+                'unit'                  => 'Unit',
+                'origin'                => 'Pelabuhan Tanjung Perak, Surabaya',
+                'destination'           => 'Site Pertambangan Kutai',
+                'current_checkpoint_id' => $cpKapal?->id,
+                'status'                => 'in_transit',
+            ],
         ];
 
         foreach ($sessions as $data) {
             if ($data['customer_id'] && $data['created_by']) {
-                ShippingSession::firstOrCreate(
+                $session = ShippingSession::updateOrCreate(
                     ['assignment_no' => $data['assignment_no']],
                     $data
+                );
+
+                \App\Models\SessionUnit::updateOrCreate(
+                    [
+                        'shipping_session_id' => $session->id,
+                        'unit_name'           => $data['cargo_name'],
+                    ],
+                    [
+                        'quantity' => max(1, (int) round((float) $data['total_quantity'])),
+                        'notes'    => null,
+                    ]
                 );
             }
         }
