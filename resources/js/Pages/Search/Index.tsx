@@ -14,6 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import type { FullSearchData, SearchResultItem, SearchCategoryType } from '@/Components/GlobalSearch/types';
 import type { PageProps } from '@/types';
 
@@ -121,39 +122,31 @@ export default function SearchIndex({ searchData, filters }: SearchPageProps) {
         <DashboardLayout>
             <Head title={searchData.query ? `Search Results for "${searchData.query}"` : 'Global Search — GTD MoveLog'} />
 
-            {/* ── Top Header ── */}
-            <div className="mb-6">
-                <div className="flex items-center gap-2 mb-2">
-                    <button
-                        type="button"
-                        onClick={() => window.history.back()}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-gray-900 transition-colors"
-                    >
-                        <ArrowLeft size={14} />
-                        <span>Back</span>
-                    </button>
-                    <span className="text-gray-300">/</span>
-                    <span className="text-xs text-gray-400">Global Search</span>
-                </div>
+            <div className="space-y-6">
+                {/* ── Top Header ── */}
+                <PageHeader
+                    title={
+                        searchData.query ? (
+                            <span>
+                                Search Results for <span className="text-amber-600 font-extrabold">&ldquo;{searchData.query}&rdquo;</span>
+                            </span>
+                        ) : (
+                            'Global Search Center'
+                        )
+                    }
+                    subtitle={
+                        searchData.query
+                            ? `Found ${searchData.total_count} results across all accessible system modules.`
+                            : 'Type keywords to search cargo, tracking, worker sessions, documents, or accounts.'
+                    }
+                    breadcrumbs={[
+                        { label: 'Dashboard', href: '/' },
+                        { label: 'Global Search' },
+                    ]}
+                />
 
-                <h1 className="text-2xl font-bold text-gray-900">
-                    {searchData.query ? (
-                        <span>
-                            Search Results for <span className="text-yellow-600 font-extrabold">&ldquo;{searchData.query}&rdquo;</span>
-                        </span>
-                    ) : (
-                        <span>Global Search Center</span>
-                    )}
-                </h1>
-                <p className="text-sm text-gray-500 mt-1">
-                    {searchData.query
-                        ? `Found ${searchData.total_count} results across all accessible system modules.`
-                        : 'Type keywords to search cargo, tracking, worker sessions, documents, or accounts.'}
-                </p>
-            </div>
-
-            {/* ── Search Input Box ── */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-6">
+                {/* ── Search Input Box ── */}
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
                 <form onSubmit={handleSearchSubmit} className="flex gap-2">
                     <div className="flex-1 relative flex items-center bg-gray-50 rounded-xl border border-gray-200 px-3 py-2 focus-within:ring-2 focus-within:ring-yellow-400 focus-within:border-transparent transition-all">
                         <Search size={18} className="text-gray-400 mr-2 shrink-0" />
@@ -309,6 +302,7 @@ export default function SearchIndex({ searchData, filters }: SearchPageProps) {
                     </div>
                 </div>
             )}
+            </div>
         </DashboardLayout>
     );
 }

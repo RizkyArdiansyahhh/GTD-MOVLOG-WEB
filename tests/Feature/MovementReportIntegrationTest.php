@@ -43,6 +43,11 @@ class MovementReportIntegrationTest extends TestCase
         $this->seed(RoleSeeder::class);
         $this->seed(CheckpointSeeder::class);
         $this->seed(ReportTemplateSeeder::class);
+        $this->seed(\Database\Seeders\MasterDataSeeder::class);
+
+        \App\Models\Driver::firstOrCreate(['name' => 'Supir Ahmad'], ['phone' => '08123456789', 'status' => 'active']);
+        \App\Models\Driver::firstOrCreate(['name' => 'Supir Bambang'], ['phone' => '08123456788', 'status' => 'active']);
+        \App\Models\Berth::firstOrCreate(['name' => 'Dermaga 03 Semayang'], ['port_name' => 'Semayang', 'status' => 'active']);
 
         $this->customer = Customer::create([
             'company_name' => 'PT Semen Nusantara',

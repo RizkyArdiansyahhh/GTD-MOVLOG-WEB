@@ -3,7 +3,7 @@ import { router } from '@inertiajs/react';
 import axios from 'axios';
 import { FileText, Users, Bell, Ship, Scale } from 'lucide-react';
 import { FormSection, FieldGroup, Field, FieldWithUnit } from '../FormSection';
-import { MOCK_BOL_DATA, MOCK_BOL_PDF } from '../../constants/mockData';
+import { MOCK_BOL_DATA, MOCK_BOL_BULK_DATA, MOCK_BOL_PDF } from '../../constants/mockData';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
 import { StepNavigation } from '../StepNavigation';
@@ -11,7 +11,7 @@ import { useWizard } from '../../hooks/useWizard';
 import type { BillOfLadingData, BolCargoItem, PdfFile } from '../../types/SubmitBerkas';
 
 const WEIGHT_UNITS = ['kg', 'ton'];
-const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
+const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
 const VOLUME_UNITS = ['m³', 'ft³'];
 
 const EMPTY_PARTY = { name: '', address: '', taxId: '' };
@@ -147,6 +147,7 @@ export function BillOfLadingStep() {
       )}
 
       {!isReadOnly && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <button
           type="button"
           onClick={() => {
@@ -168,8 +169,32 @@ export function BillOfLadingStep() {
             cursor: 'pointer',
           }}
         >
-          Isi Data Contoh
+          Isi Data Contoh (Alat Berat)
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setData(MOCK_BOL_BULK_DATA);
+            setPdf(MOCK_BOL_PDF);
+          }}
+          style={{
+            alignSelf: 'flex-start',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 14px',
+            borderRadius: 8,
+            border: '1px dashed #047857',
+            background: '#ECFDF5',
+            color: '#047857',
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Isi Data Contoh (Bulk / Batu Bara)
+        </button>
+        </div>
       )}
 
       <FormSection title="Document Detail" icon={<FileText size={17} />}>

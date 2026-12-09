@@ -120,7 +120,7 @@ class MonitoringCheckpointController extends Controller
             ->with([
                 'picUser:id,name',
                 'reports' => function ($query) {
-                    $query->latest('event_at')->limit(1);
+                    $query->whereNull('movement_id')->latest('event_at')->limit(1);
                 },
                 'reports.photos',
                 'reports.values.templateField',
@@ -152,19 +152,30 @@ class MonitoringCheckpointController extends Controller
                 ? $movementService->resolveMovementsForCheckpoint($session, $sessionCheckpoint)
                 : collect();
 
-            $movementsData = $movements->map(function ($movement) use ($sessionCheckpoint) {
+            $dischargeSessionService = app(\App\Services\DischargeSessionService::class);
+            $movementsData = $movements->map(function ($movement) use ($session, $sessionCheckpoint, $dischargeSessionService, $index) {
                 $mReport = Report::where('session_checkpoint_id', $sessionCheckpoint->id)
                     ->where('movement_id', $movement->id)
                     ->with(['photos', 'values.templateField'])
                     ->latest('event_at')
                     ->first();
 
+                $dischargeSessions = null;
+                if (in_array($index + 1, [1, 2], true) && ($movement->movement_type === \App\Enums\MovementType::TRANSFER || ($movement->movement_type->value ?? null) === 'transfer')) {
+                    try {
+                        $dischargeSessions = $dischargeSessionService->listSessions($session, $sessionCheckpoint, $movement);
+                    } catch (\Throwable) {
+                        $dischargeSessions = null;
+                    }
+                }
+
                 return [
-                    'id'           => $movement->id,
-                    'name'         => $movement->movement_name,
-                    'type'         => $movement->movement_type->value ?? (string) $movement->movement_type,
-                    'status'       => $movement->status->value ?? (string) $movement->status,
-                    'report'       => $mReport ? [
+                    'id'                => $movement->id,
+                    'name'              => $movement->movement_name,
+                    'type'              => $movement->movement_type->value ?? (string) $movement->movement_type,
+                    'status'            => $movement->status->value ?? (string) $movement->status,
+                    'dischargeSessions' => $dischargeSessions,
+                    'report'            => $mReport ? [
                         'id'          => $mReport->id,
                         'eventAt'     => optional($mReport->event_at)?->toIso8601String(),
                         'description' => $mReport->description,
@@ -176,11 +187,13 @@ class MonitoringCheckpointController extends Controller
                             'fieldType' => $val->templateField?->field_type ?? 'text',
                         ])->values()->all(),
                         'photos'      => $mReport->photos->map(fn ($photo) => [
-                            'id'       => $photo->id,
-                            'photoUrl' => $photo->photo_url,
-                            'caption'  => $photo->caption,
-                            'isCover'  => (bool) $photo->is_cover,
-                            'takenAt'  => optional($photo->taken_at)?->toIso8601String(),
+                            'id'        => $photo->id,
+                            'fieldKey'  => $photo->field_key,
+                            'actionKey' => $photo->action_key,
+                            'photoUrl'  => $photo->photo_url,
+                            'caption'   => $photo->caption,
+                            'isCover'   => (bool) $photo->is_cover,
+                            'takenAt'   => optional($photo->taken_at)?->toIso8601String(),
                         ])->values()->all(),
                     ] : null,
                 ];
@@ -214,11 +227,13 @@ class MonitoringCheckpointController extends Controller
                         'fieldType' => $val->templateField?->field_type ?? 'text',
                     ])->values()->all(),
                     'photos'        => $latestReport->photos->map(fn ($photo) => [
-                        'id'       => $photo->id,
-                        'photoUrl' => $photo->photo_url,
-                        'caption'  => $photo->caption,
-                        'isCover'  => (bool) $photo->is_cover,
-                        'takenAt'  => optional($photo->taken_at)?->toIso8601String(),
+                        'id'        => $photo->id,
+                        'fieldKey'  => $photo->field_key,
+                        'actionKey' => $photo->action_key,
+                        'photoUrl'  => $photo->photo_url,
+                        'caption'   => $photo->caption,
+                        'isCover'   => (bool) $photo->is_cover,
+                        'takenAt'   => optional($photo->taken_at)?->toIso8601String(),
                     ])->values()->all(),
                 ] : null,
             ];

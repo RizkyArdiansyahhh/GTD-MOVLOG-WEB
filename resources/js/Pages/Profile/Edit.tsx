@@ -1,6 +1,7 @@
 import { useState, useRef, useId } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import AvatarCropModal from '@/Components/AvatarCropModal';
 import {
     User,
@@ -209,29 +210,15 @@ export default function EditProfile({ profile }: EditProfileProps) {
 
             <div className="space-y-6">
                 {/* ── Breadcrumb & Page Header ── */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-400 mb-1">
-                            <Link
-                                href="/"
-                                className="hover:text-slate-700 transition-colors flex items-center gap-1"
-                            >
-                                <ArrowLeft size={13} strokeWidth={2} />
-                                <span>Dashboard</span>
-                            </Link>
-                            <span>/</span>
-                            <span className="text-slate-700">Account Settings</span>
-                            <span>/</span>
-                            <span className="text-[#06283A] font-bold">Edit Profile</span>
-                        </div>
-                        <h1 className="text-xl sm:text-2xl font-bold text-[#06283A] tracking-tight">
-                            Manage Profile & Account Security
-                        </h1>
-                        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                            Update your personal identity, profile photo, and account password.
-                        </p>
-                    </div>
-                </div>
+                <PageHeader
+                    title="Manage Profile & Account Security"
+                    subtitle="Update your personal identity, profile photo, and account password."
+                    breadcrumbs={[
+                        { label: 'Dashboard', href: '/' },
+                        { label: 'Account Settings' },
+                        { label: 'Edit Profile' },
+                    ]}
+                />
 
                 {/* ── Main 2-Column Content Grid ── */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

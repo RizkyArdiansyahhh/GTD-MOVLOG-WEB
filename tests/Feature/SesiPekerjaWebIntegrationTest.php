@@ -9,6 +9,7 @@ use App\Enums\SessionCheckpointStatus;
 use App\Enums\ShippingSessionStatus;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Barge;
 use App\Models\Checkpoint;
 use App\Models\Customer;
 use App\Models\Movement;
@@ -33,6 +34,7 @@ class SesiPekerjaWebIntegrationTest extends TestCase
 
     private User $superAdmin;
     private Customer $customer;
+    private Barge $defaultBarge;
     private MovementService $movementService;
     private SessionCheckpointService $checkpointService;
 
@@ -50,6 +52,13 @@ class SesiPekerjaWebIntegrationTest extends TestCase
             'pic_name'     => 'Budi Web',
             'email'        => 'budi@web.com',
             'phone'        => '081299998888',
+        ]);
+
+        $this->defaultBarge = Barge::create([
+            'name'         => 'Tongkang Bahari Test',
+            'capacity_ton' => 1000.00,
+            'call_sign'    => 'TB-01',
+            'status'       => 'active',
         ]);
 
         $this->superAdmin = User::factory()->create(['status' => UserStatus::Active->value]);
@@ -141,6 +150,7 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $step1 = $checkpoints[0];
 
         $response = $this->actingAs($this->superAdmin)->post("/sesi-pekerja/{$session->id}/stages/{$step1->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'Tongkang Bahari 01',
         ]);
 
@@ -158,6 +168,7 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $step2 = $checkpoints[1];
 
         $response = $this->actingAs($this->superAdmin)->post("/sesi-pekerja/{$session->id}/stages/{$step2->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'Tongkang Illegal Step2',
         ]);
 
@@ -177,22 +188,24 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $session,
             $step1,
-            ['movement_name' => 'Tongkang Bahari 04'],
+            [
+                'barge_id'      => $this->defaultBarge->id,
+                'movement_name' => 'Tongkang Bahari 04',
+            ],
             $this->superAdmin->id
         );
 
-        $fakePhoto = UploadedFile::fake()->image('lct_equip.jpg');
+        $fakePhoto = UploadedFile::fake()->image('sandar.jpg');
 
         $response = $this->actingAs($this->superAdmin)->post("/sesi-pekerja/{$session->id}/stages/{$step1->id}/movements/{$tongkang->id}/reports", [
             'fields' => [
                 'nama_mv'       => 'MV Pacific Leader',
                 'nama_tongkang' => 'Tongkang Bahari 04',
-                'ciqp_status'   => 'CLEARED',
             ],
             'latitude'  => -1.265386,
             'longitude' => 116.831200,
             'photos'    => [
-                'foto_equipment_lct' => $fakePhoto,
+                'foto_sandar_longside' => $fakePhoto,
             ],
         ]);
 
@@ -201,7 +214,7 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $report = Report::where('session_checkpoint_id', $step1->id)->where('movement_id', $tongkang->id)->first();
         $this->assertNotNull($report);
         $this->assertEquals(-1.265386, (float) $report->latitude);
-        $this->assertCount(3, $report->reportValues);
+        $this->assertCount(2, $report->reportValues);
         $this->assertCount(1, $report->photos);
     }
 
@@ -215,7 +228,10 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $session,
             $step1,
-            ['movement_name' => 'Tongkang Bahari 05'],
+            [
+                'barge_id'      => $this->defaultBarge->id,
+                'movement_name' => 'Tongkang Bahari 05',
+            ],
             $this->superAdmin->id
         );
 
@@ -225,15 +241,19 @@ class SesiPekerjaWebIntegrationTest extends TestCase
             $step1,
             $tongkang,
             [
-                'nama_mv'       => 'MV Oceanic Leader',
-                'nama_tongkang' => 'Tongkang Bahari 05',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Oceanic Leader',
+                'nama_tongkang'         => 'Tongkang Bahari 05',
+                'kapasitas_tongkang'    => 5000,
+                'sandar_longside'       => '2026-09-02 08:00:00',
+                'status_bongkar'        => 'FINISHED',
+                'jumlah_dipindah_sesi'  => 1000,
+                'satuan'                => 'TON',
+                'barge_cast_off'        => '2026-09-02 12:00:00',
             ],
             [
-                ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/e.jpg'],
-                ['field_key' => 'foto_ciqp_approval', 'photo_url' => 'https://s3/c.jpg'],
-                ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/l.jpg'],
-                ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/b.jpg'],
+                ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
+                ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
+                ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/barge_cast_off.jpg'],
             ],
             $this->superAdmin->id,
             -1.265386,
@@ -251,6 +271,31 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $this->actingAs($this->superAdmin)->post("/sesi-pekerja/{$session->id}/stages/{$step2->id}/assign", [
             'pic_user_id' => $this->superAdmin->id,
         ]);
+
+        // Populate Step 1 general report
+        $this->movementService->saveGeneralCheckpointReportData(
+            $session,
+            $step1,
+            [
+                'kesiapan_unit'              => ['Equipment (LCT/STS)', 'PBM (angkut pekerja)', 'Mother Vessel', 'Tongkang'],
+                'equipment_sts'              => ['Forklift', 'Sling (tali baja)', 'Hook', 'Fender'],
+                'status_ciqp'                => 'CLEARED',
+                'waktu_mulai_ciqp'           => now()->toIso8601String(),
+                'pbm_ke_anchorage'           => now()->toIso8601String(),
+                'instansi_ciqp'              => ['Bea Cukai', 'Imigrasi', 'Karantina', 'Syahbandar'],
+                'pbm_tiba_mother_vessel'     => now()->toIso8601String(),
+                'pbm_onboard_mother_vessel'  => now()->toIso8601String(),
+                'lokasi_discharge_equipment' => 'LCT',
+            ],
+            [
+                ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/equip.jpg'],
+                ['field_key' => 'foto_discharge_equipment', 'photo_url' => 'https://s3/discharge_eq.jpg'],
+                ['field_key' => 'foto_kargo_mv', 'photo_url' => 'https://s3/kargo_mv.jpg'],
+            ],
+            $this->superAdmin->id,
+            -1.265386,
+            116.831200
+        );
 
         // Complete Step 1 Stage
         $completeStageResponse = $this->actingAs($this->superAdmin)->post("/sesi-pekerja/{$session->id}/stages/{$step1->id}/complete");
@@ -273,7 +318,15 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         [$session, $checkpoints] = $this->createTestSession('SES-WEB-006');
         $step1 = $checkpoints[0];
 
-        $tongkang1 = $this->movementService->createMovement($session, $step1, ['movement_name' => 'Tongkang To Delete'], $this->superAdmin->id);
+        $tongkang1 = $this->movementService->createMovement(
+            $session,
+            $step1,
+            [
+                'barge_id'      => $this->defaultBarge->id,
+                'movement_name' => 'Tongkang To Delete',
+            ],
+            $this->superAdmin->id
+        );
 
         // Delete unstarted movement -> succeeds
         $delResponse = $this->actingAs($this->superAdmin)->delete("/sesi-pekerja/{$session->id}/movements/{$tongkang1->id}");
@@ -281,7 +334,15 @@ class SesiPekerjaWebIntegrationTest extends TestCase
         $this->assertDatabaseMissing('movements', ['id' => $tongkang1->id]);
 
         // Create another movement and attach a report
-        $tongkang2 = $this->movementService->createMovement($session, $step1, ['movement_name' => 'Tongkang With Report'], $this->superAdmin->id);
+        $tongkang2 = $this->movementService->createMovement(
+            $session,
+            $step1,
+            [
+                'barge_id'      => $this->defaultBarge->id,
+                'movement_name' => 'Tongkang With Report',
+            ],
+            $this->superAdmin->id
+        );
         $this->movementService->saveMovementReportData($session, $step1, $tongkang2, ['nama_mv' => 'MV Test'], [], $this->superAdmin->id);
 
         // Attempt delete -> rejected

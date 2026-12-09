@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use App\Models\Checkpoint;
 use App\Models\SessionCheckpoint;
+use App\Models\SessionCheckpointPic;
 use App\Models\ShippingSession;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -16,65 +17,56 @@ class SessionCheckpointSeeder extends Seeder
     {
         $budi = User::where('email', 'fieldworker@lms.local')->first();
         $rudi = User::where('email', 'rudi.h@lms.local')->first();
+        $andi = User::where('email', 'andi.w@lms.local')->first();
+        $dedi = User::where('email', 'dedi.k@lms.local')->first();
 
         $session1 = ShippingSession::where('assignment_no', 'TRK-2024-001')->first();
         $session2 = ShippingSession::where('assignment_no', 'SES-2048')->first();
-        $session3 = ShippingSession::where('assignment_no', 'TRK-2024-002')->first();
-        $session4 = ShippingSession::where('assignment_no', 'TRK-2024-003')->first();
-        $session5 = ShippingSession::where('assignment_no', 'TRK-2024-004')->first();
+        $session3 = ShippingSession::where('assignment_no', 'TRK-2024-003')->first();
+        $session4 = ShippingSession::where('assignment_no', 'TRK-2024-004')->first();
 
         $checkpoints = Checkpoint::orderBy('sequence', 'asc')->get()->keyBy('name');
 
-        // Define strict sequential checkpoint states for each session
+        // Define strict sequential checkpoint states for the 3 seeded sessions
         $sessionConfigs = [
             // TRK-2024-001 - Excavator CAT 320 (Stage 3: Pelabuhan in progress)
             [
                 'session' => $session1,
                 'stages'  => [
-                    ['name' => 'Kapal',     'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Tongkang',  'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Pelabuhan', 'pic' => $rudi, 'status' => 'in_progress'],
-                    ['name' => 'Site',      'pic' => $rudi, 'status' => 'pending'],
+                    ['name' => 'Kapal',     'pic' => $budi, 'companions' => [$andi], 'status' => 'completed'],
+                    ['name' => 'Tongkang',  'pic' => $budi, 'companions' => [$dedi], 'status' => 'completed'],
+                    ['name' => 'Pelabuhan', 'pic' => $rudi, 'companions' => [$andi], 'status' => 'in_progress'],
+                    ['name' => 'Site',      'pic' => $rudi, 'companions' => [],      'status' => 'pending'],
                 ],
             ],
             // SES-2048 - Excavator CAT 320 GC (Stage 3: Pelabuhan in progress)
             [
                 'session' => $session2,
                 'stages'  => [
-                    ['name' => 'Kapal',     'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Tongkang',  'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Pelabuhan', 'pic' => $budi, 'status' => 'in_progress'],
-                    ['name' => 'Site',      'pic' => null,  'status' => 'pending'],
-                ],
-            ],
-            // TRK-2024-002 - Dump Truck Hino 500 (Stage 2: Tongkang in progress)
-            [
-                'session' => $session3,
-                'stages'  => [
-                    ['name' => 'Kapal',     'pic' => $rudi, 'status' => 'completed'],
-                    ['name' => 'Tongkang',  'pic' => $rudi, 'status' => 'in_progress'],
-                    ['name' => 'Pelabuhan', 'pic' => $budi, 'status' => 'pending'],
-                    ['name' => 'Site',      'pic' => $budi, 'status' => 'pending'],
+                    ['name' => 'Kapal',     'pic' => $budi, 'companions' => [],      'status' => 'completed'],
+                    ['name' => 'Tongkang',  'pic' => $budi, 'companions' => [$dedi], 'status' => 'completed'],
+                    ['name' => 'Pelabuhan', 'pic' => $budi, 'companions' => [$andi], 'status' => 'in_progress'],
+                    ['name' => 'Site',      'pic' => null,  'companions' => [],      'status' => 'pending'],
                 ],
             ],
             // TRK-2024-003 - Komatsu PC200-8 (Delivered - All 4 Stages Completed)
             [
-                'session' => $session4,
+                'session' => $session3,
                 'stages'  => [
-                    ['name' => 'Kapal',     'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Tongkang',  'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Pelabuhan', 'pic' => $budi, 'status' => 'completed'],
-                    ['name' => 'Site',      'pic' => $budi, 'status' => 'completed'],
+                    ['name' => 'Kapal',     'pic' => $budi, 'companions' => [], 'status' => 'completed'],
+                    ['name' => 'Tongkang',  'pic' => $budi, 'companions' => [], 'status' => 'completed'],
+                    ['name' => 'Pelabuhan', 'pic' => $budi, 'companions' => [], 'status' => 'completed'],
+                    ['name' => 'Site',      'pic' => $budi, 'companions' => [], 'status' => 'completed'],
                 ],
             ],
-            // TRK-2024-004 - Generator Set Cummins 1500 kVA (Stage 1: Kapal in progress)
+            // TRK-2024-004 - Komatsu PC300 (Kosong dari awal - Budi PIC di semua 4 tahap)
             [
-                'session' => $session5,
+                'session' => $session4,
                 'stages'  => [
-                    ['name' => 'Kapal',     'pic' => $budi, 'status' => 'in_progress'],
-                    ['name' => 'Tongkang',  'pic' => $budi, 'status' => 'pending'],
-                    ['name' => 'Pelabuhan', 'pic' => $rudi, 'status' => 'pending'],
-                    ['name' => 'Site',      'pic' => $rudi, 'status' => 'pending'],
+                    ['name' => 'Kapal',     'pic' => $budi, 'companions' => [], 'status' => 'in_progress'],
+                    ['name' => 'Tongkang',  'pic' => $budi, 'companions' => [], 'status' => 'pending'],
+                    ['name' => 'Pelabuhan', 'pic' => $budi, 'companions' => [], 'status' => 'pending'],
+                    ['name' => 'Site',      'pic' => $budi, 'companions' => [], 'status' => 'pending'],
                 ],
             ],
         ];
@@ -106,36 +98,11 @@ class SessionCheckpointSeeder extends Seeder
                 }
 
                 $template = $checkpoint->reportTemplates()->latest()->first();
-                $snapshot = null;
-                if ($template) {
-                    $fields = $template->templateFields()->orderBy('sort_order')->get();
-                    $formFields = [];
-                    $photoSlots = [];
-                    foreach ($fields as $field) {
-                        if (strtolower($field->field_type) === 'photo') {
-                            $photoSlots[] = [
-                                'key'      => $field->field_key ?? $field->field_name,
-                                'label'    => $field->label ?? $field->field_name,
-                                'required' => (bool) $field->required,
-                            ];
-                        } else {
-                            $formFields[] = [
-                                'key'        => $field->field_key ?? $field->field_name,
-                                'label'      => $field->label ?? $field->field_name,
-                                'field_type' => $field->field_type,
-                                'required'   => (bool) $field->required,
-                            ];
-                        }
-                    }
-                    $snapshot = [
-                        'template_id'   => $template->id,
-                        'template_name' => $template->name,
-                        'fields'        => $formFields,
-                        'photo_slots'   => $photoSlots,
-                    ];
-                }
+                $snapshot = $template
+                    ? \App\Services\SessionCheckpointService::buildTemplateSnapshotForTemplate($template)
+                    : null;
 
-                SessionCheckpoint::updateOrCreate(
+                $sc = SessionCheckpoint::updateOrCreate(
                     [
                         'shipping_session_id' => $session->id,
                         'checkpoint_id'       => $checkpoint->id,
@@ -149,6 +116,37 @@ class SessionCheckpointSeeder extends Seeder
                         'sync_status'       => 'SYNCED',
                     ]
                 );
+
+                // Sync multi-PIC pivot rows cleanly
+                if ($stageConfig['pic']) {
+                    SessionCheckpointPic::updateOrCreate(
+                        [
+                            'session_checkpoint_id' => $sc->id,
+                            'user_id'               => $stageConfig['pic']->id,
+                        ],
+                        [
+                            'responsibility_scope' => 'ALL',
+                            'is_primary'           => true,
+                            'assigned_at'          => $actualStart ?? now(),
+                        ]
+                    );
+                }
+
+                foreach ($stageConfig['companions'] ?? [] as $companion) {
+                    if ($companion && $companion->id !== $stageConfig['pic']?->id) {
+                        SessionCheckpointPic::updateOrCreate(
+                            [
+                                'session_checkpoint_id' => $sc->id,
+                                'user_id'               => $companion->id,
+                            ],
+                            [
+                                'responsibility_scope' => 'ALL',
+                                'is_primary'           => false,
+                                'assigned_at'          => $actualStart ?? now(),
+                            ]
+                        );
+                    }
+                }
             }
         }
     }

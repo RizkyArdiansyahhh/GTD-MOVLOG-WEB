@@ -82,6 +82,7 @@ class ReportSeeder extends Seeder
                         ],
                         [
                             'report_template_id'    => $template?->id,
+                            'scope'                 => 'MOVEMENT',
                             'status'                => $mStatus,
                             'event_at'              => $eventAt,
                             'report_type'           => ReportType::Movement,
@@ -118,6 +119,7 @@ class ReportSeeder extends Seeder
                     ],
                     [
                         'report_template_id'    => $template?->id,
+                        'scope'                 => 'CHECKPOINT',
                         'status'                => $checkpointStatus,
                         'event_at'              => $eventAt,
                         'report_type'           => ReportType::Checkpoint,

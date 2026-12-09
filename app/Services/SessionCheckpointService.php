@@ -263,7 +263,7 @@ class SessionCheckpointService extends BaseService
 
             if ($lockedCheckpoint->status === SessionCheckpointStatus::COMPLETED) {
                 throw new BusinessException(
-                    'Completed checkpoint stages cannot have their PIC changed.'
+                    'Tahap yang sudah selesai tidak dapat diubah petugas PIC-nya.'
                 );
             }
 
@@ -340,7 +340,23 @@ class SessionCheckpointService extends BaseService
 
             $movementService = app(MovementService::class);
 
-            // 1. Validasi Laporan Umum (Scope CHECKPOINT)
+            // 1. Validasi Armada Fisik (Movements)
+            $movements = $movementService->resolveMovementsForCheckpoint($session, $lockedCheckpoint);
+
+            if ($movements->isEmpty()) {
+                throw new BusinessException(
+                    'Tidak bisa menyelesaikan tahap ini karena belum ada armada fisik yang terdaftar.'
+                );
+            }
+
+            $activeMovements = $movements->filter(fn ($m) => $m->status !== MovementStatus::CANCELLED);
+            if ($activeMovements->isEmpty()) {
+                throw new BusinessException(
+                    'Tidak bisa menyelesaikan tahap ini karena seluruh armada fisik berstatus CANCELLED. Minimal harus ada 1 armada aktif yang selesai.'
+                );
+            }
+
+            // 2. Validasi Laporan Umum (Scope CHECKPOINT)
             $generalReport = \App\Models\Report::where('session_checkpoint_id', $lockedCheckpoint->id)
                 ->whereNull('movement_id')
                 ->first();
@@ -359,13 +375,15 @@ class SessionCheckpointService extends BaseService
                 }
             }
 
-            // 2. Validasi Gate ciqp_cleared jika ada
+            // 3. Validasi Gate ciqp_cleared jika ada
             $hasCiqpGate = collect($lockedCheckpoint->template_snapshot['actions'] ?? [])
                 ->contains(fn($a) => ($a['gate_rule'] ?? null) === 'ciqp_cleared');
 
             if ($hasCiqpGate) {
-                $ciqpRecord = \App\Models\CiqpRecord::where('session_checkpoint_id', $lockedCheckpoint->id)->first();
-                if (!$ciqpRecord || $ciqpRecord->status !== 'CLEARED') {
+                $ciqpCleared = \App\Models\CiqpRecord::where('session_checkpoint_id', $lockedCheckpoint->id)
+                    ->where('status', 'CLEARED')
+                    ->exists();
+                if (!$ciqpCleared) {
                     throw new BusinessException(
                         'Tahap ini membutuhkan CIQP Clearance dengan status CLEARED sebelum dapat diselesaikan.',
                         422,
@@ -374,27 +392,13 @@ class SessionCheckpointService extends BaseService
                 }
             }
 
-            // 3. Validasi Armada Fisik (Movements)
-            $movements = $movementService->resolveMovementsForCheckpoint($session, $lockedCheckpoint);
-
-            if ($movements->isEmpty()) {
-                throw new BusinessException(
-                    'Tidak bisa menyelesaikan tahap ini karena belum ada armada fisik yang terdaftar.'
-                );
-            }
-
-            $activeMovements = $movements->filter(fn ($m) => $m->status !== MovementStatus::CANCELLED);
-            if ($activeMovements->isEmpty()) {
-                throw new BusinessException(
-                    'Tidak bisa menyelesaikan tahap ini karena seluruh armada fisik berstatus CANCELLED. Minimal harus ada 1 armada aktif yang selesai.'
-                );
-            }
-
-            // 4. Validasi Lashing (Step 1 & Step 3)
+            // 4. Validasi Lashing (Step 1 & Step 3) — dievaluasi sebelum status generic report agar error_code spesifik
             if ($currentSeq === 1 || $currentSeq === 3) {
                 foreach ($activeMovements as $mov) {
-                    $lashing = \App\Models\Lashing::where('movement_id', $mov->id)->first();
-                    if ($lashing && $lashing->status !== 'DONE') {
+                    $lashing = \App\Models\Lashing::where('movement_id', $mov->id)
+                        ->where('checkpoint_sequence', $currentSeq)
+                        ->first();
+                    if ($lashing && !in_array($lashing->status, ['DONE', 'COMPLETED'], true)) {
                         throw new BusinessException(
                             "Pemeriksaan lashing untuk armada '{$mov->movement_name}' belum selesai (status: {$lashing->status}). Status harus DONE.",
                             422,
@@ -412,12 +416,11 @@ class SessionCheckpointService extends BaseService
                         ->with('reportValues')
                         ->first();
 
-                    if ($movReport) {
-                        $targetKey = $currentSeq === 1 ? 'status_bongkar' : 'status_discharge';
-                        $statusVal = $movReport->reportValues->firstWhere('field_key', $targetKey)?->value;
-                        if ($statusVal !== null && strtoupper(trim($statusVal)) !== 'FINISHED') {
+                    if ($movReport && $mov->movement_type === \App\Enums\MovementType::TRANSFER) {
+                        $bongkarStatus = app(\App\Services\DischargeSessionService::class)->deriveBongkarStatus($movReport, $currentSeq);
+                        if ($bongkarStatus !== 'FINISHED') {
                             throw new BusinessException(
-                                "Status operasional bongkar untuk armada '{$mov->movement_name}' belum selesai ({$statusVal}). Status harus FINISHED.",
+                                "Status operasional bongkar untuk armada '{$mov->movement_name}' belum selesai ({$bongkarStatus}). Status harus FINISHED.",
                                 422,
                                 'DISCHARGE_NOT_FINISHED'
                             );

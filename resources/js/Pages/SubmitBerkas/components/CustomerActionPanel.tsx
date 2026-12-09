@@ -1,14 +1,4 @@
 import React, { useState } from 'react';
-import {
-    Users,
-    Plus,
-    ArrowRight,
-    Check,
-    Building2,
-    Sparkles,
-    Phone,
-    Mail
-} from 'lucide-react';
 import type { Customer } from '../types/SubmitBerkas';
 
 interface CustomerActionPanelProps {
@@ -26,207 +16,130 @@ export function CustomerActionPanel({
     onSelectCustomer,
     onOpenCreateModal,
     onStartWizard,
-    isLoading = false
+    isLoading = false,
 }: CustomerActionPanelProps) {
     const [searchQuery, setSearchQuery] = useState('');
 
-    const filteredCustomers = customers.filter((c) =>
-        c.companyName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.picName?.toLowerCase().includes(searchQuery.toLowerCase())
+    const filteredCustomers = customers.filter(
+        (c) =>
+            c.companyName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            c.picName?.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
     return (
-        <div style={{
-            background: '#FFFFFF',
-            borderRadius: 16,
-            border: '1px solid #E2E8F0',
-            padding: 24,
-            boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 20
-        }}>
+        <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col">
             {/* Header Panel */}
-            <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <div style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: 8,
-                        background: '#FFF8EC',
-                        color: '#B7791F',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                    }}>
-                        <Users size={18} />
-                    </div>
-                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#06283A' }}>
-                        Start Assignment
+            <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3">
+                <div>
+                    <h3 className="text-base font-bold text-[#06283A] tracking-tight">
+                        Mulai Penugasan
                     </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        Pilih customer untuk pengajuan dokumen baru.
+                    </p>
                 </div>
-                <p style={{ margin: '6px 0 0', fontSize: 12, color: '#64748B', lineHeight: 1.5 }}>
-                    Select the customer owning the documents to begin submitting shipping files.
-                </p>
+
+                <button
+                    type="button"
+                    onClick={onOpenCreateModal}
+                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-[#06283A] transition-colors cursor-pointer"
+                >
+                    + Customer Baru
+                </button>
             </div>
 
-            {/* Search Input Customer */}
-            <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
-                    Search Registered Customers
-                </label>
+            {/* Body: Search & Fixed-Height Customer List */}
+            <div className="p-5 space-y-3.5">
                 <input
                     type="text"
-                    placeholder="Type company name..."
+                    placeholder={`Cari dari ${customers.length} customer terdaftar...`}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    style={{
-                        width: '100%',
-                        padding: '9px 12px',
-                        borderRadius: 8,
-                        border: '1px solid #E2E8F0',
-                        fontSize: 13,
-                        outline: 'none',
-                        boxSizing: 'border-box'
-                    }}
+                    className="w-full px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50/60 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#06283A]/15 focus:border-[#06283A] transition-all"
                 />
-            </div>
 
-            {/* List Pilihan Customer */}
-            <div style={{
-                maxHeight: 200,
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                paddingRight: 4
-            }}>
-                {filteredCustomers.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '16px 0', fontSize: 12, color: '#94A3B8' }}>
-                        No customers found
-                    </div>
-                ) : (
-                    filteredCustomers.map((cust) => {
-                        const isSelected = selectedCustomer?.id === cust.id;
-                        return (
+                {/* Fixed-height list agar tinggi card selalu stabil dan tidak memanjang ke bawah */}
+                <div className="h-64 overflow-y-auto space-y-1.5 pr-1">
+                    {filteredCustomers.length === 0 ? (
+                        <div className="h-full flex flex-col items-center justify-center text-center px-4 rounded-lg border border-dashed border-slate-200 bg-slate-50/40">
+                            <p className="text-xs text-slate-400">Customer tidak ditemukan.</p>
                             <button
-                                key={cust.id}
                                 type="button"
-                                onClick={() => onSelectCustomer(cust)}
-                                style={{
-                                    width: '100%',
-                                    textAlign: 'left',
-                                    padding: '10px 12px',
-                                    borderRadius: 8,
-                                    border: isSelected ? '2px solid #B7791F' : '1px solid #E2E8F0',
-                                    background: isSelected ? '#FFF8EC' : '#FFFFFF',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    transition: 'all 0.2s'
-                                }}
+                                onClick={onOpenCreateModal}
+                                className="mt-1.5 text-xs font-semibold text-[#06283A] underline underline-offset-2 cursor-pointer"
                             >
-                                <div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: isSelected ? '#B7791F' : '#1E293B' }}>
-                                        {cust.companyName}
-                                    </div>
-                                    <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                                        PIC: {cust.picName || '-'}
-                                    </div>
-                                </div>
-                                {isSelected && <Check size={16} color="#B7791F" />}
+                                Tambah customer baru
                             </button>
-                        );
-                    })
-                )}
-            </div>
-
-            {/* Tombol Add New Customer */}
-            <button
-                type="button"
-                onClick={onOpenCreateModal}
-                style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    padding: '9px 12px',
-                    borderRadius: 8,
-                    border: '1px dashed #CBD5E1',
-                    background: '#F8FAFC',
-                    color: '#475569',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    transition: 'all 0.2s'
-                }}
-            >
-                <Plus size={14} />
-                Add New Customer
-            </button>
-
-            {/* Summary Customer yang Terpilih */}
-            {selectedCustomer && (
-                <div style={{
-                    padding: 12,
-                    background: '#F1F5F9',
-                    borderRadius: 10,
-                    border: '1px solid #E2E8F0',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6
-                }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                        Selected Customer:
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#06283A' }}>
-                        {selectedCustomer.companyName}
-                    </div>
-                    {selectedCustomer.phone && (
-                        <div style={{ fontSize: 11, color: '#64748B', display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <Phone size={11} /> {selectedCustomer.phone}
                         </div>
+                    ) : (
+                        filteredCustomers.map((cust) => {
+                            const isSelected = selectedCustomer?.id === cust.id;
+                            return (
+                                <button
+                                    key={cust.id}
+                                    type="button"
+                                    onClick={() => onSelectCustomer(cust)}
+                                    className={`w-full text-left px-3.5 py-2.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                                        isSelected
+                                            ? 'border-[#06283A] bg-slate-50/90 shadow-2xs'
+                                            : 'border-slate-200/70 bg-white hover:border-slate-300 hover:bg-slate-50/40'
+                                    }`}
+                                >
+                                    <div className="min-w-0 flex-1">
+                                        <div
+                                            className={`text-xs font-bold truncate ${
+                                                isSelected ? 'text-[#06283A]' : 'text-slate-800'
+                                            }`}
+                                        >
+                                            {cust.companyName}
+                                        </div>
+                                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                            <span>PIC: {cust.picName || '—'}</span>
+                                            {cust.phone && <span> • {cust.phone}</span>}
+                                        </div>
+                                    </div>
+
+                                    {/* Radio Indicator */}
+                                    <span
+                                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                                            isSelected
+                                                ? 'border-[#06283A] bg-[#06283A]'
+                                                : 'border-slate-300 bg-white'
+                                        }`}
+                                    >
+                                        {isSelected && (
+                                            <span className="w-1.5 h-1.5 rounded-full bg-[#F5B800]" />
+                                        )}
+                                    </span>
+                                </button>
+                            );
+                        })
                     )}
                 </div>
-            )}
+            </div>
 
-            {/* Tombol CTA Utama: Start Document Submission */}
-            <button
-                type="button"
-                onClick={onStartWizard}
-                disabled={!selectedCustomer || isLoading}
-                style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    padding: '12px 16px',
-                    borderRadius: 10,
-                    border: 'none',
-                    background: selectedCustomer && !isLoading
-                        ? 'linear-gradient(135deg, #06283A 0%, #0B4666 100%)'
-                        : '#CBD5E1',
-                    color: '#FFFFFF',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    cursor: selectedCustomer && !isLoading ? 'pointer' : 'not-allowed',
-                    boxShadow: selectedCustomer ? '0 4px 12px rgba(6, 40, 58, 0.15)' : 'none',
-                    transition: 'all 0.2s'
-                }}
-            >
-                {isLoading ? (
-                    'Preparing Assignment...'
-                ) : (
-                    <>
-                        <Sparkles size={16} color="#FCD34D" />
-                        Start Document Submission
-                        <ArrowRight size={15} />
-                    </>
-                )}
-            </button>
+            {/* Footer Tetap (Tidak memanjang saat memilih customer) */}
+            <div className="px-5 py-4 bg-slate-50/60 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between text-[11px] h-4">
+                    <span className="text-slate-400 font-medium">Terpilih:</span>
+                    <span className="font-bold text-[#06283A] truncate max-w-[200px]">
+                        {selectedCustomer ? selectedCustomer.companyName : 'Belum dipilih'}
+                    </span>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={onStartWizard}
+                    disabled={!selectedCustomer || isLoading}
+                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all ${
+                        selectedCustomer && !isLoading
+                            ? 'bg-[#F5B800] hover:bg-[#E5AC00] text-[#06283A] shadow-xs cursor-pointer active:scale-[0.99]'
+                            : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
+                    }`}
+                >
+                    {isLoading ? 'Menyiapkan Penugasan...' : 'Mulai Pengisian Dokumen'}
+                </button>
+            </div>
         </div>
     );
 }

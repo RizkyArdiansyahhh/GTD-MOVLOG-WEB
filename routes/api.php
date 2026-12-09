@@ -84,6 +84,15 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress', [\App\Http\Controllers\Api\ReportApiController::class, 'storeDischargeProgress'])->middleware('idempotent')->name('sessions.checkpoints.movements.dischargeProgress.store');
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-progress/{log}/void', [\App\Http\Controllers\Api\ReportApiController::class, 'voidDischargeProgress'])->name('sessions.checkpoints.movements.dischargeProgress.void');
 
+        // Discharge Sessions (Per-Session Unloading Reports for Tongkang Step 1 & Step 2)
+        Route::get('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'index'])->name('sessions.checkpoints.movements.dischargeSessions.index');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.movements.dischargeSessions.store');
+        Route::patch('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions/{dischargeSession}/items', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'updateItems'])->name('sessions.checkpoints.movements.dischargeSessions.updateItems');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions/{dischargeSession}/close', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'close'])->name('sessions.checkpoints.movements.dischargeSessions.close');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions/{dischargeSession}/void', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'void'])->name('sessions.checkpoints.movements.dischargeSessions.void');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions/finish-bongkar', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'finishBongkar'])->name('sessions.checkpoints.movements.dischargeSessions.finishBongkar');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/discharge-sessions/reopen-bongkar', [\App\Http\Controllers\Api\DischargeSessionApiController::class, 'reopenBongkar'])->name('sessions.checkpoints.movements.dischargeSessions.reopenBongkar');
+
         // Report Photos (Phase 5G Photo API)
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report/photos', [\App\Http\Controllers\Api\ReportPhotoApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.movements.report.photos.store');
         Route::delete('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report/photos/{photo}', [\App\Http\Controllers\Api\ReportPhotoApiController::class, 'destroy'])->name('sessions.checkpoints.movements.report.photos.destroy');

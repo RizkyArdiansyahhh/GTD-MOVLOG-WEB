@@ -46,6 +46,13 @@ class CheckpointResource extends JsonResource
                 'email' => $this->picUser->email,
                 'phone' => $this->picUser->phone,
             ] : null),
+            'pics'                => $this->whenLoaded('pics', fn () => $this->pics->map(fn ($p) => [
+                'id'                   => (string) $p->id,
+                'user_id'              => (string) $p->user_id,
+                'name'                 => $p->user?->name ?? 'Petugas Lapangan',
+                'responsibility_scope' => $p->responsibility_scope,
+                'is_primary'           => (bool) $p->is_primary,
+            ])->values()->all(), []),
             'template_snapshot'   => $this->template_snapshot,
             'created_at'          => $this->created_at?->toISOString(),
             'updated_at'          => $this->updated_at?->toISOString(),

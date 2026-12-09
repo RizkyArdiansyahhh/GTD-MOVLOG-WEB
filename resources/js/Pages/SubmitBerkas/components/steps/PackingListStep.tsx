@@ -7,12 +7,12 @@ import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
-import { MOCK_PL_DATA, MOCK_PL_PDF } from '../../constants/mockData';
+import { MOCK_PL_DATA, MOCK_PL_BULK_DATA, MOCK_PL_PDF } from '../../constants/mockData';
 import type { PackingListData, PlCargoItem, PdfFile, TermOfShipment } from '../../types/SubmitBerkas';
 
 const CURRENCIES = ['USD', 'IDR', 'EUR', 'CNY', 'SGD'];
-const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
-const GOODS_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
+const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
+const GOODS_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter'];
 
 /** ID tipe dokumen untuk Packing List (PL) di database */
 const DOCUMENT_TYPE_ID_PL = "3";
@@ -272,6 +272,7 @@ export function PackingListStep() {
                 )}
 
                 {!isReadOnly && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <button
                     type="button"
                     onClick={() => {
@@ -293,8 +294,32 @@ export function PackingListStep() {
                         cursor: 'pointer',
                     }}
                 >
-                    Isi Data Contoh
+                    Isi Data Contoh (Alat Berat)
                 </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setData(MOCK_PL_BULK_DATA);
+                        setPdf(MOCK_PL_PDF);
+                    }}
+                    style={{
+                        alignSelf: 'flex-start',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px dashed #047857',
+                        background: '#ECFDF5',
+                        color: '#047857',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                    }}
+                >
+                    Isi Data Contoh (Bulk / Batu Bara)
+                </button>
+                </div>
                 )}
 
                 {/* Document Detail */}

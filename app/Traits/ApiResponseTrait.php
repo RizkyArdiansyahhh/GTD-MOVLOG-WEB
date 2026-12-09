@@ -89,6 +89,14 @@ trait ApiResponseTrait
     }
 
     /**
+     * Return an unprocessable entity response (422).
+     */
+    protected function unprocessable(string $message = 'Unprocessable entity.', mixed $errors = null): JsonResponse
+    {
+        return $this->error($message, 422, $errors, 'UNPROCESSABLE_ENTITY');
+    }
+
+    /**
      * Return a paginated response.
      */
     protected function paginated(

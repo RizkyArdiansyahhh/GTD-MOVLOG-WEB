@@ -8,6 +8,7 @@ use App\Enums\ShippingSessionStatus;
 use App\Enums\UserRole;
 use App\Http\Resources\SessionResource;
 use App\Models\ShippingSession;
+use App\Services\MovementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,6 +20,9 @@ use Illuminate\Http\Request;
  */
 class SessionApiController extends ApiController
 {
+    public function __construct(
+        private readonly MovementService $movementService,
+    ) {}
     /**
      * GET /api/v1/sessions
      * List active or filtered sessions based on user role and assignment.
@@ -28,14 +32,17 @@ class SessionApiController extends ApiController
         $user = $request->user();
 
         $query = ShippingSession::query()
-            ->with(['currentCheckpoint', 'units'])
+            ->with(['currentCheckpoint', 'units', 'sessionCheckpoints.checkpoint'])
             ->latest();
 
         // ─── Scoping by Role ──────────────────────────────────────────────
         if ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
             // Field worker can only see sessions where they are assigned as PIC in at least one checkpoint
             $query->whereHas('sessionCheckpoints', function ($q) use ($user) {
-                $q->where('pic_user_id', $user->id);
+                $q->where('pic_user_id', $user->id)
+                  ->orWhereHas('pics', function ($picQ) use ($user) {
+                      $picQ->where('user_id', $user->id);
+                  });
             });
         } elseif ($user->hasRole(UserRole::Customer->value) || $user->hasRole('customer')) {
             // Customer can only see their own sessions
@@ -83,6 +90,7 @@ class SessionApiController extends ApiController
             'units',
             'sessionCheckpoints.checkpoint',
             'sessionCheckpoints.picUser',
+            'sessionCheckpoints.pics.user',
         ])->find($sessionId);
 
         if (!$session) {
@@ -101,7 +109,10 @@ class SessionApiController extends ApiController
                 return $this->forbidden('Anda tidak memiliki akses ke sesi pengiriman ini.');
             }
         } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            $isAssigned = $session->sessionCheckpoints->contains('pic_user_id', $user->id);
+            $isAssigned = $session->sessionCheckpoints->contains(function ($chk) use ($user) {
+                return (string) $chk->pic_user_id === (string) $user->id
+                    || $chk->pics->contains('user_id', $user->id);
+            });
             if (!$isAssigned) {
                 return $this->forbidden('Anda tidak memiliki akses ke sesi pengiriman ini.');
             }
@@ -112,6 +123,25 @@ class SessionApiController extends ApiController
         return $this->success(
             new SessionResource($session),
             'Session details retrieved successfully.'
+        );
+    }
+
+    /**
+     * GET /api/v1/sessions/{session}/packing-list-items
+     * Retrieve valid cargo/packing list items for selection in Step 3 reports.
+     */
+    public function packingListItems(Request $request, string $sessionId): JsonResponse
+    {
+        $session = ShippingSession::find($sessionId);
+        if (!$session) {
+            return $this->notFound('Sesi pengiriman tidak ditemukan.');
+        }
+
+        $items = $this->movementService->getPackingListItemsForSession($session);
+
+        return $this->success(
+            $items,
+            'Packing list items retrieved successfully.'
         );
     }
 }

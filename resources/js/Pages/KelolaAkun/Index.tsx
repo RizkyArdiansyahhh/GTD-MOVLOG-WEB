@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Users, ShieldCheck, UserCheck, UserX, Plus, AlertCircle } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import type { PageProps } from '@/types';
 import UserStatsCard from './components/UserStatsCard';
 import UserFilters from './components/UserFilters';
@@ -367,36 +368,24 @@ export default function Index() {
                     </p>
                 </div>
             ) : (
-                <>
+                <div className="space-y-6">
                     {/* ── Header ── */}
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-                        <div>
-                            <h1
-                                className="text-2xl font-bold"
-                                style={{ color: '#06283A' }}
+                    <PageHeader
+                        title="Account Management"
+                        subtitle="Manage all user accounts including roles, status, and recent activity."
+                        actions={
+                            <Link
+                                href="/kelola-akun/tambah"
+                                className="inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-xs transition-all duration-200 hover:brightness-110 active:scale-[0.98] shrink-0 cursor-pointer bg-[#F5B800] text-[#06283A]"
                             >
-                                Account Management
-                            </h1>
-                            <p className="text-sm text-gray-500 mt-1">
-                                Manage all user accounts including roles, status, and recent activity.
-                            </p>
-                        </div>
-                        <Link
-                            href="/kelola-akun/tambah"
-                            className="flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold shadow-lg transition-all duration-200 hover:shadow-xl hover:brightness-110 active:scale-[0.98] shrink-0 cursor-pointer w-full sm:w-auto text-decoration-none"
-                            style={{
-                                height: 44,
-                                backgroundColor: '#F5B800',
-                                color: '#06283A',
-                            }}
-                        >
-                            <Plus size={18} strokeWidth={2.2} />
-                            Add New User
-                        </Link>
-                    </div>
+                                <Plus size={18} strokeWidth={2.2} />
+                                Add New User
+                            </Link>
+                        }
+                    />
 
                     {/* ── Stats Cards ── */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <UserStatsCard
                             label="Total Users"
                             value={displayStats.totalUsers.toLocaleString('en-US')}
@@ -458,7 +447,7 @@ export default function Index() {
                         totalItems={totalItems}
                         itemsPerPage={ITEMS_PER_PAGE}
                     />
-                </>
+                </div>
             )}
         </DashboardLayout>
     );

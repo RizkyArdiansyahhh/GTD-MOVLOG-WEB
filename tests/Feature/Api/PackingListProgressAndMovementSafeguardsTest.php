@@ -164,54 +164,49 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
 
         Sanctum::actingAs($this->picStep1);
 
-        // Missing packing_list_item when >1 items -> 422
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 1],
-        ])->assertStatus(422);
-
-        // Decimal on COUNT item -> 422
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => [
+        // Decimal on COUNT item via discharge-sessions -> 422 INVALID_COUNT_QUANTITY
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
+            'items' => [[
                 'packing_list_item_id' => $countItem->id,
-                'jumlah_dipindah_sesi' => 1.5,
-            ],
+                'quantity'             => 1.5,
+            ]],
         ])->assertStatus(422)
             ->assertJsonPath('error_code', 'INVALID_COUNT_QUANTITY');
 
         // Valid COUNT integer (3 units out of 2 -> 150% over 100%, shown as-is with warning!)
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key'      => 'bongkar_mv',
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
             'client_event_id' => 'evt-count-1',
-            'fields'          => [
+            'items'           => [[
                 'packing_list_item_id' => $countItem->id,
-                'jumlah_dipindah_sesi' => 3,
-            ],
-        ])->assertStatus(200);
+                'quantity'             => 3,
+            ]],
+        ])->assertStatus(201);
 
         // Valid BULK decimal (995.5 MT out of 1000 -> 99.55% >= 99.5% -> Selesai dalam toleransi!)
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key'      => 'bongkar_mv',
+        $bulkSession = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
             'client_event_id' => 'evt-bulk-1',
-            'fields'          => [
+            'items'           => [[
                 'packing_list_item_id' => $bulkItem->id,
-                'jumlah_dipindah_sesi' => 995.5,
-            ],
+                'quantity'             => 995.5,
+            ]],
+        ])->assertStatus(201);
+        $bulkSessionId = $bulkSession->json('data.id');
+        $bulkLogId = $bulkSession->json('data.items.0.id');
+
+        // Correction on BULK item via replace_items -> voids old row and inserts new row (immutable!)
+        $replaceRes = $this->patchJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions/{$bulkSessionId}/items", [
+            'base_version'  => 1,
+            'replace_items' => [[
+                'log_id'               => $bulkLogId,
+                'packing_list_item_id' => $bulkItem->id,
+                'quantity'             => 996.0,
+            ]],
         ])->assertStatus(200);
 
-        // Correction on BULK item -> voids old row and inserts new row (immutable!)
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key'      => 'bongkar_mv',
-            'client_event_id' => 'evt-bulk-2',
-            'fields'          => [
-                'packing_list_item_id' => $bulkItem->id,
-                'jumlah_dipindah_sesi' => 996.0,
-            ],
-        ])->assertStatus(200);
-
-        $this->assertEquals(1, QuantityLog::where('client_event_id', 'evt-bulk-1')->whereNotNull('voided_at')->count());
-        $this->assertEquals(1, QuantityLog::where('client_event_id', 'evt-bulk-2')->whereNull('voided_at')->count());
+        $this->assertEquals(1, QuantityLog::where('id', $bulkLogId)->whereNotNull('voided_at')->count());
+        $newBulkLogId = QuantityLog::where('id', $bulkLogId)->value('replaced_by_log_id');
+        $this->assertNotNull($newBulkLogId);
+        $this->assertEquals(1, QuantityLog::where('id', $newBulkLogId)->whereNull('voided_at')->count());
 
         // Check GET packing-list-progress formulas (mixed units, over 100%, tolerance)
         $resp = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/packing-list-progress");

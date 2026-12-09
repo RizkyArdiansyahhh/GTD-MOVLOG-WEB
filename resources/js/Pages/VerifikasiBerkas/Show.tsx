@@ -11,6 +11,7 @@ import {
     AlertCircle,
 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import type { PageProps } from '@/types';
 import type { VerificationDocument, VerificationStatus } from './types';
 import { groupDocumentsByShipment, detectFieldMismatches } from './utils/shipmentUtils';
@@ -209,42 +210,24 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                 isSubmitting={isSubmitting}
             />
 
-            {/* ──────── HEADER ──────── */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-                <div className="flex items-center gap-3 min-w-0">
-                    <button
-                        type="button"
-                        onClick={handleBack}
-                        className="w-8 h-8 shrink-0 rounded-lg bg-white border border-[#E2E8F0] text-slate-500 flex items-center justify-center hover:bg-slate-50 hover:text-slate-800 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-                        title="Back to queue"
-                    >
-                        <ArrowLeft size={15} strokeWidth={2} />
-                    </button>
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                            <h1
-                                className="text-[20px] font-semibold leading-tight"
-                                style={{ color: '#06283A' }}
-                            >
-                                {contractNumber}
-                            </h1>
-                            <span className={`text-xs font-semibold ${progressTextColor}`}>
-                                {approvedCount}/{totalCount} verified
-                            </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500">
-                            <span className="font-normal text-slate-600">{polShort}</span>
-                            <ArrowRight size={11} className="text-slate-400" />
-                            <span className="font-normal text-slate-600">{podShort}</span>
-                            <span className="text-slate-300 mx-1">•</span>
-                            <span className="text-slate-400">{shipmentGroup.customerName}</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            <div className="space-y-6">
+                {/* ──────── HEADER ──────── */}
+                <PageHeader
+                    title={contractNumber}
+                    subtitle={`${polShort} → ${podShort} • ${shipmentGroup.customerName}`}
+                    breadcrumbs={[
+                        { label: 'Document Verification', href: '/verifikasi-berkas' },
+                        { label: contractNumber },
+                    ]}
+                    badge={
+                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${progressTextColor} bg-slate-100 border border-slate-200`}>
+                            {approvedCount}/{totalCount} verified
+                        </span>
+                    }
+                />
 
-            {/* ──────── MASTER-DETAIL LAYOUT ──────── */}
-            <div className="flex flex-col lg:flex-row gap-[20px] items-stretch">
+                {/* ──────── MASTER-DETAIL LAYOUT ──────── */}
+                <div className="flex flex-col lg:flex-row gap-6 items-stretch">
                 {/* ── LEFT PANEL: Documents List ── */}
                 <div className="w-full lg:w-[58%] md:w-[45%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between">
                     <div>
@@ -334,6 +317,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                         isSubmitting={isSubmitting}
                     />
                 </div>
+            </div>
             </div>
         </DashboardLayout>
     );

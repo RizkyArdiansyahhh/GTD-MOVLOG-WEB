@@ -105,21 +105,50 @@ class SesiPekerjaTest extends TestCase
             $cp1,
             $tongkang,
             [
-                'nama_mv'       => 'MV Test',
-                'nama_tongkang' => 'Tongkang Sesi 01',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Test',
+                'nama_tongkang'         => 'Tongkang Sesi 01',
+                'kapasitas_tongkang'    => 5000,
+                'sandar_longside'       => '2026-09-02 08:00:00',
+                'status_bongkar'        => 'FINISHED',
+                'jumlah_dipindah_sesi'  => 1000,
+                'satuan'                => 'TON',
+                'barge_cast_off'        => '2026-09-02 12:00:00',
             ],
             [
-                ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/e.jpg'],
-                ['field_key' => 'foto_ciqp_approval', 'photo_url' => 'https://s3/c.jpg'],
-                ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/l.jpg'],
-                ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/b.jpg'],
+                ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
+                ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
+                ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/barge_cast_off.jpg'],
             ],
             $superAdmin->id,
             -1.2,
             116.8
         );
         $movService->completeMovementReport($session, $cp1, $tongkang);
+
+        // Populate required Step 1 general checkpoint report
+        $movService->saveGeneralCheckpointReportData(
+            $session,
+            $cp1,
+            [
+                'kesiapan_unit'              => ['Equipment (LCT/STS)', 'PBM (angkut pekerja)', 'Mother Vessel', 'Tongkang'],
+                'equipment_sts'              => ['Forklift', 'Sling (tali baja)', 'Hook', 'Fender'],
+                'status_ciqp'                => 'CLEARED',
+                'waktu_mulai_ciqp'           => now()->toIso8601String(),
+                'pbm_ke_anchorage'           => now()->toIso8601String(),
+                'instansi_ciqp'              => ['Bea Cukai', 'Imigrasi', 'Karantina', 'Syahbandar'],
+                'pbm_tiba_mother_vessel'     => now()->toIso8601String(),
+                'pbm_onboard_mother_vessel'  => now()->toIso8601String(),
+                'lokasi_discharge_equipment' => 'LCT',
+            ],
+            [
+                ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/equip.jpg'],
+                ['field_key' => 'foto_discharge_equipment', 'photo_url' => 'https://s3/discharge_eq.jpg'],
+                ['field_key' => 'foto_kargo_mv', 'photo_url' => 'https://s3/kargo_mv.jpg'],
+            ],
+            $superAdmin->id,
+            -1.2,
+            116.8
+        );
 
         // Complete Checkpoint 1 -> Checkpoint 2 auto-activates
         $completeResponse = $this->actingAs($superAdmin)->post("/sesi-pekerja/{$session->id}/stages/{$cp1->id}/complete");

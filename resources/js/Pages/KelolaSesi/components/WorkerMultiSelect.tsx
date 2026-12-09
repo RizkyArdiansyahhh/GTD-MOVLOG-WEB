@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { ChevronDown, Search, Check, X, User, Users } from 'lucide-react';
+import { ChevronDown, Search, Check, X } from 'lucide-react';
 import type { FieldWorker } from '../types';
 
 interface WorkerMultiSelectProps {
@@ -17,7 +17,7 @@ export default function WorkerMultiSelect({
     value = [],
     onChange,
     disabled = false,
-    placeholder = 'Select workers...',
+    placeholder = 'Pilih petugas lapangan...',
 }: WorkerMultiSelectProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -31,7 +31,9 @@ export default function WorkerMultiSelect({
     }, [fieldWorkers, workers]);
 
     const selectedWorkers = useMemo(() => {
-        return availableWorkers.filter((w) => value.includes(w.id));
+        return value
+            .map((id) => availableWorkers.find((w) => w.id === id))
+            .filter((w): w is FieldWorker => Boolean(w));
     }, [availableWorkers, value]);
 
     const filteredWorkers = useMemo(() => {
@@ -40,7 +42,8 @@ export default function WorkerMultiSelect({
         return availableWorkers.filter(
             (w) =>
                 w.name.toLowerCase().includes(q) ||
-                (w.email && w.email.toLowerCase().includes(q))
+                (w.email && w.email.toLowerCase().includes(q)) ||
+                (w.phone && w.phone.toLowerCase().includes(q))
         );
     }, [availableWorkers, searchQuery]);
 
@@ -68,119 +71,121 @@ export default function WorkerMultiSelect({
         }
     };
 
-    const removeWorker = (workerId: string) => {
+    const removeWorker = (workerId: string, e: React.MouseEvent) => {
+        e.stopPropagation();
         onChange(value.filter((id) => id !== workerId));
     };
 
     return (
         <div ref={containerRef} className="relative w-full">
-            {/* Trigger */}
-            <button
-                type="button"
-                disabled={disabled}
-                onClick={() => setIsOpen((prev) => !prev)}
-                className={`w-full px-3 py-2.5 bg-white border rounded-xl text-sm text-left flex items-center justify-between transition-all focus:outline-none focus:ring-2 focus:ring-[#F5B800] ${
-                    isOpen ? 'border-[#F5B800] ring-2 ring-[#F5B800]' : 'border-[#E2E8F0]'
-                } ${disabled ? 'bg-slate-50 cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-slate-300'}`}
+            <div
+                onClick={() => {
+                    if (!disabled) setIsOpen((prev) => !prev);
+                }}
+                className={`min-h-[42px] w-full px-3.5 py-2 border rounded-xl text-sm flex items-center justify-between gap-2 transition-all ${
+                    disabled
+                        ? 'bg-slate-50 border-slate-200/80 cursor-not-allowed'
+                        : isOpen
+                        ? 'bg-white border-[#06283A] ring-2 ring-[#06283A]/10 cursor-pointer'
+                        : 'bg-[#F8FAFC] border-slate-200 hover:border-slate-300 cursor-pointer'
+                }`}
             >
-                {selectedWorkers.length > 0 ? (
-                    <div className="flex items-center gap-1.5 flex-wrap min-w-0 pr-2">
-                        <Users size={14} className="text-slate-400 shrink-0" />
-                        <span className="text-[#06283A] font-medium">
-                            {selectedWorkers.length} workers selected
-                        </span>
-                    </div>
-                ) : (
-                    <span className="text-slate-400 truncate">{placeholder}</span>
-                )}
-                <ChevronDown
-                    size={18}
-                    className={`text-slate-400 shrink-0 ml-2 transition-transform duration-200 ${
-                        isOpen ? 'rotate-180 text-[#06283A]' : ''
-                    }`}
-                />
-            </button>
-
-            {/* Selected chips */}
-            {selectedWorkers.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                    {selectedWorkers.map((w) => (
-                        <span
-                            key={w.id}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200/60 text-xs font-medium text-[#06283A]"
-                        >
-                            {w.name}
-                            {!disabled && (
-                                <button
-                                    type="button"
-                                    onClick={() => removeWorker(w.id)}
-                                    className="text-slate-400 hover:text-red-500 transition-colors"
-                                >
-                                    <X size={12} />
-                                </button>
-                            )}
-                        </span>
-                    ))}
+                <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                    {selectedWorkers.length > 0 ? (
+                        selectedWorkers.map((worker) => (
+                            <span
+                                key={worker.id}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-[#06283A] border border-slate-200 shadow-2xs"
+                            >
+                                <span className="truncate max-w-[180px]">{worker.name}</span>
+                                {!disabled && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => removeWorker(worker.id, e)}
+                                        className="rounded p-0.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                                        title="Hapus petugas"
+                                    >
+                                        <X size={12} />
+                                    </button>
+                                )}
+                            </span>
+                        ))
+                    ) : (
+                        <span className="text-slate-400 text-sm">{placeholder}</span>
+                    )}
                 </div>
-            )}
 
-            {/* Dropdown */}
+                {!disabled && (
+                    <ChevronDown
+                        size={16}
+                        className={`text-slate-400 shrink-0 transition-transform duration-150 ${
+                            isOpen ? 'rotate-180 text-[#06283A]' : ''
+                        }`}
+                    />
+                )}
+            </div>
+
             {isOpen && (
                 <div className="absolute z-50 left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden">
-                    <div className="p-2 border-b border-slate-100 bg-slate-50/70 flex items-center gap-2">
-                        <Search size={16} className="text-slate-400 ml-2 shrink-0" />
+                    <div className="p-2.5 border-b border-slate-100 bg-slate-50/70 flex items-center gap-2">
+                        <Search size={14} className="text-slate-400 ml-1.5 shrink-0" />
                         <input
                             ref={searchInputRef}
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search workers..."
-                            className="w-full py-1.5 pr-2 bg-transparent text-xs text-[#06283A] placeholder:text-slate-400 focus:outline-none"
+                            placeholder="Cari nama atau email petugas..."
+                            className="w-full py-1 pr-2 bg-transparent text-xs text-[#06283A] placeholder:text-slate-400 focus:outline-none"
                         />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery('')}
+                                className="text-slate-400 hover:text-slate-600 p-0.5"
+                            >
+                                <X size={13} />
+                            </button>
+                        )}
                     </div>
 
-                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-50">
                         {filteredWorkers.length === 0 ? (
                             <div className="p-4 text-center text-xs text-slate-400">
-                                No workers found
+                                Tidak ada petugas yang cocok.
                             </div>
                         ) : (
                             filteredWorkers.map((worker) => {
                                 const isSelected = value.includes(worker.id);
+
                                 return (
                                     <button
                                         key={worker.id}
                                         type="button"
                                         onClick={() => toggleWorker(worker.id)}
-                                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between transition-colors hover:bg-amber-50/60 ${
-                                            isSelected ? 'bg-amber-50/80' : ''
+                                        className={`w-full text-left px-4 py-2.5 flex items-center justify-between transition-colors hover:bg-slate-50 ${
+                                            isSelected ? 'bg-slate-50/80' : ''
                                         }`}
                                     >
-                                        <div className="flex items-center gap-3 min-w-0 pr-2">
-                                            <div className="w-7 h-7 rounded-full bg-amber-100 border border-amber-300/50 flex items-center justify-center text-[#06283A] font-bold text-[10px] shrink-0">
-                                                {worker.name
-                                                    .split(' ')
-                                                    .map((n) => n[0])
-                                                    .slice(0, 2)
-                                                    .join('')
-                                                    .toUpperCase() || <User size={12} />}
-                                            </div>
-                                            <div className="flex flex-col min-w-0">
-                                                <span className="text-sm font-medium text-[#06283A] truncate">
-                                                    {worker.name}
-                                                </span>
-                                                {worker.email && (
-                                                    <span className="text-[11px] text-slate-500 truncate">
-                                                        {worker.email}
-                                                    </span>
-                                                )}
-                                            </div>
+                                        <div className="min-w-0 pr-3">
+                                            <span className="text-xs font-semibold text-[#06283A] truncate block">
+                                                {worker.name}
+                                            </span>
+                                            {worker.email && (
+                                                <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                                                    {worker.email}
+                                                </p>
+                                            )}
                                         </div>
-                                        {isSelected && (
-                                            <div className="w-5 h-5 rounded bg-[#F5B800] flex items-center justify-center shrink-0">
-                                                <Check size={13} className="text-white" strokeWidth={3} />
-                                            </div>
-                                        )}
+
+                                        <div
+                                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                                isSelected
+                                                    ? 'bg-[#06283A] border-[#06283A] text-white'
+                                                    : 'border-slate-300 bg-white'
+                                            }`}
+                                        >
+                                            {isSelected && <Check size={11} strokeWidth={3} />}
+                                        </div>
                                     </button>
                                 );
                             })

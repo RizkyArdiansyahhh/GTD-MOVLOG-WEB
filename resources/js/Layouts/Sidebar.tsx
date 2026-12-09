@@ -3,13 +3,11 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     LayoutDashboard,
     Users,
-    PackageSearch,
     MapPin,
     ClipboardList,
     FileUp,
     FileCheck2,
     BarChart3,
-    FileSpreadsheet,
     LifeBuoy,
     BookOpen,
     X,
@@ -26,21 +24,12 @@ interface MenuItem {
     label: string;
     href: string;
     routeName?: string;
+    activeMatchPrefixes?: string[];
     icon: React.ElementType;
     badge?: string | number;
     roles?: string[];
 }
 
-const menuItems: MenuItem[] = [
-    { label: 'Dashboard', href: '/', routeName: 'dashboard', icon: LayoutDashboard },
-    { label: 'Kelola Akun', href: '/kelola-akun', routeName: 'kelola-akun', icon: Users, roles: ['super-admin'] },
-    { label: 'Monitoring Barang', href: '/monitoring-barang', icon: PackageSearch },
-    { label: 'Monitoring Checkpoint', href: '/monitoring-checkpoint', icon: MapPin },
-    { label: 'Kelola Sesi Pekerja', href: '/sesi-pekerja', routeName: 'sesi-pekerja', icon: ClipboardList, roles: ['super-admin', 'staff'] },
-    { label: 'Submit Dokumen', href: '/submit-berkas', routeName: 'submit-berkas.index', icon: FileUp, roles: ['super-admin', 'staff'] },
-    { label: 'Verifikasi Dokumen', href: '/verifikasi-berkas', routeName: 'verifikasi-berkas', icon: FileCheck2, roles: ['supervisor'] },
-    { label: 'Laporan', href: '/laporan', icon: BarChart3 },
-];
 interface MenuSection {
     title: string;
     items: MenuItem[];
@@ -48,37 +37,37 @@ interface MenuSection {
 
 const menuSections: MenuSection[] = [
     {
-        title: 'Main Menu',
+        title: 'Main',
         items: [
             { label: 'Dashboard', href: '/', routeName: 'dashboard', icon: LayoutDashboard },
         ],
     },
     {
-        title: 'Operations',
+        title: 'Shipment Workflow',
         items: [
-            { label: 'Worker Sessions', href: '/sesi-pekerja', routeName: 'kelola-sesi', icon: ClipboardList, roles: ['super-admin'] },
-            { label: 'Cargo Monitoring', href: '/monitoring-barang', icon: PackageSearch },
-            { label: 'Checkpoint Monitoring', href: '/monitoring-checkpoint', icon: MapPin },
-        ],
-    },
-    {
-        title: 'Documents & Reports',
-        items: [
-            { label: 'Submit Documents', href: '/submit-berkas', routeName: 'submit-berkas.index', icon: FileUp, roles: ['super-admin', 'staff'] },
+            { label: 'Create Shipment', href: '/submit-berkas', routeName: 'submit-berkas.index', icon: FileUp, roles: ['super-admin', 'staff'] },
             { label: 'Verify Documents', href: '/verifikasi-berkas', routeName: 'verifikasi-berkas', icon: FileCheck2, roles: ['supervisor'] },
+            {
+                label: 'Assign PIC',
+                href: '/sesi-pekerja',
+                routeName: 'kelola-sesi',
+                activeMatchPrefixes: ['/sesi-pekerja', '/kelola-sesi'],
+                icon: ClipboardList,
+                roles: ['super-admin', 'staff'],
+            },
+            {
+                label: 'Monitoring',
+                href: '/monitoring-checkpoint',
+                activeMatchPrefixes: ['/monitoring-checkpoint', '/monitoring-barang'],
+                icon: MapPin,
+            },
             { label: 'Reports', href: '/laporan', icon: BarChart3 },
         ],
     },
     {
-        title: 'Configuration',
+        title: 'System',
         items: [
-            { label: 'Report Templates', href: '/template-laporan', routeName: 'template-laporan.index', icon: FileSpreadsheet, roles: ['super-admin'] },
             { label: 'Account Management', href: '/kelola-akun', routeName: 'kelola-akun', icon: Users, roles: ['super-admin'] },
-        ],
-    },
-    {
-        title: 'Support',
-        items: [
             { label: 'Help Center', href: '/pusat-bantuan', routeName: 'pusat-bantuan', icon: LifeBuoy },
             { label: 'System Guide', href: '/panduan', routeName: 'panduan', icon: BookOpen },
         ],
@@ -101,6 +90,7 @@ export default function Sidebar({
     const page = usePage<PageProps>();
     const currentPath = page.url;
     const authUser = page.props.auth?.user;
+    const unassignedPicCount = Number(page.props.alerts?.unassigned_pic_sessions_count ?? 0);
 
     // Get active user roles (normalized to lowercase)
     const userRoles = useMemo(() => {
@@ -128,8 +118,17 @@ export default function Sidebar({
     };
 
     const isActive = (href: string) => {
-        if (href === '/') return currentPath === '/';
-        return currentPath === href || currentPath.startsWith(href + '/');
+        let normalizedHref = href;
+        if (href.startsWith('http://') || href.startsWith('https://')) {
+            try {
+                normalizedHref = new URL(href).pathname;
+            } catch {
+                normalizedHref = href;
+            }
+        }
+        const cleanCurrentPath = currentPath.split('?')[0];
+        if (normalizedHref === '/') return cleanCurrentPath === '/';
+        return cleanCurrentPath === normalizedHref || cleanCurrentPath.startsWith(normalizedHref + '/');
     };
 
     // Render inner sidebar content
@@ -208,8 +207,15 @@ export default function Sidebar({
 
                             {validItems.map((item) => {
                                 const targetHref = getItemHref(item);
-                                const active = isActive(item.href) || (targetHref !== item.href && isActive(targetHref));
+                                const active =
+                                    isActive(item.href) ||
+                                    (targetHref !== item.href && isActive(targetHref)) ||
+                                    (item.activeMatchPrefixes?.some((prefix) => isActive(prefix)) ?? false);
                                 const Icon = item.icon;
+                                const badgeValue =
+                                    item.routeName === 'kelola-sesi' && unassignedPicCount > 0
+                                        ? unassignedPicCount
+                                        : item.badge;
 
                                 return (
                                     <Link
@@ -224,24 +230,42 @@ export default function Sidebar({
                                             }`}
                                     >
                                         <div className={`flex items-center gap-3 min-w-0 ${collapsed ? 'justify-center' : ''}`}>
-                                            <Icon
-                                                size={19}
-                                                strokeWidth={active ? 2.0 : 1.8}
-                                                className={
-                                                    active
-                                                        ? 'text-white shrink-0'
-                                                        : 'text-gray-400 group-hover:text-gray-700 shrink-0 transition-colors'
-                                                }
-                                            />
+                                            <div className="relative shrink-0">
+                                                <Icon
+                                                    size={19}
+                                                    strokeWidth={active ? 2.0 : 1.8}
+                                                    className={
+                                                        active
+                                                            ? 'text-white shrink-0'
+                                                            : 'text-gray-400 group-hover:text-gray-700 shrink-0 transition-colors'
+                                                    }
+                                                />
+                                                {collapsed && badgeValue && (
+                                                    <span
+                                                        className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ${
+                                                            active
+                                                                ? 'bg-white ring-[#0F172A]'
+                                                                : 'bg-[#0F172A] ring-white'
+                                                        }`}
+                                                        aria-label={`${badgeValue} task menunggu`}
+                                                    />
+                                                )}
+                                            </div>
                                             {!collapsed && (
                                                 <span className="truncate">{item.label}</span>
                                             )}
                                         </div>
 
-                                        {!collapsed && item.badge && (
-                                            <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${active ? 'bg-amber-400 text-gray-900' : 'bg-gray-100 text-gray-700'
-                                                }`}>
-                                                {item.badge}
+                                        {!collapsed && badgeValue && (
+                                            <span
+                                                title={`${badgeValue} sesi belum lengkap penugasan PIC`}
+                                                className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-semibold rounded-full ${
+                                                    active
+                                                        ? 'bg-white text-[#0F172A]'
+                                                        : 'bg-zinc-900 text-white'
+                                                }`}
+                                            >
+                                                {badgeValue}
                                             </span>
                                         )}
                                     </Link>

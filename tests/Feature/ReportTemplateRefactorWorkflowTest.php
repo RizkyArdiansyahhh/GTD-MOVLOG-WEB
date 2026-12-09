@@ -109,8 +109,8 @@ class ReportTemplateRefactorWorkflowTest extends TestCase
         $activeCount = TemplateField::where('is_active', true)->count();
         $inactiveCount = TemplateField::where('is_active', false)->count();
 
-        $this->assertSame(63, $activeCount, "Expected exactly 63 active template fields per spec, got {$activeCount}");
-        $this->assertSame(6, $inactiveCount, "Expected exactly 6 inactive template fields, got {$inactiveCount}");
+        $this->assertSame(52, $activeCount, "Expected exactly 52 active template fields per spec (after discharge_sessions deprecation), got {$activeCount}");
+        $this->assertSame(17, $inactiveCount, "Expected exactly 17 inactive template fields (6 legacy + 11 bongkar_mv/discharge_port), got {$inactiveCount}");
 
         // Check legacy deactivations with replaced_by references
         $legacyMv = TemplateField::where('field_key', 'nama_mv')->first();
@@ -144,9 +144,9 @@ class ReportTemplateRefactorWorkflowTest extends TestCase
         $this->assertContains('ciqp', $actionKeys);
         $this->assertContains('perjalanan_pbm', $actionKeys);
         $this->assertContains('sandar_longside', $actionKeys);
-        $this->assertContains('bongkar_mv', $actionKeys);
         $this->assertContains('lashing', $actionKeys);
         $this->assertContains('cast_off', $actionKeys);
+        $this->assertNotContains('bongkar_mv', $actionKeys);
 
         // Validate action metadata
         $persiapan = collect($snapshot['actions'])->firstWhere('key', 'persiapan_kapal');

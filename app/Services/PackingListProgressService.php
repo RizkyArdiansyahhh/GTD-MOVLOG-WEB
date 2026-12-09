@@ -13,6 +13,7 @@ use App\Models\PackingListItem;
 use App\Models\QuantityLog;
 use App\Models\Report;
 use App\Models\SessionCheckpoint;
+use App\Models\SessionUnit;
 use App\Models\ShippingSession;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -236,6 +237,12 @@ class PackingListProgressService
             return ['log' => null, 'warnings' => []];
         }
 
+        // Single source of truth (discharge_sessions): disable quantity_logs creation
+        // from legacy report fields in bongkar_mv / discharge_port to prevent double counting.
+        if (in_array($detectedFieldKey, ['jumlah_dipindah_sesi', 'jumlah_didischarge_sesi'], true)) {
+            return ['log' => null, 'warnings' => []];
+        }
+
         $activeItems = PackingListItem::where('shipping_session_id', $session->id)
             ->where('is_active', true)
             ->orderBy('line_no')
@@ -441,6 +448,81 @@ class PackingListProgressService
             $itemRows[] = $row;
             if ($item->is_active) {
                 $activeForOverall[] = $row;
+            }
+        }
+
+        // Fallback to session_units (matches MovementService::getPackingListItemsForSession used by mobile)
+        if ($items->isEmpty()) {
+            $sessionUnits = SessionUnit::where('shipping_session_id', $session->id)->get();
+            if ($sessionUnits->isNotEmpty()) {
+                $unitLabel = trim((string) ($session->unit ?? 'UNIT')) ?: 'UNIT';
+                $measureType = $this->inferMeasureType($unitLabel, null);
+                $unlinkedDone = (float) QuantityLog::where('shipping_session_id', $session->id)
+                    ->where('session_checkpoint_id', $checkpoint->id)
+                    ->whereNull('voided_at')
+                    ->whereNull('packing_list_item_id')
+                    ->sum('quantity');
+
+                if ($unlinkedDone <= 0) {
+                    $stageQtyField = match ($sequence) {
+                        1 => 'jumlah_dipindah_sesi',
+                        2 => 'jumlah_didischarge_sesi',
+                        3 => 'quantity_moved',
+                        4 => 'jumlah_diterima',
+                        default => null,
+                    };
+                    $reportsAtCp = Report::where('session_checkpoint_id', $checkpoint->id)
+                        ->whereNotNull('movement_id')
+                        ->with('values.templateField')
+                        ->get();
+                    foreach ($reportsAtCp as $rep) {
+                        $valQty = null;
+                        if ($stageQtyField !== null) {
+                            $matchedVal = $rep->values->first(
+                                fn ($v) => ($v->field_key ?? $v->templateField?->field_key) === $stageQtyField
+                            );
+                            if ($matchedVal && is_numeric($matchedVal->value)) {
+                                $valQty = (float) $matchedVal->value;
+                            }
+                        }
+                        if ($valQty === null && $rep->moved_quantity !== null && (float) $rep->moved_quantity > 0) {
+                            $valQty = (float) $rep->moved_quantity;
+                        }
+                        if ($valQty !== null && $valQty > 0) {
+                            $unlinkedDone += $valQty;
+                        }
+                    }
+                }
+
+                foreach ($sessionUnits as $idx => $u) {
+                    $total = (float) $u->quantity;
+                    $done = ($sessionUnits->count() === 1) ? $unlinkedDone : 0.0;
+                    $remaining = max($total - $done, 0.0);
+                    $percent = $total > 0 ? round(($done / $total) * 100.0, 2) : 0.0;
+                    $isOver100 = $percent > 100.0;
+                    $isWithinTolerance = $percent >= (100.0 - $tolerance) && !$isOver100;
+
+                    $row = [
+                        'id'                    => (string) $u->id,
+                        'line_no'               => $idx + 1,
+                        'item_name'             => $u->unit_name,
+                        'measure_type'          => $measureType,
+                        'unit'                  => $unitLabel,
+                        'is_active'             => true,
+                        'total_quantity'        => round($total, 3),
+                        'done_quantity'         => round($done, 3),
+                        'remaining_quantity'    => round($remaining, 3),
+                        'percentage'            => $percent,
+                        'is_over_100'           => $isOver100,
+                        'is_within_tolerance'   => $isWithinTolerance,
+                        'status_badge'          => $this->resolveStatusBadge($percent, $tolerance),
+                        'exceeds_previous_step' => false,
+                        'previous_step_done'    => null,
+                    ];
+
+                    $itemRows[] = $row;
+                    $activeForOverall[] = $row;
+                }
             }
         }
 
@@ -758,6 +840,61 @@ class PackingListProgressService
                 ];
             }
             $unitsByMovement[$mid][$normUnit]['quantity'] += (float) $log->quantity;
+        }
+
+        // Fallback when no QuantityLogs exist (e.g. session without packing_list_items):
+        // derive reported quantity from the movement's Report field values / moved_quantity.
+        $stageQtyField = match ($sequence) {
+            1 => 'jumlah_dipindah_sesi',
+            2 => 'jumlah_didischarge_sesi',
+            3 => 'quantity_moved',
+            4 => 'jumlah_diterima',
+            default => null,
+        };
+        $movementIdsWithoutLogs = $movements
+            ->pluck('id')
+            ->map(fn ($id) => (string) $id)
+            ->filter(fn ($mid) => empty($unitsByMovement[$mid]))
+            ->values()
+            ->all();
+        if (!empty($movementIdsWithoutLogs)) {
+            $fallbackReports = Report::where('session_checkpoint_id', $checkpoint->id)
+                ->whereIn('movement_id', $movementIdsWithoutLogs)
+                ->with('values.templateField')
+                ->get()
+                ->keyBy(fn ($r) => (string) $r->movement_id);
+
+            foreach ($movements as $mov) {
+                $mid = (string) $mov->id;
+                if (!empty($unitsByMovement[$mid])) {
+                    continue;
+                }
+                $rep = $fallbackReports->get($mid);
+                if (!$rep) {
+                    continue;
+                }
+                $valQty = null;
+                if ($stageQtyField !== null) {
+                    $matchedVal = $rep->values->first(
+                        fn ($v) => ($v->field_key ?? $v->templateField?->field_key) === $stageQtyField
+                    );
+                    if ($matchedVal && is_numeric($matchedVal->value)) {
+                        $valQty = (float) $matchedVal->value;
+                    }
+                }
+                if ($valQty === null && $rep->moved_quantity !== null && (float) $rep->moved_quantity > 0) {
+                    $valQty = (float) $rep->moved_quantity;
+                }
+                if ($valQty !== null && $valQty > 0) {
+                    $displayUnit = trim((string) ($mov->allocated_unit ?: ($session->unit ?? 'UNIT'))) ?: 'UNIT';
+                    $normUnit = $this->normalizeUnit($displayUnit) ?? strtoupper($displayUnit);
+                    $unitsByMovement[$mid][$normUnit] = [
+                        'unit'            => $displayUnit,
+                        'normalized_unit' => $normUnit,
+                        'quantity'        => $valQty,
+                    ];
+                }
+            }
         }
 
         // Precompute sum of child truck logs grouped by [parent_movement_id][norm_unit]

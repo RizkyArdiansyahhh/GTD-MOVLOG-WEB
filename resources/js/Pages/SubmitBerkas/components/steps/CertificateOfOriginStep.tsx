@@ -7,10 +7,10 @@ import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
-import { MOCK_COO_DATA, MOCK_COO_PDF } from '../../constants/mockData';
+import { MOCK_COO_DATA, MOCK_COO_BULK_DATA, MOCK_COO_PDF } from '../../constants/mockData';
 import type { CertificateOfOriginData, CooCargoItem, PdfFile } from '../../types/SubmitBerkas';
 
-const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
+const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
 
 /** ID tipe dokumen untuk Surat Keterangan Asal (SKA/COO) di database */
 const DOCUMENT_TYPE_ID_COO = "4";
@@ -267,6 +267,7 @@ export function CertificateOfOriginStep() {
                 )}
 
                 {!isReadOnly && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <button
                     type="button"
                     onClick={() => {
@@ -288,8 +289,32 @@ export function CertificateOfOriginStep() {
                         cursor: 'pointer',
                     }}
                 >
-                    Isi Data Contoh
+                    Isi Data Contoh (Alat Berat)
                 </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setData(MOCK_COO_BULK_DATA);
+                        setPdf(MOCK_COO_PDF);
+                    }}
+                    style={{
+                        alignSelf: 'flex-start',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px dashed #047857',
+                        background: '#ECFDF5',
+                        color: '#047857',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                    }}
+                >
+                    Isi Data Contoh (Bulk / Batu Bara)
+                </button>
+                </div>
                 )}
 
                 {/* Document Detail */}

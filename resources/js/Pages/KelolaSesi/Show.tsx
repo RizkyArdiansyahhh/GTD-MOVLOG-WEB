@@ -3,9 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
-import PackingListProgressCard from '@/Components/PackingListProgressCard';
 import type { WorkSession, FieldWorker, SessionStage } from './types';
-import { STAGE_LABELS } from './types';
 import { mockWorkSessions, mockFieldWorkers } from './mockData';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 
@@ -398,16 +396,6 @@ export default function KelolaSesiShow({
 
     const stages = useMemo(() => session?.stages || [], [session?.stages]);
     const isSessionDelivered = session?.status === 'delivered' || session?.status === 'selesai';
-
-    const defaultProgressStageId = useMemo(() => {
-        const active = stages.find((s) => s.status === 'aktif');
-        return active?.id ?? stages[0]?.id ?? '';
-    }, [stages]);
-    const [selectedProgressStageId, setSelectedProgressStageId] = useState<string>('');
-    const activeProgressStage = useMemo(() => {
-        const targetId = selectedProgressStageId || defaultProgressStageId;
-        return stages.find((s) => s.id === targetId) ?? stages[0] ?? null;
-    }, [stages, selectedProgressStageId, defaultProgressStageId]);
 
     // Inline row editing state (Multi-PIC: index 0 = PIC Utama, sisanya = Pendamping)
     const [editingStageId, setEditingStageId] = useState<string | null>(null);
@@ -1034,45 +1022,6 @@ export default function KelolaSesiShow({
                         </div>
                     </div>
                 </div>
-
-                {/* ── Progress Packing List per Tahap (Step 1–4) ── */}
-                {stages.some((st) => Boolean(st.packing_list_progress)) && (
-                    <div className="space-y-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            {stages.map((st) => {
-                                const isSelected = activeProgressStage?.id === st.id;
-                                const stageLabel =
-                                    st.stage_name ||
-                                    STAGE_LABELS[st.stage_type] ||
-                                    `Tahap ${st.stage_order}`;
-                                const pct = st.packing_list_progress?.overall?.percentage ?? 0;
-
-                                return (
-                                    <button
-                                        key={`pl-tab-${st.id}`}
-                                        type="button"
-                                        onClick={() => setSelectedProgressStageId(st.id)}
-                                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                                            isSelected
-                                                ? 'bg-[#06283A] text-white border-[#06283A]'
-                                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                        }`}
-                                    >
-                                        Tahap {st.stage_order}: {stageLabel} ({Math.round(pct)}%)
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        {activeProgressStage?.packing_list_progress && (
-                            <PackingListProgressCard
-                                progress={activeProgressStage.packing_list_progress}
-                                sessionId={session.id}
-                                canEditAllocation={canEditAllocation}
-                            />
-                        )}
-                    </div>
-                )}
             </div>
         </DashboardLayout>
     );

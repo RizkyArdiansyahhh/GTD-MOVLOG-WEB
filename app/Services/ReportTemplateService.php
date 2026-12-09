@@ -179,8 +179,7 @@ class ReportTemplateService extends BaseService
      */
     protected function syncTemplateFields(ReportTemplate $template, array $fields): void
     {
-        // Recreate all fields cleanly in order
-        $template->templateFields()->delete();
+        $retainedKeys = [];
 
         foreach ($fields as $index => $field) {
             $fieldName = trim($field['field_name']);
@@ -189,17 +188,31 @@ class ReportTemplateService extends BaseService
                 : Str::snake($fieldName);
 
             $label = !empty($field['label']) ? trim($field['label']) : $fieldName;
+            $retainedKeys[] = $fieldKey;
 
-            TemplateField::create([
-                'template_id' => $template->id,
-                'field_key'   => $fieldKey,
-                'field_name'  => $fieldName,
-                'label'       => $label,
-                'field_type'  => $field['field_type'],
-                'required'    => (bool) ($field['required'] ?? false),
-                'options'     => !empty($field['options']) ? array_values($field['options']) : null,
-                'sort_order'  => (int) ($field['sort_order'] ?? ($index + 1)),
-            ]);
+            TemplateField::updateOrCreate(
+                [
+                    'template_id' => $template->id,
+                    'field_key'   => $fieldKey,
+                ],
+                [
+                    'field_name' => $fieldName,
+                    'label'      => $label,
+                    'field_type' => $field['field_type'],
+                    'required'   => (bool) ($field['required'] ?? false),
+                    'is_required'=> (bool) ($field['required'] ?? false),
+                    'options'    => !empty($field['options']) ? array_values($field['options']) : null,
+                    'sort_order' => (int) ($field['sort_order'] ?? ($index + 1)),
+                    'is_active'  => true,
+                ]
+            );
+        }
+
+        // Soft-deactivate omitted fields instead of deleting rows, preserving historical report_values & snapshots
+        if (!empty($retainedKeys)) {
+            $template->templateFields()
+                ->whereNotIn('field_key', $retainedKeys)
+                ->update(['is_active' => false]);
         }
     }
 }

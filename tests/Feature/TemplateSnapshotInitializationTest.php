@@ -96,8 +96,8 @@ class TemplateSnapshotInitializationTest extends TestCase
         // 4. Verify Step 1 (Kapal) snapshot contents
         $step1Snapshot = $checkpoints[0]->template_snapshot;
         $this->assertEquals('Laporan STS (Bongkar MV ke Tongkang)', $step1Snapshot['template_name']);
-        $this->assertCount(21, $step1Snapshot['fields']); // 21 operational template fields (incl. packing_list_item)
-        $this->assertCount(8, $step1Snapshot['photo_slots']); // 8 photo slots in STS template
+        $this->assertCount(16, $step1Snapshot['fields']); // 16 active operational fields (5 bongkar_mv fields replaced by discharge_sessions)
+        $this->assertCount(7, $step1Snapshot['photo_slots']); // 7 active photo slots (foto_progress_bongkar replaced by discharge_sessions)
 
         // 5. Verify Step 3 (Trucking) snapshot contents
         $step3Snapshot = $checkpoints[2]->template_snapshot;
@@ -126,7 +126,7 @@ class TemplateSnapshotInitializationTest extends TestCase
             ->firstOrFail();
 
         $originalFieldCount = count($cpA->template_snapshot['fields']);
-        $this->assertEquals(21, $originalFieldCount);
+        $this->assertEquals(16, $originalFieldCount);
 
         // 2. Mutate master template by adding a new field
         $masterTemplate = ReportTemplate::where('name', 'Laporan STS (Bongkar MV ke Tongkang)')->firstOrFail();
@@ -142,7 +142,7 @@ class TemplateSnapshotInitializationTest extends TestCase
 
         // 3. Verify Session A's snapshot remains unchanged (Immutable)
         $cpA->refresh();
-        $this->assertCount(21, $cpA->template_snapshot['fields']);
+        $this->assertCount(16, $cpA->template_snapshot['fields']);
         $fieldKeysA = collect($cpA->template_snapshot['fields'])->pluck('field_key')->toArray();
         $this->assertNotContains('catatan_cuaca', $fieldKeysA);
 
@@ -163,7 +163,7 @@ class TemplateSnapshotInitializationTest extends TestCase
             ->whereHas('checkpoint', fn ($q) => $q->where('name', 'Kapal'))
             ->firstOrFail();
 
-        $this->assertCount(22, $cpB->template_snapshot['fields']);
+        $this->assertCount(17, $cpB->template_snapshot['fields']);
         $fieldKeysB = collect($cpB->template_snapshot['fields'])->pluck('field_key')->toArray();
         $this->assertContains('catatan_cuaca', $fieldKeysB);
     }

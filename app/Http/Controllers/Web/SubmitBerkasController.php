@@ -33,14 +33,23 @@ class SubmitBerkasController extends Controller
     public function storeCustomer(Request $request)
     {
         $validated = $request->validate([
-            'company_name' => 'required|string|max:255',
-            'address'      => 'nullable|string',
-            'phone'        => 'nullable|string|min:10|max:15',
-            'email'        => 'nullable|email|max:255',
-            'pic_name'     => 'nullable|string|max:255',
+            'company_name' => 'required|string|min:3|max:255',
+            'pic_name'     => 'required|string|min:2|max:255',
+            'phone'        => ['required', 'string', 'min:10', 'max:15', 'regex:/^[0-9+\-\s()]+$/'],
+            'email'        => 'required|email|max:255',
+            'address'      => 'required|string|min:5|max:500',
         ], [
-            'phone.min' => 'Nomor HP minimal 10 karakter.',
-            'phone.max' => 'Nomor HP maksimal 15 karakter.',
+            'company_name.required' => 'Nama perusahaan wajib diisi.',
+            'company_name.min'      => 'Nama perusahaan minimal 3 karakter.',
+            'pic_name.required'     => 'Nama PIC wajib diisi.',
+            'phone.required'        => 'Nomor telepon wajib diisi.',
+            'phone.min'             => 'Nomor telepon minimal 10 karakter.',
+            'phone.max'             => 'Nomor telepon maksimal 15 karakter.',
+            'phone.regex'           => 'Nomor telepon hanya boleh berisi angka.',
+            'email.required'        => 'Email perusahaan wajib diisi.',
+            'email.email'           => 'Format email tidak valid.',
+            'address.required'      => 'Alamat lengkap wajib diisi.',
+            'address.min'           => 'Alamat lengkap minimal 5 karakter.',
         ]);
 
         $customer = Customer::create($validated);

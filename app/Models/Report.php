@@ -31,6 +31,15 @@ class Report extends Model
         'scope',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function (Report $report) {
+            if (empty($report->scope)) {
+                $report->scope = empty($report->movement_id) ? 'CHECKPOINT' : 'MOVEMENT';
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
@@ -105,6 +114,13 @@ class Report extends Model
     {
         return $this->hasMany(
             DischargeProgressLog::class
+        );
+    }
+
+    public function dischargeSessions(): HasMany
+    {
+        return $this->hasMany(
+            DischargeSession::class
         );
     }
 }

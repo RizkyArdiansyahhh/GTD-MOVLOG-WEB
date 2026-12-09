@@ -30,7 +30,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     };
 
     return (
-        <div className="min-h-screen bg-[#F5F7FC] flex text-gray-800 font-sans antialiased">
+        <div className="min-h-screen bg-[#FAFAFA] flex text-gray-800 font-sans antialiased">
             {/* -- Left Fixed Desktop Sidebar & Mobile Drawer -- */}
             <Sidebar
                 isOpen={sidebarOpen}
@@ -54,7 +54,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                 />
 
                 {/* Main Page Viewport Container */}
-                <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-x-hidden min-h-[calc(100vh-64px)] max-w-[1600px] w-full mx-auto">
+                <main className="flex-1 px-4 sm:px-6 lg:px-8 py-4 sm:py-5 overflow-x-hidden min-h-[calc(100vh-64px)] max-w-[1600px] w-full mx-auto">
                     {children}
                 </main>
             </div>

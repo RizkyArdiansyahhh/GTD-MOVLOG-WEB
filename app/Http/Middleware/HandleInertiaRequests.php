@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Enums\ShippingSessionStatus;
+use App\Enums\UserRole;
+use App\Models\ShippingSession;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -69,6 +72,16 @@ class HandleInertiaRequests extends Middleware
                     'created_at_human' => $n->created_at?->diffForHumans(),
                 ]),
             ] : null,
+            'alerts' => fn () => $user && ($user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole(UserRole::Staff->value))
+                ? [
+                    'unassigned_pic_sessions_count' => ShippingSession::where('status', '!=', ShippingSessionStatus::DELIVERED->value)
+                        ->whereHas('sessionCheckpoints', function ($q) {
+                            $q->whereNull('pic_user_id')
+                                ->whereDoesntHave('pics');
+                        })
+                        ->count(),
+                ]
+                : null,
             'ziggy' => fn () => [
                 ...(new \Tighten\Ziggy\Ziggy)->toArray(),
                 'location' => $request->url(),

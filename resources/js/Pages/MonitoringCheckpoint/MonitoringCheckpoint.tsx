@@ -1,118 +1,178 @@
-import React, { useMemo, useState } from "react";
-import { Head } from "@inertiajs/react";
-import DashboardLayout from "@/Layouts/DashboardLayout";
-import CheckpointTable from "./components/CheckpointTable";
-import SearchBar from "./components/SearchBar";
-import { Navigation, Clock, CheckCircle2, AlertCircle, Compass } from "lucide-react";
-import type { MonitoringCheckpointPageProps } from "./types/MonitoringCheckpoint";
+import { useMemo, useState } from 'react';
+import { Head } from '@inertiajs/react';
+import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
+import MonitoringTabs from '@/Components/MonitoringTabs';
+import CheckpointTable from './components/CheckpointTable';
+import SearchBar from './components/SearchBar';
+import type { MonitoringCheckpointPageProps } from './types/MonitoringCheckpoint';
+import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 
-/**
- * Halaman index Monitoring Checkpoint.
- * Menampilkan ringkasan KPI metrik pengiriman, pencarian, dan tabel status shipment.
- */
+type CheckpointFilter = 'all' | 'in_progress' | 'completed' | 'pending';
+
 export default function MonitoringCheckpoint({ shipments }: MonitoringCheckpointPageProps) {
-    const [search, setSearch] = useState("");
+    const [search, setSearch] = useState('');
+    const [filter, setFilter] = useState<CheckpointFilter>('all');
 
-    const filteredShipments = useMemo(() => {
-        if (!search.trim()) return shipments;
-        const keyword = search.trim().toLowerCase();
-        return shipments.filter(
-            (shipment) =>
-                shipment.assignmentNo.toLowerCase().includes(keyword) ||
-                shipment.customerName.toLowerCase().includes(keyword),
-        );
-    }, [shipments, search]);
+    useAutoRefresh({
+        only: ['shipments'],
+        intervalMs: 25000,
+    });
 
-    // Ringkasan KPI metrik dari data pengiriman
     const stats = useMemo(() => {
         const total = shipments.length;
         const completed = shipments.filter((s) => s.progressPercentage >= 100).length;
-        const inProgress = shipments.filter((s) => s.progressPercentage > 0 && s.progressPercentage < 100).length;
+        const inProgress = shipments.filter(
+            (s) => s.progressPercentage > 0 && s.progressPercentage < 100
+        ).length;
         const pending = shipments.filter((s) => s.progressPercentage === 0).length;
         return { total, completed, inProgress, pending };
     }, [shipments]);
 
+    const filteredShipments = useMemo(() => {
+        return shipments.filter((shipment) => {
+            if (filter === 'completed' && shipment.progressPercentage < 100) return false;
+            if (
+                filter === 'in_progress' &&
+                (shipment.progressPercentage <= 0 || shipment.progressPercentage >= 100)
+            ) {
+                return false;
+            }
+            if (filter === 'pending' && shipment.progressPercentage !== 0) return false;
+
+            if (!search.trim()) return true;
+            const keyword = search.trim().toLowerCase();
+            return (
+                shipment.assignmentNo.toLowerCase().includes(keyword) ||
+                shipment.customerName.toLowerCase().includes(keyword) ||
+                (shipment.currentCheckpointLabel || '').toLowerCase().includes(keyword)
+            );
+        });
+    }, [shipments, filter, search]);
+
+    const summaryCards: {
+        key: CheckpointFilter;
+        label: string;
+        value: number;
+        dotClass: string;
+        helper: string;
+    }[] = [
+        {
+            key: 'all',
+            label: 'Total Pengiriman',
+            value: stats.total,
+            dotClass: 'bg-[#06283A]',
+            helper: 'Seluruh penugasan aktif & selesai',
+        },
+        {
+            key: 'in_progress',
+            label: 'Sedang Berjalan',
+            value: stats.inProgress,
+            dotClass: 'bg-[#F5B800]',
+            helper: 'Dalam proses checkpoint',
+        },
+        {
+            key: 'completed',
+            label: 'Selesai',
+            value: stats.completed,
+            dotClass: 'bg-emerald-500',
+            helper: 'Tiba di Site (100%)',
+        },
+        {
+            key: 'pending',
+            label: 'Belum Dimulai',
+            value: stats.pending,
+            dotClass: 'bg-zinc-300',
+            helper: 'Menunggu tahap awal',
+        },
+    ];
+
+    const filterTabs: { key: CheckpointFilter; label: string; count: number }[] = [
+        { key: 'all', label: 'Semua', count: stats.total },
+        { key: 'in_progress', label: 'Sedang Berjalan', count: stats.inProgress },
+        { key: 'completed', label: 'Selesai', count: stats.completed },
+        { key: 'pending', label: 'Belum Dimulai', count: stats.pending },
+    ];
+
     return (
         <DashboardLayout>
-            <Head title="Monitoring Checkpoint" />
+            <Head title="Checkpoint Monitoring — Global Trans Djaya" />
 
-            <div className="space-y-6">
-                {/* ── Header ── */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                        <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-[#06283A] mb-2">
-                            <Compass className="h-3.5 w-3.5 text-[#B7791F]" />
-                            <span>Logistik & Pelacakan Kargo</span>
-                        </div>
-                        <h1 className="text-2xl lg:text-3xl font-bold text-[#06283A] tracking-tight">
-                            Monitoring Checkpoint
-                        </h1>
-                        <p className="text-sm text-slate-500 mt-1">
-                            Pantau pergerakan kargo bertahap: <span className="font-medium text-slate-700">MV &rarr; Tongkang &rarr; Pelabuhan &rarr; Site</span>
-                        </p>
+            <div className="space-y-4">
+                <PageHeader
+                    title="Checkpoint Monitoring"
+                    subtitle="Pantau pergerakan kargo bertahap dari Kapal, Tongkang, Pelabuhan hingga Site tujuan."
+                />
+
+                <MonitoringTabs activeTab="checkpoint" />
+
+                {/* ── 4 Summary Stat Cards (shadcn clean border style) ── */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {summaryCards.map((card) => {
+                        const isSelected = filter === card.key;
+                        return (
+                            <button
+                                key={card.key}
+                                type="button"
+                                onClick={() => setFilter(card.key)}
+                                className={`text-left rounded-lg border bg-white px-4 py-3.5 transition-colors cursor-pointer ${
+                                    isSelected
+                                        ? 'border-zinc-400 bg-zinc-50/40'
+                                        : 'border-zinc-200/90 hover:border-zinc-300'
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-medium text-zinc-500">
+                                        {card.label}
+                                    </span>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${card.dotClass}`} />
+                                </div>
+                                <p className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+                                    {card.value}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-zinc-400">{card.helper}</p>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {/* ── shadcn Toolbar: Segmented Filter + Search ── */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
+                    <div className="inline-flex items-center bg-zinc-100/80 p-1 rounded-lg gap-0.5 overflow-x-auto self-start">
+                        {filterTabs.map((tab) => {
+                            const active = filter === tab.key;
+                            return (
+                                <button
+                                    key={tab.key}
+                                    type="button"
+                                    onClick={() => setFilter(tab.key)}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer shrink-0 ${
+                                        active
+                                            ? 'bg-white text-zinc-900 shadow-2xs'
+                                            : 'text-zinc-500 hover:text-zinc-900'
+                                    }`}
+                                >
+                                    <span>{tab.label}</span>
+                                    <span
+                                        className={`text-[10px] px-1.5 rounded-full ${
+                                            active
+                                                ? 'bg-zinc-100 text-zinc-700'
+                                                : 'text-zinc-400'
+                                        }`}
+                                    >
+                                        {tab.count}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="w-full md:w-64 shrink-0">
+                        <SearchBar value={search} onChange={setSearch} />
                     </div>
                 </div>
 
-                {/* ── Stats Cards Grid (4 Kolom) ── */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* Total Shipment */}
-                    <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between hover:shadow-sm transition">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-slate-500">Total Pengiriman</span>
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-[#06283A]">
-                                <Navigation className="h-4 w-4" />
-                            </div>
-                        </div>
-                        <p className="mt-3 text-2xl font-bold text-[#06283A]">{stats.total}</p>
-                    </div>
-
-                    {/* Sedang Berjalan */}
-                    <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between hover:shadow-sm transition">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-slate-500">Sedang Berjalan</span>
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-[#B7791F]">
-                                <Clock className="h-4 w-4" />
-                            </div>
-                        </div>
-                        <p className="mt-3 text-2xl font-bold text-amber-900">{stats.inProgress}</p>
-                    </div>
-
-                    {/* Selesai */}
-                    <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between hover:shadow-sm transition">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-slate-500">Selesai (100%)</span>
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                                <CheckCircle2 className="h-4 w-4" />
-                            </div>
-                        </div>
-                        <p className="mt-3 text-2xl font-bold text-emerald-700">{stats.completed}</p>
-                    </div>
-
-                    {/* Belum Dimulai */}
-                    <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between hover:shadow-sm transition">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-slate-500">Belum Dimulai</span>
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                                <AlertCircle className="h-4 w-4" />
-                            </div>
-                        </div>
-                        <p className="mt-3 text-2xl font-bold text-slate-600">{stats.pending}</p>
-                    </div>
-                </div>
-
-                {/* ── Table Section ── */}
-                <div className="space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
-                        <h2 className="text-base font-bold text-[#06283A]">
-                            Daftar Penugasan Pengiriman ({filteredShipments.length})
-                        </h2>
-                        <div className="w-full sm:w-80">
-                            <SearchBar value={search} onChange={setSearch} />
-                        </div>
-                    </div>
-
-                    <CheckpointTable shipments={filteredShipments} />
-                </div>
+                <CheckpointTable shipments={filteredShipments} />
             </div>
         </DashboardLayout>
     );

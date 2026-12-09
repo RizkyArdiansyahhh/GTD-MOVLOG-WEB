@@ -7,11 +7,11 @@ import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
-import { MOCK_INSURANCE_DATA, MOCK_INSURANCE_PDF } from '../../constants/mockData';
+import { MOCK_INSURANCE_DATA, MOCK_INSURANCE_BULK_DATA, MOCK_INSURANCE_PDF } from '../../constants/mockData';
 import type { InsuranceCargoItem, InsuranceData, PdfFile } from '../../types/SubmitBerkas';
 
 const WEIGHT_UNITS = ['kg', 'ton'];
-const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
+const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
 const VOLUME_UNITS = ['m³', 'ft³'];
 
 /** ID tipe dokumen untuk Asuransi di database */
@@ -239,6 +239,7 @@ export function InsuranceStep() {
                 )}
 
                 {!isReadOnly && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <button
                     type="button"
                     onClick={() => {
@@ -260,8 +261,32 @@ export function InsuranceStep() {
                         cursor: 'pointer',
                     }}
                 >
-                    Isi Data Contoh
+                    Isi Data Contoh (Alat Berat)
                 </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setData({ ...MOCK_INSURANCE_BULK_DATA });
+                        setPdf(MOCK_INSURANCE_PDF);
+                    }}
+                    style={{
+                        alignSelf: 'flex-start',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px dashed #047857',
+                        background: '#ECFDF5',
+                        color: '#047857',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                    }}
+                >
+                    Isi Data Contoh (Bulk / Batu Bara)
+                </button>
+                </div>
                 )}
 
                 {/* Document Detail */}

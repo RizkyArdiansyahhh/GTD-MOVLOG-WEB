@@ -48,12 +48,17 @@ class ReportPhotoApiController extends ApiController
         }
 
         $validated = $request->validate([
-            'photo'           => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
-            'field_key'       => ['required', 'string', 'max:100'],
-            'action_key'      => ['nullable', 'string', 'max:50'],
-            'client_event_id' => ['nullable', 'string', 'max:100'],
-            'caption'         => ['nullable', 'string', 'max:255'],
-            'taken_at'        => ['nullable', 'date'],
+            'photo'                => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
+            'field_key'            => ['required', 'string', 'max:100'],
+            'action_key'           => ['nullable', 'string', 'max:50'],
+            'client_event_id'      => ['nullable', 'string', 'max:100'],
+            'caption'              => ['nullable', 'string', 'max:255'],
+            'taken_at'             => ['nullable', 'date'],
+            'discharge_session_id' => ['nullable', 'string', 'max:36'],
+        ], [
+            'photo.image' => 'File harus berupa gambar yang valid.',
+            'photo.mimes' => 'Format foto tidak didukung. Gunakan JPEG, JPG, PNG, atau WEBP.',
+            'photo.max'   => 'Ukuran foto maksimal 10 MB.',
         ]);
 
         $fieldKey = (string) $validated['field_key'];
@@ -62,8 +67,12 @@ class ReportPhotoApiController extends ApiController
         $slot = $photoSlots->firstWhere('field_key', $fieldKey);
 
         // Derive scope from template_fields or snapshot
+        $templateId = $snapshot['template_id']
+            ?? \App\Models\ReportTemplate::where('checkpoint_id', $checkpoint->checkpoint_id)
+                ->where('is_active', true)
+                ->value('id');
         $templateField = \App\Models\TemplateField::where('field_key', $fieldKey)
-            ->when($checkpoint->checkpoint?->report_template_id, fn ($q) => $q->where('template_id', $checkpoint->checkpoint->report_template_id))
+            ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
             ->first();
 
         $slotScope = $templateField?->scope ?? $slot['scope'] ?? 'MOVEMENT';
@@ -131,14 +140,16 @@ class ReportPhotoApiController extends ApiController
         $photo = $result['photo'];
 
         return $this->created([
-            'id'                => (string) $photo->id,
-            'template_field_id' => $photo->template_field_id,
-            'field_key'         => $photo->field_key ?? $photo->templateField?->field_key ?? $validated['field_key'],
-            'action_key'        => $photo->action_key,
-            'client_event_id'   => $photo->client_event_id,
-            'photo_url'         => $photo->photo_url,
-            'caption'           => $photo->caption,
-            'taken_at'          => $photo->taken_at?->toISOString(),
+            'id'                   => (string) $photo->id,
+            'template_field_id'    => $photo->template_field_id,
+            'field_key'            => $photo->field_key ?? $photo->templateField?->field_key ?? $validated['field_key'],
+            'action_key'           => $photo->action_key,
+            'discharge_session_id' => $photo->discharge_session_id,
+            'late_upload'          => (bool) $photo->late_upload,
+            'client_event_id'      => $photo->client_event_id,
+            'photo_url'            => $photo->photo_url,
+            'caption'              => $photo->caption,
+            'taken_at'             => $photo->taken_at?->toISOString(),
         ], 'Foto laporan umum berhasil diunggah.');
     }
 
@@ -204,12 +215,17 @@ class ReportPhotoApiController extends ApiController
         }
 
         $validated = $request->validate([
-            'photo'           => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
-            'field_key'       => ['required', 'string', 'max:100'],
-            'action_key'      => ['nullable', 'string', 'max:50'],
-            'client_event_id' => ['nullable', 'string', 'max:100'],
-            'caption'         => ['nullable', 'string', 'max:255'],
-            'taken_at'        => ['nullable', 'date'],
+            'photo'                => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
+            'field_key'            => ['required', 'string', 'max:100'],
+            'action_key'           => ['nullable', 'string', 'max:50'],
+            'client_event_id'      => ['nullable', 'string', 'max:100'],
+            'caption'              => ['nullable', 'string', 'max:255'],
+            'taken_at'             => ['nullable', 'date'],
+            'discharge_session_id' => ['nullable', 'string', 'max:36'],
+        ], [
+            'photo.image' => 'File harus berupa gambar yang valid.',
+            'photo.mimes' => 'Format foto tidak didukung. Gunakan JPEG, JPG, PNG, atau WEBP.',
+            'photo.max'   => 'Ukuran foto maksimal 10 MB.',
         ]);
 
         $snapshot = $checkpoint->template_snapshot;
@@ -274,8 +290,12 @@ class ReportPhotoApiController extends ApiController
         }
 
         // Determine scope for legacy interceptor
+        $templateId = $snapshot['template_id']
+            ?? \App\Models\ReportTemplate::where('checkpoint_id', $checkpoint->checkpoint_id)
+                ->where('is_active', true)
+                ->value('id');
         $templateField = \App\Models\TemplateField::where('field_key', $fieldKey)
-            ->when($checkpoint->checkpoint?->report_template_id, fn ($q) => $q->where('template_id', $checkpoint->checkpoint->report_template_id))
+            ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
             ->first();
 
         $slotScope = $templateField?->scope ?? $slot['scope'] ?? 'MOVEMENT';
@@ -300,11 +320,22 @@ class ReportPhotoApiController extends ApiController
             ?? $slot['action_key']
             ?? \App\Services\SessionCheckpointService::inferActionKey($fieldKey);
 
+        $dischargeSessionId = !empty($validated['discharge_session_id']) ? (string) $validated['discharge_session_id'] : null;
+        $lateUpload = false;
+        if ($dischargeSessionId !== null) {
+            $resolvedDs = app(\App\Services\DischargeSessionService::class)->resolveSessionForPhotoUpload(
+                $checkpoint,
+                $movement,
+                $dischargeSessionId,
+            );
+            $lateUpload = $resolvedDs['late_upload'];
+        }
+
         $file = $request->file('photo');
         $path = $file->store('reports/photos', 'public');
         $photoUrl = Storage::disk('public')->url($path);
 
-        $allowMultiple = $request->boolean('allow_multiple', false) || !empty($validated['client_event_id']);
+        $allowMultiple = $request->boolean('allow_multiple', false) || !empty($validated['client_event_id']) || $dischargeSessionId !== null;
 
         try {
             $result = $this->movementService->uploadReportPhoto(
@@ -319,6 +350,8 @@ class ReportPhotoApiController extends ApiController
                 $actionKey,
                 $validated['client_event_id'] ?? null,
                 $allowMultiple,
+                $dischargeSessionId,
+                $lateUpload,
             );
         } catch (\Throwable $e) {
             // Storage consistency: delete newly stored file if DB transaction failed
@@ -334,14 +367,16 @@ class ReportPhotoApiController extends ApiController
         $photo = $result['photo'];
 
         return $this->created([
-            'id'                => (string) $photo->id,
-            'template_field_id' => $photo->template_field_id,
-            'field_key'         => $photo->field_key ?? $photo->templateField?->field_key ?? $validated['field_key'],
-            'action_key'        => $photo->action_key,
-            'client_event_id'   => $photo->client_event_id,
-            'photo_url'         => $photo->photo_url,
-            'caption'           => $photo->caption,
-            'taken_at'          => $photo->taken_at?->toISOString(),
+            'id'                   => (string) $photo->id,
+            'template_field_id'    => $photo->template_field_id,
+            'field_key'            => $photo->field_key ?? $photo->templateField?->field_key ?? $validated['field_key'],
+            'action_key'           => $photo->action_key,
+            'discharge_session_id' => $photo->discharge_session_id,
+            'late_upload'          => (bool) $photo->late_upload,
+            'client_event_id'      => $photo->client_event_id,
+            'photo_url'            => $photo->photo_url,
+            'caption'              => $photo->caption,
+            'taken_at'             => $photo->taken_at?->toISOString(),
         ], 'Foto berhasil diunggah.');
     }
 

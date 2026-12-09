@@ -42,6 +42,8 @@ class MovementApiTest extends TestCase
     private SessionCheckpoint $step4;
 
     private MovementService $movementService;
+    private \App\Models\Barge $defaultBarge;
+    private \App\Models\Truck $defaultTruck;
 
     protected function setUp(): void
     {
@@ -119,6 +121,18 @@ class MovementApiTest extends TestCase
         // Assign workerPicStep3 as PIC of Step 3 & 4
         $this->step3->update(['pic_user_id' => $this->workerPicStep3->id]);
         $this->step4->update(['pic_user_id' => $this->workerPicStep3->id]);
+
+        $this->defaultBarge = \App\Models\Barge::create([
+            'name'         => 'Tongkang Default Test',
+            'capacity_ton' => 5000,
+            'status'       => 'active',
+        ]);
+
+        $this->defaultTruck = \App\Models\Truck::create([
+            'license_plate' => 'B 9999 TEST',
+            'capacity_ton'  => 20,
+            'status'        => 'active',
+        ]);
     }
 
     // ─── 1. AUTHENTICATION (Tests 1-3) ───────────────────────────────────
@@ -150,7 +164,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Test 1'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Test 1'],
             $this->superAdmin->id
         );
 
@@ -201,16 +215,26 @@ class MovementApiTest extends TestCase
         $response->assertStatus(200);
     }
 
-    public function test_field_worker_cannot_list_unassigned_checkpoint_movements(): void
+    public function test_session_field_worker_can_list_other_checkpoint_movements_for_visibility(): void
     {
-        // workerPicStep1 is not PIC of Step 3
+        // workerPicStep1 is PIC of Step 1 in the same session, so they can view Step 3 movements (disabled/read-only on UI)
         Sanctum::actingAs($this->workerPicStep1);
+
+        $response = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements");
+        $response->assertStatus(200);
+    }
+
+    public function test_unrelated_field_worker_cannot_list_session_movements(): void
+    {
+        $outsider = \App\Models\User::factory()->create();
+        $outsider->assignRole('field-worker');
+        Sanctum::actingAs($outsider);
 
         $response = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements");
         $response->assertStatus(403)
             ->assertJson([
                 'success' => false,
-                'message' => 'Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.',
+                'message' => 'Anda bukan petugas PIC yang ditugaskan pada sesi pengiriman ini.',
             ]);
     }
 
@@ -254,7 +278,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Samudra 01'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Samudra 01'],
             $this->superAdmin->id
         );
 
@@ -272,7 +296,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Samudra 01'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Samudra 01'],
             $this->superAdmin->id
         );
 
@@ -290,7 +314,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Samudra 01'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Samudra 01'],
             $this->superAdmin->id
         );
 
@@ -298,6 +322,7 @@ class MovementApiTest extends TestCase
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Volvo B 1111 XX',
                 'parent_movement_id' => $tongkang->id,
             ],
@@ -319,7 +344,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Samudra 01'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Samudra 01'],
             $this->superAdmin->id
         );
 
@@ -327,6 +352,7 @@ class MovementApiTest extends TestCase
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Volvo B 1111 XX',
                 'parent_movement_id' => $tongkang->id,
             ],
@@ -349,6 +375,7 @@ class MovementApiTest extends TestCase
         Sanctum::actingAs($this->superAdmin);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'Tongkang Permata 01',
         ]);
 
@@ -361,6 +388,7 @@ class MovementApiTest extends TestCase
         Sanctum::actingAs($this->workerPicStep1);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'Tongkang Mandiri 01',
         ]);
 
@@ -424,6 +452,7 @@ class MovementApiTest extends TestCase
         Sanctum::actingAs($this->superAdmin);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'Tongkang Barito 88',
         ]);
 
@@ -452,13 +481,14 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Induk Sah'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Induk Sah'],
             $this->superAdmin->id
         );
 
         Sanctum::actingAs($this->workerPicStep3);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements", [
+            'truck_id'           => $this->defaultTruck->id,
             'movement_name'      => 'Truk Hino B 8888 YY',
             'parent_movement_id' => (string) $tongkang->id,
         ]);
@@ -508,7 +538,7 @@ class MovementApiTest extends TestCase
         $otherTongkang = $this->movementService->createMovement(
             $otherSession,
             $otherStep1,
-            ['movement_name' => 'Tongkang Sesi Lain'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Sesi Lain'],
             $this->superAdmin->id
         );
 
@@ -531,7 +561,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Sah'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Sah'],
             $this->superAdmin->id
         );
 
@@ -539,6 +569,7 @@ class MovementApiTest extends TestCase
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Induk 01',
                 'parent_movement_id' => $tongkang->id,
             ],
@@ -564,13 +595,14 @@ class MovementApiTest extends TestCase
         $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Kembar'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Kembar'],
             $this->superAdmin->id
         );
 
         Sanctum::actingAs($this->superAdmin);
 
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'tongkang kembar',
         ]);
 
@@ -603,7 +635,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Deletable SA'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Deletable SA'],
             $this->superAdmin->id
         );
 
@@ -624,7 +656,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Deletable PIC'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Deletable PIC'],
             $this->workerPicStep1->id
         );
 
@@ -641,7 +673,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang PIC Step 1'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang PIC Step 1'],
             $this->workerPicStep1->id
         );
 
@@ -661,7 +693,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Prot 1'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Prot 1'],
             $this->superAdmin->id
         );
 
@@ -676,7 +708,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Prot 2'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Prot 2'],
             $this->superAdmin->id
         );
 
@@ -691,7 +723,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Prot 3'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Prot 3'],
             $this->superAdmin->id
         );
 
@@ -727,7 +759,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $otherSession,
             $otherStep1,
-            ['movement_name' => 'Tongkang Other Session'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Other Session'],
             $this->superAdmin->id
         );
 
@@ -747,17 +779,18 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang With Report'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang With Report'],
             $this->superAdmin->id
         );
 
-        // Create report for this movement
-        $this->movementService->getOrCreateReportForMovement(
+        // Create substantive report for this movement (e.g. description / moved_quantity / values)
+        $report = $this->movementService->getOrCreateReportForMovement(
             $this->session,
             $this->step1,
             $mov,
             $this->superAdmin->id
         );
+        $report->update(['description' => 'Laporan muatan sudah diisi']);
 
         Sanctum::actingAs($this->superAdmin);
 
@@ -769,12 +802,36 @@ class MovementApiTest extends TestCase
             ]);
     }
 
+    public function test_movement_with_empty_auto_initialized_report_can_be_deleted(): void
+    {
+        $mov = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Empty Report'],
+            $this->superAdmin->id
+        );
+
+        // Opening the detail screen auto-initializes an empty draft Report row (no values/photos/description)
+        $this->movementService->getOrCreateReportForMovement(
+            $this->session,
+            $this->step1,
+            $mov,
+            $this->superAdmin->id
+        );
+
+        Sanctum::actingAs($this->superAdmin);
+
+        $response = $this->deleteJson("/api/v1/sessions/{$this->session->id}/movements/{$mov->id}");
+        $response->assertStatus(200);
+        $this->assertDatabaseMissing('movements', ['id' => $mov->id]);
+    }
+
     public function test_tongkang_with_child_truck_cannot_be_deleted(): void
     {
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Parent'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Parent'],
             $this->superAdmin->id
         );
 
@@ -782,6 +839,7 @@ class MovementApiTest extends TestCase
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Anak',
                 'parent_movement_id' => $tongkang->id,
             ],
@@ -803,7 +861,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Induk Aman'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Induk Aman'],
             $this->superAdmin->id
         );
 
@@ -811,6 +869,7 @@ class MovementApiTest extends TestCase
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Deletable',
                 'parent_movement_id' => $tongkang->id,
             ],
@@ -860,15 +919,18 @@ class MovementApiTest extends TestCase
     {
         Sanctum::actingAs($this->superAdmin);
 
-        // Missing required movement_name
-        $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", []);
+        // Sending an invalid ULID for 'id' field triggers Laravel validation error
+        $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'id'       => 'not-a-valid-ulid!@#',
+            'barge_id' => $this->defaultBarge->id,
+        ]);
 
         $response->assertStatus(422)
             ->assertJsonStructure([
                 'success',
                 'message',
                 'errors' => [
-                    'movement_name',
+                    'id',
                 ],
             ]);
     }
@@ -878,7 +940,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Structure Check'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Structure Check'],
             $this->superAdmin->id
         );
 
@@ -911,7 +973,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Lama 01'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Lama 01'],
             $this->superAdmin->id
         );
 
@@ -937,7 +999,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Step 1 Original'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Step 1 Original'],
             $this->superAdmin->id
         );
 
@@ -957,7 +1019,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Secure'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Secure'],
             $this->superAdmin->id
         );
 
@@ -976,14 +1038,16 @@ class MovementApiTest extends TestCase
         $mov1 = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Alpha'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Alpha'],
             $this->superAdmin->id
         );
 
+        // Create a second barge for the second movement (can't reuse same barge name)
+        $barge2 = \App\Models\Barge::create(['name' => 'Tongkang Beta', 'capacity_ton' => 3000, 'status' => 'active']);
         $mov2 = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Beta'],
+            ['barge_id' => $barge2->id, 'movement_name' => 'Tongkang Beta'],
             $this->superAdmin->id
         );
 
@@ -1004,7 +1068,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Completed'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Completed'],
             $this->superAdmin->id
         );
         $mov->update(['status' => \App\Enums\MovementStatus::COMPLETED]);
@@ -1035,7 +1099,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Real'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Real'],
             $this->superAdmin->id
         );
 
@@ -1055,7 +1119,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Spv Block'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Spv Block'],
             $this->superAdmin->id
         );
 
@@ -1075,7 +1139,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Staff Block'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Staff Block'],
             $this->superAdmin->id
         );
 
@@ -1095,7 +1159,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Cust Block'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Cust Block'],
             $this->superAdmin->id
         );
 
@@ -1115,7 +1179,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Completed Checkpoint'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Completed Checkpoint'],
             $this->superAdmin->id
         );
         $this->step1->update(['status' => \App\Enums\SessionCheckpointStatus::COMPLETED]);
@@ -1136,7 +1200,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Skipped Checkpoint'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Skipped Checkpoint'],
             $this->superAdmin->id
         );
         $this->step1->update(['status' => \App\Enums\SessionCheckpointStatus::SKIPPED]);
@@ -1157,7 +1221,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Delivered Session'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Delivered Session'],
             $this->superAdmin->id
         );
         $this->session->update(['status' => ShippingSessionStatus::DELIVERED]);
@@ -1178,7 +1242,7 @@ class MovementApiTest extends TestCase
         $tongkang = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Induk'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Induk'],
             $this->superAdmin->id
         );
 
@@ -1186,6 +1250,7 @@ class MovementApiTest extends TestCase
             $this->session,
             $this->step3,
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Anak 01',
                 'parent_movement_id' => $tongkang->id,
             ],
@@ -1218,7 +1283,7 @@ class MovementApiTest extends TestCase
         $mov = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Valid'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Valid'],
             $this->superAdmin->id
         );
 
@@ -1238,5 +1303,112 @@ class MovementApiTest extends TestCase
             ['movement_name' => '   ']
         );
         $respEmpty->assertStatus(422);
+    }
+
+    public function test_completing_report_on_cancelled_movement_is_rejected(): void
+    {
+        $mov = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Cancelled Test'],
+            $this->superAdmin->id
+        );
+
+        $mov->update(['status' => \App\Enums\MovementStatus::CANCELLED]);
+
+        Sanctum::actingAs($this->superAdmin);
+
+        $response = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report/complete",
+            []
+        );
+
+        $response->assertStatus(422)
+            ->assertJsonPath('message', 'Laporan tidak dapat diselesaikan untuk armada yang berstatus CANCELLED.');
+    }
+
+    public function test_moved_quantity_boundaries_and_rejections(): void
+    {
+        $mov = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Quantity Test'],
+            $this->superAdmin->id
+        );
+
+        Sanctum::actingAs($this->superAdmin);
+
+        // Negative quantity rejected
+        $respNeg = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => -0.01,
+                'fields'         => [],
+            ]
+        );
+        $respNeg->assertStatus(422);
+
+        // Exceeds upper bound (999,999,999.99) rejected
+        $respOverflow = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => 1000000000.00,
+                'fields'         => [],
+            ]
+        );
+        $respOverflow->assertStatus(422);
+
+        // Unsupported decimal precision (> 2 decimal digits, e.g. 125.755) rejected
+        $respPrecision = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => 125.755,
+                'fields'         => [],
+            ]
+        );
+        $respPrecision->assertStatus(422);
+
+        // Zero value accepted
+        $respZero = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => 0.00,
+                'fields'         => [],
+            ]
+        );
+        $respZero->assertStatus(200)
+            ->assertJsonPath('data.moved_quantity', 0);
+
+        // Null value accepted
+        $respNull = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => null,
+                'fields'         => [],
+            ]
+        );
+        $respNull->assertStatus(200);
+
+        // Exact maximum valid boundary (999,999,999.99) accepted
+        $respExactMax = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => 999999999.99,
+                'fields'         => [],
+            ]
+        );
+        $respExactMax->assertStatus(200)
+            ->assertJsonPath('data.moved_quantity', 999999999.99);
+
+        // Valid normal decimal accepted
+        $respValid = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$mov->id}/report",
+            [
+                'moved_quantity' => 1250.75,
+                'fields'         => [],
+            ]
+        );
+        $respValid->assertStatus(200)
+            ->assertJsonPath('data.moved_quantity', 1250.75);
     }
 }

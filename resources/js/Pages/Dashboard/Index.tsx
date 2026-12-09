@@ -84,14 +84,7 @@ export default function Index({ stats, recentSessions = [] }: DashboardProps) {
         <DashboardLayout title="Dashboard">
             <Head title="Dashboard" />
 
-            <div
-                className="p-6 flex flex-col gap-6"
-                style={{
-                    minHeight: '100%',
-                    backgroundColor: '#F5F7FA',
-                    fontFamily: "'Poppins', sans-serif",
-                }}
-            >
+            <div className="space-y-6">
                 {/* ── Welcome Banner ── */}
                 <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>

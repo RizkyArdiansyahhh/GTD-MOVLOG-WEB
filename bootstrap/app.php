@@ -45,13 +45,24 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         // ─── JSON exceptions for API routes ───────────────────────────────
 
+        // Version Conflict (Optimistic Concurrency Control) → 409
+        $exceptions->render(function (\App\Exceptions\VersionConflictException $e, Request $request) {
+            return response()->json([
+                'success'            => false,
+                'message'            => $e->getMessage(),
+                'error_code'         => 'VERSION_CONFLICT',
+                'server_version'     => $e->getServerVersion(),
+                'conflicting_fields' => $e->getConflictingFields(),
+            ], 409);
+        });
+
         // Business rule violations (from Services)
         $exceptions->render(function (BusinessException $e, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json([
                     'success'    => false,
                     'message'    => $e->getMessage(),
-                    'error_code' => 'BUSINESS_RULE_VIOLATION',
+                    'error_code' => $e->getErrorCode() ?: 'BUSINESS_RULE_VIOLATION',
                 ], 422);
             }
         });

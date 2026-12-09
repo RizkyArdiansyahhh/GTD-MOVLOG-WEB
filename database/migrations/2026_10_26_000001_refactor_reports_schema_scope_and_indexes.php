@@ -94,6 +94,10 @@ return new class extends Migration
             ON reports (session_checkpoint_id) 
             WHERE movement_id IS NULL;
         ");
+
+        // 8. Update FK movement_id to CASCADE ON DELETE agar tidak memicu SET NULL yang melanggar chk_report_scope_and_target
+        DB::statement('ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_movement_id_foreign;');
+        DB::statement('ALTER TABLE reports ADD CONSTRAINT reports_movement_id_foreign FOREIGN KEY (movement_id) REFERENCES movements(id) ON UPDATE CASCADE ON DELETE CASCADE;');
     }
 
     /**
@@ -101,6 +105,10 @@ return new class extends Migration
      */
     public function down(): void
     {
+        // Restore FK movement_id to SET NULL
+        DB::statement('ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_movement_id_foreign;');
+        DB::statement('ALTER TABLE reports ADD CONSTRAINT reports_movement_id_foreign FOREIGN KEY (movement_id) REFERENCES movements(id) ON UPDATE CASCADE ON DELETE SET NULL;');
+
         // Drop partial unique indexes
         DB::statement('DROP INDEX IF EXISTS reports_checkpoint_movement_idx;');
         DB::statement('DROP INDEX IF EXISTS reports_checkpoint_general_idx;');

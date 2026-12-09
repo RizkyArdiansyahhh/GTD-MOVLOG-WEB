@@ -1339,8 +1339,31 @@ class MovementService extends BaseService
             ->where('is_active', true)
             ->exists();
 
+        $checkpoint->loadMissing('checkpoint');
+        $sequence = (int) ($checkpoint->checkpoint?->sequence ?? 0);
+        $isTongkangBongkarStage = in_array($sequence, [1, 2], true)
+            && $report->movement?->movement_type === MovementType::TRANSFER;
+        $deprecatedBongkarKeys = [
+            'packing_list_item',
+            'status_bongkar',
+            'jumlah_dipindah_sesi',
+            'satuan',
+            'total_dipindah',
+            'foto_progress_bongkar',
+            'jumlah_referensi_sts',
+            'jumlah_didischarge_sesi',
+            'status_discharge',
+            'foto_discharge_port',
+        ];
+
         foreach ($requiredFields as $rf) {
             $key = $rf['field_key'];
+            if (($rf['is_active'] ?? true) === false) {
+                continue;
+            }
+            if ($isTongkangBongkarStage && in_array($key, $deprecatedBongkarKeys, true)) {
+                continue;
+            }
             if ($key === 'ciqp_status' || $key === 'status_ciqp') {
                 $ciqpStatus = $report->movement?->ciqpRecord?->status;
                 if (empty($ciqpStatus) || $ciqpStatus === 'PENDING') {
@@ -1418,6 +1441,9 @@ class MovementService extends BaseService
 
         foreach ($requiredPhotoSlots as $ps) {
             $key = $ps['field_key'];
+            if (($ps['is_active'] ?? true) === false || ($isTongkangBongkarStage && in_array($key, $deprecatedBongkarKeys, true))) {
+                continue;
+            }
             if ($key === 'foto_ciqp_approval') {
                 $hasCiqpPhoto = !empty($report->movement?->ciqpRecord?->approval_photo_url) || $uploadedPhotoSlots->contains($key);
                 if (!$hasCiqpPhoto) {
@@ -1434,6 +1460,17 @@ class MovementService extends BaseService
             if (!$hasPhoto) {
                 $label = $ps['label'] ?? $key;
                 $errors[] = "Foto '{$label}' wajib diunggah.";
+            }
+        }
+
+        // 2b. Step 1 & Step 2 Tongkang require bongkar_status === FINISHED (derived from discharge_sessions or legacy FINISHED)
+        $hasDischargeSessions = \App\Models\DischargeSession::where('report_id', $report->id)
+            ->whereNull('voided_at')
+            ->exists();
+        if ($isTongkangBongkarStage && ($hasActivePackingList || $hasDischargeSessions)) {
+            $bongkarStatus = app(DischargeSessionService::class)->deriveBongkarStatus($report, $sequence);
+            if ($bongkarStatus !== 'FINISHED') {
+                $errors[] = "Status bongkar armada belum FINISHED (status saat ini: {$bongkarStatus}).";
             }
         }
 
@@ -1617,6 +1654,8 @@ class MovementService extends BaseService
         ?string $actionKey = null,
         ?string $clientEventId = null,
         bool $allowMultiple = true,
+        ?string $dischargeSessionId = null,
+        bool $lateUpload = false,
     ): array {
         $validMovement = null;
         if ($movement !== null) {
@@ -1644,7 +1683,7 @@ class MovementService extends BaseService
         if (!$slot) {
             $isDynamicOrAlias = str_starts_with($fieldKey, 'foto_equipment_')
                 || str_starts_with($fieldKey, 'equipment_')
-                || in_array($fieldKey, ['foto_surat_jalan_pod', 'foto_surat_jalan_ttd_cap', 'foto_truck_depan', 'foto_truck_samping', 'foto_sim_supir', 'foto_stnk', 'foto_lashing_truk', 'foto_truk_berangkat', 'foto_surat_jalan', 'foto_equipment'], true);
+                || in_array($fieldKey, ['foto_surat_jalan_pod', 'foto_surat_jalan_ttd_cap', 'foto_truck_depan', 'foto_truck_samping', 'foto_sim_supir', 'foto_stnk', 'foto_lashing_truk', 'foto_truk_berangkat', 'foto_surat_jalan', 'foto_equipment', 'foto_progress_bongkar', 'foto_discharge_port'], true);
             if (!$isDynamicOrAlias) {
                 throw new BusinessException("Slot foto '{$fieldKey}' tidak valid untuk tahap ini.");
             }
@@ -1683,7 +1722,7 @@ class MovementService extends BaseService
         $resolvedActionKey = $actionKey ?? $slot['action_key'] ?? null;
         $oldPhotoUrl = null;
 
-        $photo = DB::transaction(function () use ($report, $templateFieldId, $fieldKey, $resolvedActionKey, $clientEventId, $photoUrl, $caption, $slot, $takenAt, $allowMultiple, &$oldPhotoUrl) {
+        $photo = DB::transaction(function () use ($report, $templateFieldId, $fieldKey, $resolvedActionKey, $clientEventId, $photoUrl, $caption, $slot, $takenAt, $allowMultiple, $dischargeSessionId, $lateUpload, &$oldPhotoUrl) {
             if (!$allowMultiple) {
                 $existingPhoto = ReportPhoto::where('report_id', $report->id)
                     ->where(function ($q) use ($templateFieldId, $fieldKey) {
@@ -1709,16 +1748,18 @@ class MovementService extends BaseService
             }
 
             return ReportPhoto::create([
-                'report_id'         => $report->id,
-                'template_field_id' => $templateFieldId,
-                'field_key'         => $fieldKey,
-                'action_key'        => $resolvedActionKey,
-                'client_event_id'   => $clientEventId,
-                'photo_url'         => $photoUrl,
-                'caption'           => $caption,
-                'sort_order'        => (int) ($slot['sort_order'] ?? 0),
-                'is_cover'          => false,
-                'taken_at'          => $takenAt ?? Carbon::now(),
+                'report_id'            => $report->id,
+                'discharge_session_id' => $dischargeSessionId,
+                'late_upload'          => $lateUpload,
+                'template_field_id'    => $templateFieldId,
+                'field_key'            => $fieldKey,
+                'action_key'           => $resolvedActionKey,
+                'client_event_id'      => $clientEventId,
+                'photo_url'            => $photoUrl,
+                'caption'              => $caption,
+                'sort_order'           => (int) ($slot['sort_order'] ?? 0),
+                'is_cover'             => false,
+                'taken_at'             => $takenAt ?? Carbon::now(),
             ])->loadMissing(['templateField']);
         });
 
@@ -2332,12 +2373,24 @@ class MovementService extends BaseService
                 ];
             }
 
+            $legacySession = app(DischargeSessionService::class)->wrapLegacySessionForLog(
+                $session,
+                $checkpoint,
+                $lockedMovement,
+                $lockedReport,
+                $userId,
+                $eventAt,
+                $notes,
+                $effectiveEventId,
+            );
+
             $log = \App\Models\QuantityLog::create([
                 'shipping_session_id'   => $session->id,
                 'session_checkpoint_id' => $checkpoint->id,
                 'movement_id'           => $lockedMovement->id,
                 'packing_list_item_id'  => $resolvedItem?->id,
                 'report_id'             => $lockedReport->id,
+                'discharge_session_id'  => $legacySession->id,
                 'action_key'            => $actionKey,
                 'quantity'              => $quantity,
                 'unit'                  => $unit,

@@ -31,6 +31,8 @@ export interface CheckpointDefinition {
 /** 1 foto pada sebuah report (dari report_photos). */
 export interface CheckpointReportPhoto {
     id: string;
+    fieldKey?: string | null;
+    actionKey?: string | null;
     photoUrl: string;
     caption: string | null;
     isCover: boolean;
@@ -57,11 +59,85 @@ export interface CheckpointLatestReport {
     photos: CheckpointReportPhoto[];
 }
 
+export interface DischargeSessionSummaryItem {
+    packing_list_item_id: string | null;
+    item_name: string;
+    unit: string;
+    total_quantity: number;
+}
+
+export interface DischargeSessionItemLog {
+    id: string;
+    packing_list_item_id: string | null;
+    item_name: string;
+    measure_type?: string | null;
+    quantity: number;
+    unit: string;
+    notes: string | null;
+    reported_at: string | null;
+    reported_by: string | null;
+    voided_at: string | null;
+    void_reason: string | null;
+    replaced_by_log_id: string | null;
+    is_modified: boolean;
+}
+
+export interface DischargeSessionPhoto {
+    id: string;
+    field_key: string | null;
+    photo_url: string;
+    caption: string | null;
+    taken_at: string | null;
+    late_upload: boolean;
+}
+
+export interface DischargeSessionItem {
+    id: string;
+    session_number: number;
+    status: "OPEN" | "CLOSED" | string;
+    is_voided: boolean;
+    source: string;
+    version: number;
+    started_at: string | null;
+    ended_at: string | null;
+    notes: string | null;
+    total_quantity: number;
+    opened_by: { id: string; name: string } | null;
+    closed_by: { id: string; name: string } | null;
+    updated_by: { id: string; name: string } | null;
+    voided_at: string | null;
+    voided_by: { id: string; name: string } | null;
+    void_reason: string | null;
+    reopened_at: string | null;
+    reopened_by: { id: string; name: string } | null;
+    reopen_reason: string | null;
+    summary: DischargeSessionSummaryItem[];
+    items: DischargeSessionItemLog[];
+    photos: DischargeSessionPhoto[];
+}
+
+export interface DischargeLegacyNotes {
+    label: string;
+    total_quantity: number;
+    items: DischargeSessionItemLog[];
+    photos: DischargeSessionPhoto[];
+}
+
+export interface DischargeSessionData {
+    bongkar_status: "NOT_STARTED" | "IN_PROGRESS" | "FINISHED" | string;
+    can_finish_bongkar: boolean;
+    can_reopen_bongkar: boolean;
+    total_quantity: number;
+    sessions: DischargeSessionItem[];
+    legacy_notes: DischargeLegacyNotes | null;
+}
+
 export interface MovementItemView {
     id: string;
     name: string;
     type: string;
     status: string;
+    dischargeSessions?: DischargeSessionData | null;
     report: CheckpointLatestReport | null;
 }
 

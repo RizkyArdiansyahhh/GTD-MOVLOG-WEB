@@ -18,12 +18,8 @@ class ShippingSessionSeeder extends Seeder
         $superAdmin = User::where('email', 'superadmin@lms.local')->first() ?? User::first();
         $custA = Customer::where('email', 'customer@lms.local')->first() ?? $defaultCust;
         $custMining = Customer::where('email', 'logistics@unitedmining.co.id')->first() ?? $defaultCust;
-        $custCoal = Customer::where('email', 'supply@kalimantancoal.com')->first() ?? $defaultCust;
-        $custTrans = Customer::where('email', 'ops@transcargo.co.id')->first() ?? $defaultCust;
-        $custSinar = Customer::where('email', 'admin@sinarjayalogistik.co.id')->first() ?? $defaultCust;
 
         $cpKapal = Checkpoint::where('name', 'Kapal')->first();
-        $cpTongkang = Checkpoint::where('name', 'Tongkang')->first();
         $cpPelabuhan = Checkpoint::where('name', 'Pelabuhan')->first();
         $cpSite = Checkpoint::where('name', 'Site')->first();
 
@@ -53,18 +49,6 @@ class ShippingSessionSeeder extends Seeder
                 'status'                => 'in_transit',
             ],
             [
-                'assignment_no'         => 'TRK-2024-002',
-                'cargo_name'            => 'Dump Truck Hino 500',
-                'customer_id'           => $custCoal?->id,
-                'created_by'            => $superAdmin?->id,
-                'total_quantity'        => 4.00,
-                'unit'                  => 'Unit',
-                'origin'                => 'Surabaya Port',
-                'destination'           => 'Pelabuhan Semayang, Balikpapan',
-                'current_checkpoint_id' => $cpTongkang?->id,
-                'status'                => 'in_transit',
-            ],
-            [
                 'assignment_no'         => 'TRK-2024-003',
                 'cargo_name'            => 'Komatsu PC200-8 Heavy Excavator',
                 'customer_id'           => $custMining?->id,
@@ -78,13 +62,13 @@ class ShippingSessionSeeder extends Seeder
             ],
             [
                 'assignment_no'         => 'TRK-2024-004',
-                'cargo_name'            => 'Generator Set Cummins 1500 kVA',
-                'customer_id'           => $custTrans?->id,
+                'cargo_name'            => 'Komatsu PC300 Excavator',
+                'customer_id'           => $custA?->id,
                 'created_by'            => $superAdmin?->id,
                 'total_quantity'        => 2.00,
                 'unit'                  => 'Unit',
-                'origin'                => 'Tanjung Priok, Jakarta',
-                'destination'           => 'Site Sorowako, Morowali',
+                'origin'                => 'Pelabuhan Tanjung Perak, Surabaya',
+                'destination'           => 'Site Pertambangan Kutai',
                 'current_checkpoint_id' => $cpKapal?->id,
                 'status'                => 'in_transit',
             ],
@@ -92,9 +76,20 @@ class ShippingSessionSeeder extends Seeder
 
         foreach ($sessions as $data) {
             if ($data['customer_id'] && $data['created_by']) {
-                ShippingSession::updateOrCreate(
+                $session = ShippingSession::updateOrCreate(
                     ['assignment_no' => $data['assignment_no']],
                     $data
+                );
+
+                \App\Models\SessionUnit::updateOrCreate(
+                    [
+                        'shipping_session_id' => $session->id,
+                        'unit_name'           => $data['cargo_name'],
+                    ],
+                    [
+                        'quantity' => max(1, (int) round((float) $data['total_quantity'])),
+                        'notes'    => null,
+                    ]
                 );
             }
         }

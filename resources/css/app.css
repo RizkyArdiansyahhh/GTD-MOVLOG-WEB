@@ -14,7 +14,7 @@
     --color-brand-navy-light: #1E293B;
 
     /* Canvas & Surface */
-    --color-bg-page: #F5F7FC;
+    --color-bg-page: #FAFAFA;
     --color-surface-card: #FFFFFF;
     --color-surface-hover: #F8FAFC;
     --color-surface-muted: #F1F5F9;
@@ -65,7 +65,7 @@
     --font-primary: 'Poppins', sans-serif;
     --color-accent: #F6C343;
     --color-accent-hover: #E0AD2C;
-    --color-bg-page: #F5F7FC;
+    --color-bg-page: #FAFAFA;
     --color-navy: #0F172A;
     --color-navy-dark: #06283A;
     --color-border: #E2E8F0;

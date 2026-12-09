@@ -231,7 +231,7 @@ class ReportApiTest extends TestCase
         $response->assertStatus(403);
     }
 
-    public function test_super_admin_cannot_save_report(): void
+    public function test_super_admin_can_save_report(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
@@ -243,7 +243,10 @@ class ReportApiTest extends TestCase
             ],
         ]);
 
-        $response->assertStatus(403);
+        $response->assertStatus(200)
+            ->assertJsonPath('data.latitude', -1.2653)
+            ->assertJsonPath('data.longitude', 116.8312)
+            ->assertJsonPath('data.values.nama_mv', 'MV Pioneer');
     }
 
     public function test_supervisor_cannot_save_report(): void

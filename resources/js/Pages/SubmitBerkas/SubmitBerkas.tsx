@@ -3,6 +3,7 @@ import { Head } from '@inertiajs/react';
 import axios from 'axios';
 import { CheckCircle2, Lock } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import { WizardProvider } from './context/WizardContext';
 import { useWizard } from './hooks/useWizard';
 import { WizardHeader } from './components/WizardHeader';
@@ -218,17 +219,7 @@ function SubmitBerkasHubContent({
   };
 
   return (
-    <div
-      style={{
-        padding: 24,
-        minHeight: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 20,
-        boxSizing: 'border-box',
-      }}
-    >
-
+    <div className="space-y-6">
       {/* ── KONDISI 1: FORM WIZARD (Step 1 s/d 6) ── */}
       {isWizardActive && selectedCustomer ? (
         <>
@@ -294,33 +285,35 @@ function SubmitBerkasHubContent({
         </>
       ) : (
         /* ── KONDISI 2: HUB UTAMA DASHBOARD (LAYOUT 70 - 30) ── */
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr) 340px',
-          gap: 24,
-          alignItems: 'start'
-        }}>
-          {/* Sisi Kiri (70%): Tabel Riwayat Berkas */}
-          <DocumentAssignmentTable
-            assignments={assignments}
-            onOpenAssignment={handleOpenAssignment}
+        <div className="space-y-6">
+          <PageHeader
+            title="Submit Documents"
+            subtitle="Pilih customer dan mulai proses pengunggahan berkas penugasan impor/ekspor logistik baru."
           />
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+            {/* Sisi Kiri (70%): Tabel Riwayat Berkas */}
+            <DocumentAssignmentTable
+              assignments={assignments}
+              onOpenAssignment={handleOpenAssignment}
+            />
 
-          {/* Sisi Kanan (30%): Panel Aksi Customer */}
-          <CustomerActionPanel
-            customers={customerList}
-            selectedCustomer={selectedCustomer}
-            onSelectCustomer={(cust) => setSelectedCustomer(cust)}
-            onOpenCreateModal={() => setIsCreateCustomerOpen(true)}
-            onStartWizard={handleStartWizard}
-            isLoading={isStartingAssignment || isLoadingAssignment}
-          />
+            {/* Sisi Kanan (30%): Panel Aksi Customer */}
+            <CustomerActionPanel
+              customers={customerList}
+              selectedCustomer={selectedCustomer}
+              onSelectCustomer={(cust) => setSelectedCustomer(cust)}
+              onOpenCreateModal={() => setIsCreateCustomerOpen(true)}
+              onStartWizard={handleStartWizard}
+              isLoading={isStartingAssignment || isLoadingAssignment}
+            />
+          </div>
         </div>
       )}
 
       {/* Modal Tambah Customer Baru */}
       <AddCustomerModal
         isOpen={isCreateCustomerOpen}
+        existingCustomers={customerList}
         onClose={() => setIsCreateCustomerOpen(false)}
         onCustomerCreated={handleCustomerCreated}
       />

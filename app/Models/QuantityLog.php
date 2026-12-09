@@ -22,6 +22,7 @@ class QuantityLog extends Model
         'movement_id',
         'packing_list_item_id',
         'report_id',
+        'discharge_session_id',
         'action_key',
         'quantity',
         'unit',
@@ -32,6 +33,7 @@ class QuantityLog extends Model
         'voided_at',
         'voided_by',
         'void_reason',
+        'replaced_by_log_id',
     ];
 
     public function getActivitylogOptions(): LogOptions
@@ -87,5 +89,15 @@ class QuantityLog extends Model
     public function voidedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    public function dischargeSession(): BelongsTo
+    {
+        return $this->belongsTo(DischargeSession::class, 'discharge_session_id');
+    }
+
+    public function replacedByLog(): BelongsTo
+    {
+        return $this->belongsTo(QuantityLog::class, 'replaced_by_log_id');
     }
 }

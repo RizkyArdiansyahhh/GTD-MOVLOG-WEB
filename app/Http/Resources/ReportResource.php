@@ -25,23 +25,77 @@ class ReportResource extends JsonResource
     public function toArray(Request $request): array
     {
         $valuesMap = [];
+        $actionsMap = [
+            'operational'   => ['values' => [], 'photos' => []],
+            'ciqp'          => ['values' => [], 'photos' => []],
+            'lashing'       => ['values' => [], 'photos' => []],
+            'quantity'      => ['values' => [], 'photos' => []],
+            'documentation' => ['values' => [], 'photos' => []],
+        ];
+
         if ($this->relationLoaded('reportValues')) {
             foreach ($this->reportValues as $val) {
-                $key = $val->templateField?->field_key ?? (string) $val->template_field_id;
+                $key = $val->field_key ?? $val->templateField?->field_key ?? (string) $val->template_field_id;
                 $valuesMap[$key] = $val->value;
+                $actionKey = $val->action_key ?? $val->templateField?->action_key ?? 'operational';
+                if (!isset($actionsMap[$actionKey])) {
+                    $actionsMap[$actionKey] = ['values' => [], 'photos' => []];
+                }
+                $actionsMap[$actionKey]['values'][$key] = $val->value;
+            }
+
+            // Master identity alias mapping for consistent API consumption
+            if (isset($valuesMap['dermaga_pelindo']) && !isset($valuesMap['berth_id'])) {
+                $valuesMap['berth_id'] = $valuesMap['dermaga_pelindo'];
+            } elseif (isset($valuesMap['berth_id']) && !isset($valuesMap['dermaga_pelindo'])) {
+                $valuesMap['dermaga_pelindo'] = $valuesMap['berth_id'];
+            }
+
+            if (isset($valuesMap['lokasi_storage']) && !isset($valuesMap['storage_location_id'])) {
+                $valuesMap['storage_location_id'] = $valuesMap['lokasi_storage'];
+            } elseif (isset($valuesMap['storage_location_id']) && !isset($valuesMap['lokasi_storage'])) {
+                $valuesMap['lokasi_storage'] = $valuesMap['storage_location_id'];
+            }
+
+            if (isset($valuesMap['driver_name']) && !isset($valuesMap['driver_id'])) {
+                $valuesMap['driver_id'] = $valuesMap['driver_name'];
+            } elseif (isset($valuesMap['driver_id']) && !isset($valuesMap['driver_name'])) {
+                $valuesMap['driver_name'] = $valuesMap['driver_id'];
             }
         }
 
         $photosList = [];
         if ($this->relationLoaded('photos')) {
             foreach ($this->photos as $photo) {
-                $photosList[] = [
+                $fKey = $photo->field_key ?? $photo->templateField?->field_key;
+                $aKey = $photo->action_key ?? $photo->templateField?->action_key ?? 'operational';
+                $photoItem = [
                     'id'                => (string) $photo->id,
                     'template_field_id' => $photo->template_field_id,
-                    'field_key'         => $photo->templateField?->field_key,
+                    'field_key'         => $fKey,
+                    'action_key'        => $aKey,
+                    'client_event_id'   => $photo->client_event_id,
                     'photo_url'         => $photo->photo_url,
                     'caption'           => $photo->caption,
                     'taken_at'          => $photo->taken_at?->toISOString(),
+                ];
+                $photosList[] = $photoItem;
+                if (!isset($actionsMap[$aKey])) {
+                    $actionsMap[$aKey] = ['values' => [], 'photos' => []];
+                }
+                $actionsMap[$aKey]['photos'][] = $photoItem;
+            }
+        }
+
+        $picsList = [];
+        if ($this->relationLoaded('sessionCheckpoint') && $this->sessionCheckpoint->relationLoaded('pics')) {
+            foreach ($this->sessionCheckpoint->pics as $pic) {
+                $picsList[] = [
+                    'id'                   => (string) $pic->id,
+                    'user_id'              => (string) $pic->user_id,
+                    'name'                 => $pic->user?->name ?? 'Petugas Lapangan',
+                    'responsibility_scope' => $pic->responsibility_scope,
+                    'is_primary'           => (bool) $pic->is_primary,
                 ];
             }
         }
@@ -51,11 +105,16 @@ class ReportResource extends JsonResource
             'session_checkpoint_id' => (string) $this->session_checkpoint_id,
             'movement_id'           => (string) $this->movement_id,
             'status'                => $this->status?->value ?? (string) $this->status,
+            'version'               => (int) ($this->version ?? 1),
             'event_at'              => $this->event_at?->toISOString(),
+            'moved_quantity'        => $this->moved_quantity !== null ? (float) $this->moved_quantity : null,
+            'description'           => $this->description,
             'latitude'              => $this->latitude ? (float) $this->latitude : null,
             'longitude'             => $this->longitude ? (float) $this->longitude : null,
             'values'                => $valuesMap,
             'photos'                => $photosList,
+            'actions'               => $actionsMap,
+            'pics'                  => $picsList,
             'created_at'            => $this->created_at?->toISOString(),
             'updated_at'            => $this->updated_at?->toISOString(),
         ];

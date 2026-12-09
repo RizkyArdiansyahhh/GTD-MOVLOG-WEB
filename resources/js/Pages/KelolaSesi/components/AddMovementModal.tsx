@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { X, Ship, Truck, AlertCircle, Plus } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, Ship, Truck, AlertCircle, Plus, Loader2 } from 'lucide-react';
 import { router } from '@inertiajs/react';
 import type { SessionStage } from '../types';
 
@@ -10,27 +10,106 @@ interface AddMovementModalProps {
     onClose: () => void;
 }
 
+interface MasterBarge {
+    id: number;
+    name: string;
+    capacity_ton: number;
+    call_sign?: string;
+}
+
+interface MasterTruck {
+    id: number;
+    license_plate: string;
+    brand_model?: string;
+    vendor_name?: string;
+    capacity_ton?: number;
+}
+
 export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: AddMovementModalProps) {
     const isStep1 = stage.stage_order === 1;
     const isStep3 = stage.stage_order === 3;
 
     const [movementName, setMovementName] = useState('');
+    const [allocatedQuantity, setAllocatedQuantity] = useState<string>('');
     const [parentMovementId, setParentMovementId] = useState(
         stage.available_parents && stage.available_parents.length === 1
             ? stage.available_parents[0].id
             : ''
     );
+
+    // Master dropdown states
+    const [barges, setBarges] = useState<MasterBarge[]>([]);
+    const [trucks, setTrucks] = useState<MasterTruck[]>([]);
+    const [isLoadingMaster, setIsLoadingMaster] = useState(false);
+    const [selectedMasterId, setSelectedMasterId] = useState<string>('');
+
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+    // Load master data when modal opens
+    useEffect(() => {
+        if (!isOpen) return;
+
+        setIsLoadingMaster(true);
+        const endpoint = isStep1 ? '/master/barges' : isStep3 ? '/master/trucks' : null;
+
+        if (endpoint) {
+            fetch(endpoint)
+                .then((res) => res.json())
+                .then((json) => {
+                    if (json.success && Array.isArray(json.data)) {
+                        if (isStep1) setBarges(json.data);
+                        if (isStep3) setTrucks(json.data);
+                    }
+                })
+                .catch(() => {
+                    // Fallback or silent fail
+                })
+                .finally(() => {
+                    setIsLoadingMaster(false);
+                });
+        } else {
+            setIsLoadingMaster(false);
+        }
+    }, [isOpen, isStep1, isStep3]);
+
     if (!isOpen) return null;
+
+    const handleSelectBarge = (bargeId: string) => {
+        setSelectedMasterId(bargeId);
+        const selected = barges.find((b) => String(b.id) === bargeId);
+        if (selected) {
+            setMovementName(selected.name);
+            setAllocatedQuantity(String(selected.capacity_ton || ''));
+        } else {
+            setMovementName('');
+            setAllocatedQuantity('');
+        }
+    };
+
+    const handleSelectTruck = (truckId: string) => {
+        setSelectedMasterId(truckId);
+        const selected = trucks.find((t) => String(t.id) === truckId);
+        if (selected) {
+            const displayName = selected.vendor_name
+                ? `${selected.license_plate} (${selected.vendor_name})`
+                : selected.license_plate;
+            setMovementName(displayName);
+            if (selected.capacity_ton) {
+                setAllocatedQuantity(String(selected.capacity_ton));
+            }
+        } else {
+            setMovementName('');
+            setAllocatedQuantity('');
+        }
+    };
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMessage(null);
 
         if (!movementName.trim()) {
-            setErrorMessage('Nama armada / identitas pergerakan wajib diisi.');
+            setErrorMessage(isStep1 ? 'Pilih armada Tongkang dari master data.' : 'Pilih armada Truk dari master data.');
             return;
         }
 
@@ -45,12 +124,17 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
             `/sesi-pekerja/${sessionId}/stages/${stage.id}/movements`,
             {
                 movement_name: movementName.trim(),
+                barge_id: isStep1 && selectedMasterId ? parseInt(selectedMasterId, 10) : null,
+                truck_id: isStep3 && selectedMasterId ? parseInt(selectedMasterId, 10) : null,
                 parent_movement_id: isStep3 ? parentMovementId : null,
+                allocated_quantity: allocatedQuantity ? parseFloat(allocatedQuantity) : null,
             },
             {
                 onSuccess: () => {
                     setIsSubmitting(false);
                     setMovementName('');
+                    setAllocatedQuantity('');
+                    setSelectedMasterId('');
                     onClose();
                 },
                 onError: (errors) => {
@@ -98,18 +182,85 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                         </div>
                     )}
 
-                    {/* Movement Name */}
+                    {/* Master Dropdown for Step 1 Barge */}
+                    {isStep1 && (
+                        <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Pilih Tongkang / LCT (Master Data) <span className="text-rose-500">*</span>
+                            </label>
+                            {isLoadingMaster ? (
+                                <div className="flex items-center gap-2 py-2 text-xs text-slate-500">
+                                    <Loader2 size={14} className="animate-spin text-[#F5B800]" />
+                                    <span>Memuat master data tongkang...</span>
+                                </div>
+                            ) : barges.length > 0 ? (
+                                <select
+                                    value={selectedMasterId}
+                                    onChange={(e) => handleSelectBarge(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all"
+                                >
+                                    <option value="">-- Pilih Armada Tongkang --</option>
+                                    {barges.map((b) => (
+                                        <option key={b.id} value={b.id}>
+                                            {b.name} (Kapasitas: {b.capacity_ton} Ton)
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+                                    Tidak ada data armada Tongkang aktif di master database.
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Master Dropdown for Step 3 Truck */}
+                    {isStep3 && (
+                        <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Pilih Armada Truk (Master Data) <span className="text-rose-500">*</span>
+                            </label>
+                            {isLoadingMaster ? (
+                                <div className="flex items-center gap-2 py-2 text-xs text-slate-500">
+                                    <Loader2 size={14} className="animate-spin text-[#F5B800]" />
+                                    <span>Memuat master data armada truk...</span>
+                                </div>
+                            ) : trucks.length > 0 ? (
+                                <select
+                                    value={selectedMasterId}
+                                    onChange={(e) => handleSelectTruck(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all"
+                                >
+                                    <option value="">-- Pilih Armada Truk --</option>
+                                    {trucks.map((t) => (
+                                        <option key={t.id} value={t.id}>
+                                            {t.license_plate} {t.brand_model ? `(${t.brand_model})` : ''} - {t.vendor_name || 'Vendor Internal'}
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+                                    Tidak ada armada Truk aktif di master database.
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Capacity / Allocated Quantity (Default from master, editable per movement!) */}
                     <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            {isStep1 ? 'Nama Tongkang / LCT' : 'Identitas Truk (Plat Nomor / No Lambung)'} <span className="text-rose-500">*</span>
+                            Kapasitas / Alokasi Muatan (Ton)
+                            <span className="ml-1 text-[10px] font-normal text-slate-400">
+                                (Default dari master, dapat diedit per armada)
+                            </span>
                         </label>
                         <input
-                            type="text"
-                            placeholder={isStep1 ? 'contoh: Tongkang Perkasa 01' : 'contoh: Truk Hino KT 8899 BB'}
-                            value={movementName}
-                            onChange={(e) => setMovementName(e.target.value)}
+                            type="number"
+                            step="0.01"
+                            placeholder="contoh: 3000"
+                            value={allocatedQuantity}
+                            onChange={(e) => setAllocatedQuantity(e.target.value)}
                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all"
-                            autoFocus
                         />
                     </div>
 
@@ -151,7 +302,7 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                         </button>
                         <button
                             type="submit"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || !movementName}
                             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-900 bg-[#F5B800] hover:bg-[#E5AC00] rounded-xl shadow-sm hover:shadow transition-all disabled:opacity-50"
                         >
                             <Plus size={14} />

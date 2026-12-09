@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronRight, Save, X, Eye, EyeOff } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import PageHeader from '@/Components/PageHeader';
 import type { PageProps } from '@/types';
 import ToastNotification, { type ToastMessage } from './components/ToastNotification';
 
@@ -156,29 +157,18 @@ export default function TambahAkun() {
             {/* Floating Toast Notification */}
             <ToastNotification toast={toast} onClose={() => setToast(null)} />
 
-            {/* ── Breadcrumb ── */}
-            <nav className="flex items-center gap-1.5 text-sm mb-4 flex-wrap">
-                <Link
-                    href="/kelola-akun"
-                    className="font-medium transition-colors duration-150 hover:opacity-80"
-                    style={{ color: '#F5B800' }}
-                >
-                    Kelola Akun
-                </Link>
-                <ChevronRight size={14} className="text-gray-400 shrink-0" />
-                <span className="font-medium text-gray-500">Add Account</span>
-            </nav>
+            <div className="max-w-4xl mx-auto space-y-6">
+                {/* ── Page Header ── */}
+                <PageHeader
+                    title="Tambah Akun"
+                    subtitle="Daftarkan pengguna baru, tentukan role, status akun, dan perusahaan terkait."
+                    breadcrumbs={[
+                        { label: 'Kelola Akun', href: '/kelola-akun' },
+                        { label: 'Tambah Akun' },
+                    ]}
+                />
 
-            {/* ── Page Title ── */}
-            <h1
-                className="text-2xl font-bold mb-6"
-                style={{ color: '#06283A' }}
-            >
-                Tambah Akun
-            </h1>
-
-            {/* ── Form Card ── */}
-            <div className="max-w-3xl mx-auto">
+                {/* ── Form Card ── */}
                 <form onSubmit={handleSubmit}>
                     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
 

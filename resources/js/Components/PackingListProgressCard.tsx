@@ -2,10 +2,8 @@ import React, { useState } from 'react';
 import { router } from '@inertiajs/react';
 import {
     AlertTriangle,
-    CheckCircle2,
     Edit3,
     Lock,
-    Package,
     Ship,
     Truck,
     X,
@@ -158,108 +156,89 @@ export default function PackingListProgressCard({
 
     return (
         <div
-            className={`bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden ${className}`}
+            className={`bg-white rounded-xl border border-zinc-200/80 shadow-2xs overflow-hidden ${className}`}
         >
             {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-[#06283A] flex items-center justify-center shrink-0">
-                        <Package size={18} />
-                    </div>
-                    <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-sm font-semibold text-[#06283A]">
-                                Progress Packing List &mdash; Tahap {progress.checkpoint_sequence}
-                            </h3>
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-slate-100 text-slate-600">
-                                {progress.cargo_type === 'BULK' ? 'BULK (Curah)' : 'COUNT (Unit)'}
+            <div className="px-4 py-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                                Packing List · Tahap {progress.checkpoint_sequence}
+                            </span>
+                            <span className="text-zinc-300">·</span>
+                            <span className="text-[9.5px] font-semibold uppercase tracking-wider text-zinc-500">
+                                {progress.cargo_type === 'BULK' ? 'Bulk' : 'Unit'}
                             </span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5">
+                        <h3 className="mt-0.5 text-xs font-semibold text-zinc-900 truncate">
                             {progress.stage_label}
-                            {overall.calculation_mode === 'mixed_unit_average' && (
-                                <span className="text-slate-400">
-                                    {' '}
-                                    &bull; Rata-rata per barang (satuan campur)
-                                </span>
-                            )}
-                        </p>
+                        </h3>
                     </div>
-                </div>
 
-                {/* Overall percentage & badge */}
-                <div className="flex items-center gap-2.5 self-start sm:self-center">
-                    {overall.is_over_100 ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                            <AlertTriangle size={12} />
-                            Melebihi 100%
-                        </span>
-                    ) : overall.is_within_tolerance ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 size={12} />
-                            Selesai (dalam toleransi)
-                        </span>
-                    ) : (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
-                            {overall.status_badge}
-                        </span>
-                    )}
-                    <span className="text-xl font-bold tracking-tight text-[#06283A] tabular-nums">
-                        {formatPct(overall.percentage)}
-                    </span>
-                </div>
-            </div>
-
-            {/* Overall Progress Bar */}
-            <div className="px-5 pt-3.5 pb-4 bg-slate-50/50 border-b border-slate-100">
-                <div className="w-full h-2.5 rounded-full bg-slate-200/80 overflow-hidden">
-                    <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                            overall.is_over_100
-                                ? 'bg-amber-500'
+                    <div className="flex items-center gap-2 shrink-0">
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-zinc-500">
+                            <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                    overall.is_within_tolerance || overall.percentage >= 100
+                                        ? 'bg-[#06283A]'
+                                        : overall.percentage > 0
+                                        ? 'bg-zinc-500'
+                                        : 'bg-zinc-300'
+                                }`}
+                            />
+                            {overall.is_over_100
+                                ? 'Melebihi Target'
                                 : overall.is_within_tolerance
-                                ? 'bg-emerald-600'
-                                : 'bg-[#06283A]'
-                        }`}
-                        style={{ width: `${clampedBarWidth}%` }}
-                    />
-                </div>
-                {overall.calculation_mode === 'single_unit' && overall.unit && (
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-                        <span>
-                            Sudah di tahap ini:{' '}
-                            <strong className="text-[#06283A]">
-                                {formatQty(overall.done_quantity, progress.cargo_type)}{' '}
-                                {overall.unit}
-                            </strong>
+                                ? 'Selesai'
+                                : overall.status_badge}
                         </span>
-                        <span>
-                            Sisa:{' '}
-                            <strong className="text-slate-700">
-                                {formatQty(overall.remaining_quantity, progress.cargo_type)}{' '}
-                                {overall.unit}
-                            </strong>{' '}
-                            / Total{' '}
-                            <strong className="text-slate-700">
-                                {formatQty(overall.total_quantity, progress.cargo_type)}{' '}
-                                {overall.unit}
-                            </strong>
+                        <span className="text-base font-bold tracking-tight text-zinc-900 tabular-nums">
+                            {formatPct(overall.percentage)}
                         </span>
                     </div>
-                )}
+                </div>
+
+                {/* Progress Bar */}
+                <div>
+                    <div className="w-full h-1.5 rounded-full bg-zinc-100 overflow-hidden">
+                        <div
+                            className="h-full rounded-full bg-[#06283A] transition-all duration-300"
+                            style={{ width: `${clampedBarWidth}%` }}
+                        />
+                    </div>
+                    {overall.calculation_mode === 'single_unit' && overall.unit && (
+                        <div className="mt-2 flex items-center justify-between text-[10.5px] text-zinc-500">
+                            <span>
+                                Terlapor{' '}
+                                <strong className="font-semibold text-zinc-900 tabular-nums">
+                                    {formatQty(overall.done_quantity, progress.cargo_type)}{' '}
+                                    {overall.unit}
+                                </strong>
+                            </span>
+                            <span>
+                                Target{' '}
+                                <strong className="font-semibold text-zinc-900 tabular-nums">
+                                    {formatQty(overall.total_quantity, progress.cargo_type)}{' '}
+                                    {overall.unit}
+                                </strong>
+                            </span>
+                        </div>
+                    )}
+                </div>
             </div>
 
             {/* Non-blocking Warnings */}
             {warnings && warnings.length > 0 && (
-                <div className="px-5 py-3 bg-amber-50/70 border-b border-amber-200/70 space-y-1.5">
+                <div className="px-4 py-2.5 bg-zinc-50 border-t border-zinc-200/80 space-y-1">
                     {warnings.map((w, idx) => (
                         <div
                             key={`${w.code}-${idx}`}
-                            className="flex items-start gap-2 text-xs text-amber-900"
+                            className="flex items-start gap-2 text-[11px] text-zinc-700"
                         >
                             <AlertTriangle
-                                size={14}
-                                className="text-amber-600 shrink-0 mt-0.5"
+                                size={12}
+                                className="text-zinc-500 shrink-0 mt-0.5"
                             />
                             <span>{w.message}</span>
                         </div>
@@ -267,90 +246,51 @@ export default function PackingListProgressCard({
                 </div>
             )}
 
-            {/* Packing List Items Table */}
-            <div className="px-5 py-4">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2.5">
-                    Rincian Barang Packing List ({items.length})
+            {/* Packing List Items Minimalist Table */}
+            <div className="px-4 py-3 border-t border-zinc-100">
+                <p className="text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                    Rincian Barang ({items.length})
                 </p>
 
                 {items.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic py-2">
+                    <p className="text-[11px] text-zinc-400 italic">
                         Belum ada item packing list terstruktur untuk sesi ini.
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                             <thead>
-                                <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-500">
-                                    <th className="py-2 pr-3">Barang</th>
-                                    <th className="py-2 px-3 text-right">Total</th>
-                                    <th className="py-2 px-3 text-right">Tahap Ini</th>
-                                    <th className="py-2 px-3 text-right">Sisa</th>
-                                    <th className="py-2 pl-3 text-right">Progres</th>
+                                <tr className="border-b border-zinc-200/70 text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400">
+                                    <th className="py-1.5 pr-2">Barang</th>
+                                    <th className="py-1.5 px-2 text-right">Terlapor</th>
+                                    <th className="py-1.5 px-2 text-right">Target</th>
+                                    <th className="py-1.5 pl-2 text-right">Progres</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 text-xs">
+                            <tbody className="divide-y divide-zinc-100 text-[11px]">
                                 {items.map((item) => (
-                                    <tr key={item.id} className="hover:bg-slate-50/60">
-                                        <td className="py-2.5 pr-3">
-                                            <div className="font-medium text-[#06283A]">
+                                    <tr key={item.id}>
+                                        <td className="py-2 pr-2">
+                                            <div className="font-medium text-zinc-900">
                                                 {item.item_name}
                                             </div>
-                                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                                <span className="text-[10px] text-slate-400">
-                                                    {item.measure_type} &bull; {item.unit}
-                                                </span>
-                                                {!item.is_active && (
-                                                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-500">
-                                                        Nonaktif
-                                                    </span>
-                                                )}
-                                                {item.exceeds_previous_step && (
-                                                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-medium">
-                                                        Melebihi Tahap{' '}
-                                                        {progress.checkpoint_sequence - 1}
-                                                    </span>
-                                                )}
+                                            <div className="text-[9.5px] text-zinc-400 mt-0.5">
+                                                {item.measure_type} · {item.unit}
+                                                {!item.is_active ? ' · Nonaktif' : ''}
                                             </div>
                                         </td>
-                                        <td className="py-2.5 px-3 text-right tabular-nums text-slate-600">
-                                            {formatQty(item.total_quantity, item.measure_type)}{' '}
-                                            <span className="text-slate-400">{item.unit}</span>
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-[#06283A]">
+                                        <td className="py-2 px-2 text-right tabular-nums font-medium text-zinc-900 whitespace-nowrap">
                                             {formatQty(item.done_quantity, item.measure_type)}{' '}
-                                            <span className="font-normal text-slate-400">
+                                            <span className="font-normal text-zinc-400">
                                                 {item.unit}
                                             </span>
                                         </td>
-                                        <td className="py-2.5 px-3 text-right tabular-nums text-slate-600">
-                                            {formatQty(item.remaining_quantity, item.measure_type)}{' '}
-                                            <span className="text-slate-400">{item.unit}</span>
+                                        <td className="py-2 px-2 text-right tabular-nums text-zinc-600 whitespace-nowrap">
+                                            {formatQty(item.total_quantity, item.measure_type)}{' '}
+                                            <span className="text-zinc-400">{item.unit}</span>
                                         </td>
-                                        <td className="py-2.5 pl-3 text-right">
-                                            <div className="inline-flex flex-col items-end gap-0.5">
-                                                <span
-                                                    className={`font-semibold tabular-nums ${
-                                                        item.is_over_100
-                                                            ? 'text-amber-700'
-                                                            : item.is_within_tolerance
-                                                            ? 'text-emerald-700'
-                                                            : 'text-[#06283A]'
-                                                    }`}
-                                                >
-                                                    {formatPct(item.percentage)}
-                                                </span>
-                                                {item.is_within_tolerance && (
-                                                    <span className="text-[10px] text-emerald-600">
-                                                        Selesai (toleransi)
-                                                    </span>
-                                                )}
-                                                {item.is_over_100 && (
-                                                    <span className="text-[10px] text-amber-700">
-                                                        &gt; 100%
-                                                    </span>
-                                                )}
-                                            </div>
+                                        <td className="py-2 pl-2 text-right tabular-nums font-semibold text-zinc-900 whitespace-nowrap">
+                                            {formatPct(item.percentage)}
                                         </td>
                                     </tr>
                                 ))}
@@ -360,13 +300,13 @@ export default function PackingListProgressCard({
                 )}
             </div>
 
-            {/* Per-Armada Progress Breakdown */}
+            {/* Per-Armada Minimalist Table */}
             {movements && movements.length > 0 && (
-                <div className="px-5 py-4 border-t border-slate-100 bg-slate-50/40">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2.5">
+                <div className="px-4 py-3 border-t border-zinc-100">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
                         Progres Per Armada ({movements.length})
                     </p>
-                    <div className="space-y-2">
+                    <div className="divide-y divide-zinc-100">
                         {movements.map((mov) => {
                             const isTruck =
                                 progress.checkpoint_sequence >= 3 ||
@@ -375,49 +315,45 @@ export default function PackingListProgressCard({
                             const isCancelled = mov.status.toLowerCase() === 'cancelled';
 
                             return (
-                                <div
-                                    key={mov.id}
-                                    className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5"
-                                >
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                            <div className="w-7 h-7 rounded-lg bg-slate-100 text-[#06283A] flex items-center justify-center shrink-0">
-                                                {isTruck ? <Truck size={14} /> : <Ship size={14} />}
+                                <div key={mov.id} className="py-2 first:pt-0 last:pb-0">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <div className="w-6 h-6 rounded-md bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0">
+                                                {isTruck ? <Truck size={12} /> : <Ship size={12} />}
                                             </div>
                                             <div className="min-w-0">
                                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className="text-xs font-semibold text-[#06283A] truncate">
+                                                    <span className="text-[11px] font-medium text-zinc-900 truncate">
                                                         {mov.movement_name}
                                                     </span>
                                                     {isCancelled && (
-                                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-medium">
+                                                        <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-500 font-medium">
                                                             Dibatalkan
                                                         </span>
                                                     )}
                                                     {!isTruck && mov.allocation_locked && (
                                                         <span
                                                             title="Alokasi terkunci untuk pekerja karena sudah ada laporan/log"
-                                                            className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500"
+                                                            className="inline-flex items-center gap-0.5 text-[9.5px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-500"
                                                         >
-                                                            <Lock size={10} />
-                                                            Terkunci di mobile
+                                                            <Lock size={9} />
+                                                            Terkunci
                                                         </span>
                                                     )}
                                                 </div>
                                                 {isTruck && mov.parent_movement_name && (
-                                                    <p className="text-[11px] text-slate-400">
-                                                        Tongkang induk: {mov.parent_movement_name}
+                                                    <p className="text-[9.5px] text-zinc-400 truncate">
+                                                        Induk: {mov.parent_movement_name}
                                                     </p>
                                                 )}
                                             </div>
                                         </div>
 
-                                        <div className="flex items-center gap-3 self-end sm:self-center">
+                                        <div className="flex items-center gap-2.5 shrink-0">
                                             <div className="text-right">
                                                 {isTruck ? (
                                                     <>
-                                                        <div className="text-xs font-semibold text-[#06283A] tabular-nums">
-                                                            Dilaporkan:{' '}
+                                                        <div className="text-[11px] font-semibold text-zinc-900 tabular-nums">
                                                             {formatQty(
                                                                 mov.reported_quantity,
                                                                 progress.cargo_type
@@ -425,55 +361,48 @@ export default function PackingListProgressCard({
                                                             {mov.unit}
                                                         </div>
                                                         {mov.parent_allocated_quantity !== null && (
-                                                            <div className="text-[11px] text-slate-500 tabular-nums">
-                                                                Total truk tongkang induk:{' '}
-                                                                {formatQty(
-                                                                    mov.parent_trucks_reported_quantity,
-                                                                    progress.cargo_type
-                                                                )}{' '}
-                                                                /{' '}
+                                                            <div className="text-[9.5px] text-zinc-400 tabular-nums">
+                                                                Target induk{' '}
                                                                 {formatQty(
                                                                     mov.parent_allocated_quantity,
                                                                     progress.cargo_type
                                                                 )}{' '}
-                                                                {mov.unit} (
-                                                                {formatPct(
-                                                                    mov.parent_progress_percent
-                                                                )}
-                                                                )
+                                                                {mov.unit} · {formatPct(mov.parent_progress_percent)}
                                                             </div>
                                                         )}
                                                     </>
                                                 ) : mov.allocated_quantity !== null ? (
                                                     <>
-                                                        <div className="text-xs font-semibold text-[#06283A] tabular-nums">
+                                                        <div className="text-[11px] font-semibold text-zinc-900 tabular-nums">
                                                             {formatQty(
                                                                 mov.reported_quantity,
                                                                 progress.cargo_type
                                                             )}{' '}
-                                                            /{' '}
-                                                            {formatQty(
-                                                                mov.allocated_quantity,
-                                                                progress.cargo_type
-                                                            )}{' '}
                                                             {mov.unit}
+                                                            <span className="font-normal text-zinc-400">
+                                                                {' '}
+                                                                · Target{' '}
+                                                                {formatQty(
+                                                                    mov.allocated_quantity,
+                                                                    progress.cargo_type
+                                                                )}
+                                                            </span>
                                                         </div>
-                                                        <div className="text-[11px] text-slate-500 tabular-nums">
-                                                            Progres alokasi:{' '}
+                                                        <div className="text-[9.5px] text-zinc-400 tabular-nums">
                                                             {formatPct(mov.progress_percent)}
                                                         </div>
                                                     </>
                                                 ) : (
                                                     <>
-                                                        <div className="text-xs font-semibold text-[#06283A] tabular-nums">
+                                                        <div className="text-[11px] font-semibold text-zinc-900 tabular-nums">
                                                             {formatQty(
                                                                 mov.reported_quantity,
                                                                 progress.cargo_type
                                                             )}{' '}
                                                             {mov.unit}
                                                         </div>
-                                                        <div className="text-[11px] text-slate-400">
-                                                            Tanpa target alokasi
+                                                        <div className="text-[9.5px] text-zinc-400">
+                                                            Tanpa target
                                                         </div>
                                                     </>
                                                 )}
@@ -483,9 +412,9 @@ export default function PackingListProgressCard({
                                                 <button
                                                     type="button"
                                                     onClick={() => startAllocationEdit(mov)}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer shrink-0"
+                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-[11px] font-medium text-zinc-700 cursor-pointer shrink-0"
                                                 >
-                                                    <Edit3 size={11} />
+                                                    <Edit3 size={10} />
                                                     Alokasi
                                                 </button>
                                             )}
@@ -494,8 +423,8 @@ export default function PackingListProgressCard({
 
                                     {/* Inline Allocation Editor (Admin / Supervisor only) */}
                                     {isEditing && (
-                                        <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                                            <div className="flex-1 flex items-center gap-2">
+                                        <div className="mt-2 pt-2 border-t border-zinc-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+                                            <div className="flex-1 flex items-center gap-1.5">
                                                 <input
                                                     type="number"
                                                     step="any"
@@ -503,29 +432,29 @@ export default function PackingListProgressCard({
                                                     value={draftAllocQty}
                                                     onChange={(e) => setDraftAllocQty(e.target.value)}
                                                     placeholder="Kosongkan untuk tanpa alokasi"
-                                                    className="w-full h-8 rounded-lg border border-slate-200 px-2.5 text-xs text-[#06283A] focus:outline-none focus:border-[#06283A]"
+                                                    className="w-full h-7 rounded-md border border-zinc-200 px-2 text-xs text-zinc-900 focus:outline-none focus:border-[#06283A]"
                                                 />
                                                 <input
                                                     type="text"
                                                     value={draftAllocUnit}
                                                     onChange={(e) => setDraftAllocUnit(e.target.value)}
                                                     placeholder="Satuan"
-                                                    className="w-24 h-8 rounded-lg border border-slate-200 px-2.5 text-xs text-[#06283A] focus:outline-none focus:border-[#06283A]"
+                                                    className="w-20 h-7 rounded-md border border-zinc-200 px-2 text-xs text-zinc-900 focus:outline-none focus:border-[#06283A]"
                                                 />
                                             </div>
-                                            <div className="flex items-center gap-1.5">
+                                            <div className="flex items-center gap-1">
                                                 <button
                                                     type="button"
                                                     onClick={() => setEditingMovementId(null)}
-                                                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                                                    className="h-7 px-2 rounded-md border border-zinc-200 bg-white text-xs text-zinc-600 hover:bg-zinc-50 cursor-pointer"
                                                 >
-                                                    <X size={13} />
+                                                    <X size={12} />
                                                 </button>
                                                 <button
                                                     type="button"
                                                     disabled={savingAlloc}
                                                     onClick={() => submitAllocationEdit(mov.id)}
-                                                    className="h-8 px-3 rounded-lg bg-[#06283A] text-white text-xs font-medium hover:bg-[#0b3b55] disabled:opacity-50 cursor-pointer"
+                                                    className="h-7 px-2.5 rounded-md bg-[#06283A] text-white text-[11px] font-medium hover:bg-[#0b3b55] disabled:opacity-50 cursor-pointer"
                                                 >
                                                     {savingAlloc ? 'Menyimpan...' : 'Simpan'}
                                                 </button>

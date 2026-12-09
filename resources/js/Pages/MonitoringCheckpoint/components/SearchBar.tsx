@@ -1,5 +1,4 @@
-import React from "react";
-import { Search, X } from "lucide-react";
+import { Search, X } from 'lucide-react';
 
 interface SearchBarProps {
     value: string;
@@ -7,34 +6,32 @@ interface SearchBarProps {
     placeholder?: string;
 }
 
-/**
- * Search input modern bertema GTD untuk halaman index MonitoringCheckpoint.
- */
 export default function SearchBar({
     value,
     onChange,
-    placeholder = "Cari no. assignment atau customer...",
+    placeholder = 'Cari no. penugasan atau pelanggan...',
 }: SearchBarProps) {
     return (
         <div className="relative w-full">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                <Search className="h-4 w-4" />
-            </div>
+            <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+            />
             <input
                 type="text"
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 placeholder={placeholder}
-                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-9 text-sm text-slate-800 placeholder-slate-400 shadow-2xs transition focus:border-[#06283A] focus:outline-hidden focus:ring-2 focus:ring-[#06283A]/10"
+                className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-zinc-200 rounded-lg text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 transition-colors"
             />
             {value && (
                 <button
                     type="button"
-                    onClick={() => onChange("")}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 transition hover:text-slate-600 cursor-pointer"
+                    onClick={() => onChange('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer"
                     aria-label="Bersihkan pencarian"
                 >
-                    <X className="h-3.5 w-3.5" />
+                    <X size={13} />
                 </button>
             )}
         </div>

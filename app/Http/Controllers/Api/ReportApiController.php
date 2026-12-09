@@ -128,6 +128,30 @@ class ReportApiController extends ApiController
             }
         }
 
+        $generalPhotoKeys = [];
+        if (!empty($validated['photos']) && is_array($validated['photos'])) {
+            foreach ($validated['photos'] as $key => $p) {
+                if (is_array($p) && !empty($p['field_key'])) {
+                    $generalPhotoKeys[] = (string) $p['field_key'];
+                } elseif (is_string($key)) {
+                    $generalPhotoKeys[] = $key;
+                }
+            }
+        }
+        $ciqpError = $this->enforceCiqpClearedGate(
+            $checkpoint,
+            null,
+            $actionKey,
+            $fieldValues,
+            $generalPhotoKeys,
+            $checkpoint->template_snapshot ?? [],
+            $snapshotFields,
+            collect($checkpoint->template_snapshot['photo_slots'] ?? [])->keyBy('field_key')
+        );
+        if ($ciqpError) {
+            return $ciqpError;
+        }
+
         $photosData = [];
         if (!empty($validated['photos']) && is_array($validated['photos'])) {
             foreach ($validated['photos'] as $key => $p) {
@@ -323,24 +347,45 @@ class ReportApiController extends ApiController
             'no_polisi', 'plat_nomor', 'nopol', 'cargo_condition',
             'equipment_notes', 'barge_name', 'vessel_name',
             'anchorage_arrival', 'mother_vessel_arrival', 'pbm_onboard',
-            'berthing_confirmed', 'cast_off_confirmed', 'laporan_sandar_confirmed',
+            'pbm_arrival_mv', 'pbm_onboard_mv',
+            'berthing_confirmed', 'berthing_pelindo', 'barge_berthing_mv',
+            'cast_off_confirmed', 'laporan_sandar_confirmed',
             'truck_departure', 'site_arrival',
             'kesiapan_unit', 'equipment_sts', 'status_ciqp', 'ciqp_status', 'catatan_ciqp',
             'waktu_mulai_ciqp', 'waktu_selesai_ciqp', 'instansi_ciqp',
+            'nomor_ciqp', 'tanggal_berlaku',
             'pbm_ke_anchorage', 'pbm_tiba_mother_vessel', 'pbm_onboard_mother_vessel',
-            'lokasi_discharge_equipment', 'jumlah_kargo_mv', 'nama_tongkang', 'kapasitas_tongkang',
-            'sandar_longside', 'status_bongkar', 'jumlah_dipindah_sesi', 'satuan', 'total_dipindah',
-            'barge_cast_off', 'equipment_port', 'dermaga_pelindo', 'jadwal_sandar_pelindo',
-            'waktu_sandar', 'jumlah_referensi_sts', 'jumlah_didischarge_sesi', 'status_discharge',
+            'lokasi_discharge_equipment', 'jumlah_kargo_mv', 'jumlah_kargo_naik_mv',
+            'nama_tongkang', 'kapasitas_tongkang',
+            'sandar_longside', 'status_bongkar', 'status_proses_bongkar',
+            'jumlah_dipindah_sesi', 'satuan', 'total_dipindah',
+            'status_lashing', 'jenis_pengaman',
+            'barge_cast_off', 'event_toggle', 'catatan_tambahan', 'notes',
+            'equipment_port', 'jenis_equipment', 'dermaga_pelindo', 'jadwal_sandar_pelindo',
+            'waktu_sandar', 'waktu_ukur', 'waktu_timbang',
+            'jumlah_referensi_sts', 'jumlah_didischarge_sesi', 'status_discharge',
             'lokasi_storage', 'status_custom_inspection', 'license_plate', 'packing_list_item', 'packing_list_item_id',
-            'quantity_moved', 'jumlah_diterima', 'truk_berangkat', 'nama_penerima_site', 'kondisi_barang', 'trigger_finance',
+            'quantity', 'quantity_moved', 'jumlah_diterima', 'truk_berangkat',
+            'nomor_surat_jalan', 'nomor_dokumen', 'nama_penerima', 'nama_penerima_site',
+            'kondisi_barang', 'trigger_finance',
+        ];
+
+        $recognizedPhotoSlots = [
+            'foto_surat_jalan_pod', 'foto_surat_jalan_ttd_cap', 'foto_truck_depan', 'foto_truck_samping',
+            'foto_sim_supir', 'foto_stnk', 'foto_stnk_truk', 'foto_lashing_truk', 'foto_truk_berangkat',
+            'foto_surat_jalan', 'foto_equipment', 'foto_equipment_lct', 'foto_ciqp_approval',
+            'foto_discharge_equipment', 'foto_kargo_mv', 'foto_sandar_longside', 'foto_progress_bongkar',
+            'foto_lashing_tongkang', 'foto_barge_cast_off', 'foto_crane_sling_prep', 'foto_berthing_pelindo',
+            'foto_proses_sandar_mv', 'foto_discharge_port', 'foto_cargo_temporary_storage',
+            'foto_custom_inspection', 'foto_truk_depan', 'foto_truk_samping', 'foto_tiket_timbang',
         ];
 
         foreach (array_keys($fieldValues) as $fk) {
             $fieldDef = $snapshotFields->get((string) $fk) ?? $snapshotPhotoSlots->get((string) $fk);
             $isDynamicOrAlias = str_starts_with((string) $fk, 'equipment_')
                 || str_starts_with((string) $fk, 'foto_equipment_')
-                || in_array((string) $fk, $recognizedDomainKeys, true);
+                || in_array((string) $fk, $recognizedDomainKeys, true)
+                || in_array((string) $fk, $recognizedPhotoSlots, true);
 
             if (!$fieldDef && !$isDynamicOrAlias) {
                 return response()->json([
@@ -364,16 +409,6 @@ class ReportApiController extends ApiController
             }
         }
 
-        $recognizedPhotoSlots = [
-            'foto_surat_jalan_pod', 'foto_surat_jalan_ttd_cap', 'foto_truck_depan', 'foto_truck_samping',
-            'foto_sim_supir', 'foto_stnk', 'foto_stnk_truk', 'foto_lashing_truk', 'foto_truk_berangkat',
-            'foto_surat_jalan', 'foto_equipment', 'foto_equipment_lct', 'foto_ciqp_approval',
-            'foto_discharge_equipment', 'foto_kargo_mv', 'foto_sandar_longside', 'foto_progress_bongkar',
-            'foto_lashing_tongkang', 'foto_barge_cast_off', 'foto_crane_sling_prep', 'foto_berthing_pelindo',
-            'foto_discharge_port', 'foto_cargo_temporary_storage', 'foto_custom_inspection', 'foto_truk_depan',
-            'foto_truk_samping', 'foto_tiket_timbang',
-        ];
-
         foreach ($allPhotoKeys as $pk) {
             $slotDef = $snapshotPhotoSlots->get((string) $pk);
             $isDynamicOrAlias = str_starts_with((string) $pk, 'foto_equipment_')
@@ -388,48 +423,18 @@ class ReportApiController extends ApiController
         }
 
         // Enforce gate_rule ciqp_cleared
-        $requiresCiqpCleared = false;
-        if ($actionKey !== null) {
-            $actionDef = collect($snapshot['actions'] ?? [])->firstWhere('key', $actionKey);
-            if (($actionDef['gate_rule'] ?? null) === 'ciqp_cleared' || in_array(strtolower($actionKey), ['perjalanan_pbm'], true)) {
-                $requiresCiqpCleared = true;
-            }
-        }
-        foreach (array_keys($fieldValues) as $fk) {
-            $def = $snapshotFields->get((string) $fk) ?? $snapshotPhotoSlots->get((string) $fk);
-            if (($def['gate_rule'] ?? null) === 'ciqp_cleared') {
-                $requiresCiqpCleared = true;
-                break;
-            }
-        }
-        foreach ($allPhotoKeys as $pk) {
-            $def = $snapshotPhotoSlots->get((string) $pk);
-            if (($def['gate_rule'] ?? null) === 'ciqp_cleared') {
-                $requiresCiqpCleared = true;
-                break;
-            }
-        }
-
-        if ($requiresCiqpCleared) {
-            $isClearedInPayload = in_array(strtoupper((string) ($fieldValues['status_ciqp'] ?? $fieldValues['ciqp_status'] ?? '')), ['CLEARED'], true);
-            $isClearedInDb = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
-                ->whereRaw("UPPER(status) = 'CLEARED'")
-                ->exists();
-
-            if (!$isClearedInPayload && !$isClearedInDb) {
-                $hasClearedInReport = \App\Models\ReportValue::whereHas('report', fn ($q) => $q->where('movement_id', $movement->id)->where('session_checkpoint_id', $checkpoint->id))
-                    ->whereIn('field_key', ['status_ciqp', 'ciqp_status'])
-                    ->whereRaw("UPPER(value) = 'CLEARED'")
-                    ->exists();
-
-                if (!$hasClearedInReport) {
-                    return response()->json([
-                        'success'    => false,
-                        'message'    => 'Proses ini terkunci karena CIQP belum berstatus CLEARED.',
-                        'error_code' => 'GATE_RULE_CIQP_NOT_CLEARED',
-                    ], 422);
-                }
-            }
+        $ciqpError = $this->enforceCiqpClearedGate(
+            $checkpoint,
+            $movement,
+            $actionKey,
+            $fieldValues,
+            $allPhotoKeys,
+            $snapshot,
+            $snapshotFields,
+            $snapshotPhotoSlots
+        );
+        if ($ciqpError) {
+            return $ciqpError;
         }
 
         // Role-based authorization for FieldWorker: must be assigned as PIC to this checkpoint
@@ -569,6 +574,23 @@ class ReportApiController extends ApiController
                 $validated['client_event_id'] ?? $request->header('X-Idempotency-Key'),
             );
             $warnings = $qtyResult['warnings'];
+
+            // Non-blocking warning if saving lashing/cast_off while tongkang bongkar is not FINISHED
+            $checkpoint->loadMissing('checkpoint');
+            $seq = (int) ($checkpoint->checkpoint?->sequence ?? 0);
+            $submittedKeys = array_keys($movementFields);
+            $isLashingOrCastOff = in_array($actionKey, ['lashing', 'cast_off', 'barge_cast_off'], true)
+                || !empty(array_intersect($submittedKeys, ['status_lashing', 'jenis_pengaman', 'barge_cast_off', 'cast_off_confirmed']));
+            if (in_array($seq, [1, 2], true) && $movement->movement_type === \App\Enums\MovementType::TRANSFER && $isLashingOrCastOff) {
+                $bongkarStatus = app(\App\Services\DischargeSessionService::class)->deriveBongkarStatus($savedReport, $seq);
+                if ($bongkarStatus !== 'FINISHED') {
+                    $warnings[] = [
+                        'code'           => 'bongkar_not_finished',
+                        'bongkar_status' => $bongkarStatus,
+                        'message'        => 'Proses bongkar belum berstatus FINISHED. Lashing / Cast Off tetap tersimpan, namun penyelesaian tahap tetap menuntut bongkar FINISHED.',
+                    ];
+                }
+            }
 
             return $savedReport;
         });
@@ -879,6 +901,81 @@ class ReportApiController extends ApiController
             $clientActionKey,
             'Bidang data'
         );
+    }
+
+    /**
+     * Enforce gate_rule `ciqp_cleared` across both general checkpoint reports and movement reports.
+     */
+    private function enforceCiqpClearedGate(
+        SessionCheckpoint $checkpoint,
+        ?Movement $movement,
+        ?string $actionKey,
+        array $fieldValues,
+        array $allPhotoKeys,
+        array $snapshot,
+        \Illuminate\Support\Collection $snapshotFields,
+        \Illuminate\Support\Collection $snapshotPhotoSlots
+    ): ?JsonResponse {
+        $requiresCiqpCleared = false;
+        if ($actionKey !== null) {
+            $actionDef = collect($snapshot['actions'] ?? [])->firstWhere('key', $actionKey);
+            if (($actionDef['gate_rule'] ?? null) === 'ciqp_cleared' || in_array(strtolower($actionKey), ['perjalanan_pbm'], true)) {
+                $requiresCiqpCleared = true;
+            }
+        }
+        if (!$requiresCiqpCleared) {
+            foreach (array_keys($fieldValues) as $fk) {
+                $def = $snapshotFields->get((string) $fk) ?? $snapshotPhotoSlots->get((string) $fk);
+                if (($def['gate_rule'] ?? null) === 'ciqp_cleared') {
+                    $requiresCiqpCleared = true;
+                    break;
+                }
+            }
+        }
+        if (!$requiresCiqpCleared) {
+            foreach ($allPhotoKeys as $pk) {
+                $def = $snapshotPhotoSlots->get((string) $pk);
+                if (($def['gate_rule'] ?? null) === 'ciqp_cleared') {
+                    $requiresCiqpCleared = true;
+                    break;
+                }
+            }
+        }
+
+        if (!$requiresCiqpCleared) {
+            return null;
+        }
+
+        $isClearedInPayload = in_array(strtoupper((string) ($fieldValues['status_ciqp'] ?? $fieldValues['ciqp_status'] ?? '')), ['CLEARED'], true);
+        $isClearedInDb = \App\Models\CiqpRecord::where('session_checkpoint_id', $checkpoint->id)
+            ->whereRaw("UPPER(status) = 'CLEARED'")
+            ->exists();
+
+        if ($isClearedInPayload || $isClearedInDb) {
+            return null;
+        }
+
+        $hasClearedInReport = \App\Models\ReportValue::whereHas('report', function ($q) use ($checkpoint, $movement) {
+            $q->where('session_checkpoint_id', $checkpoint->id);
+            if ($movement !== null) {
+                $q->where(fn ($sub) => $sub->where('movement_id', $movement->id)->orWhereNull('movement_id'));
+            } else {
+                $q->whereNull('movement_id');
+            }
+        })
+            ->whereIn('field_key', ['status_ciqp', 'ciqp_status'])
+            ->whereRaw("UPPER(value) = 'CLEARED'")
+            ->exists();
+
+        if (!$hasClearedInReport) {
+            return response()->json([
+                'success'    => false,
+                'message'    => 'Proses ini terkunci karena CIQP belum berstatus CLEARED.',
+                'error_code' => 'GATE_RULE_CIQP_NOT_CLEARED',
+            ], 422);
+        }
+
+        return null;
     }
 
 }

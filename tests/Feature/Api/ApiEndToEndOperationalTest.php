@@ -15,6 +15,11 @@ use App\Models\Report;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
 use App\Models\User;
+use App\Models\Barge;
+use App\Models\Truck;
+use App\Models\Berth;
+use App\Models\StorageLocation;
+use App\Models\Driver;
 use App\Services\SessionCheckpointService;
 use Database\Seeders\CheckpointSeeder;
 use Database\Seeders\ReportTemplateSeeder;
@@ -43,6 +48,11 @@ class ApiEndToEndOperationalTest extends TestCase
     private SessionCheckpoint $step2;
     private SessionCheckpoint $step3;
     private SessionCheckpoint $step4;
+    private Barge $defaultBarge;
+    private Truck $defaultTruck;
+    private Berth $defaultBerth;
+    private StorageLocation $defaultStorage;
+    private Driver $defaultDriver;
 
     protected function setUp(): void
     {
@@ -143,6 +153,33 @@ class ApiEndToEndOperationalTest extends TestCase
         $this->step2->update(['pic_user_id' => $this->workerPicStep1And2->id]);
         $this->step3->update(['pic_user_id' => $this->workerPicStep3And4->id]);
         $this->step4->update(['pic_user_id' => $this->workerPicStep3And4->id]);
+
+        $this->defaultBarge = Barge::create([
+            'name'         => 'Tongkang E2E Test',
+            'capacity_ton' => 5000,
+            'status'       => 'active',
+        ]);
+
+        $this->defaultTruck = Truck::create([
+            'license_plate' => 'B 8888 E2E',
+            'capacity_ton'  => 20,
+            'status'        => 'active',
+        ]);
+
+        $this->defaultBerth = Berth::create([
+            'name'   => 'Dermaga E2E Semayang',
+            'status' => 'active',
+        ]);
+
+        $this->defaultStorage = StorageLocation::create([
+            'name'   => 'Lapangan E2E Blok C',
+            'status' => 'active',
+        ]);
+
+        $this->defaultDriver = Driver::create([
+            'name'   => 'Joko Susanto E2E',
+            'status' => 'active',
+        ]);
     }
 
     /**
@@ -191,16 +228,51 @@ class ApiEndToEndOperationalTest extends TestCase
 
         // ─── 3. STEP 1: CREATE TONGKANG & UPLOAD INSPECTION PHOTOS ──────────
         $mov1Resp = $this->withHeaders($headersWorker1)->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements", [
+            'barge_id'      => $this->defaultBarge->id,
             'movement_name' => 'Tongkang Oceanic 88',
         ]);
         $mov1Resp->assertStatus(201);
         $tongkangId = $mov1Resp->json('data.id');
         $this->assertNotEmpty($tongkangId);
 
-        // Upload 4 required photo slots for Step 1
+        // Populate Step 1 general checkpoint report (CIQP cleared & equipment)
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report",
+            [
+                'fields' => [
+                    'kesiapan_unit'              => ['Equipment (LCT/STS)', 'PBM (angkut pekerja)', 'Mother Vessel', 'Tongkang'],
+                    'equipment_sts'              => ['Forklift', 'Sling (tali baja)', 'Hook', 'Fender'],
+                    'status_ciqp'                => 'CLEARED',
+                    'waktu_mulai_ciqp'           => now()->toIso8601String(),
+                    'pbm_ke_anchorage'           => now()->toIso8601String(),
+                    'instansi_ciqp'              => ['Bea Cukai', 'Imigrasi', 'Karantina', 'Syahbandar'],
+                    'pbm_tiba_mother_vessel'     => now()->toIso8601String(),
+                    'pbm_onboard_mother_vessel'  => now()->toIso8601String(),
+                    'lokasi_discharge_equipment' => 'LCT',
+                ],
+            ]
+        )->assertStatus(201);
+
+        \App\Models\CiqpRecord::where('session_checkpoint_id', $this->step1->id)
+            ->where('movement_id', $tongkangId)
+            ->update(['status' => 'CLEARED', 'cleared_at' => now()]);
+
+        // Upload general report photos
+        foreach (['foto_equipment_lct', 'foto_discharge_equipment', 'foto_kargo_mv'] as $slotKey) {
+            $photoFile = UploadedFile::fake()->image("{$slotKey}.jpg", 640, 480);
+            $this->withHeaders($headersWorker1)->postJson(
+                "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/general-report/photos",
+                [
+                    'photo'     => $photoFile,
+                    'field_key' => $slotKey,
+                    'caption'   => "Foto {$slotKey}",
+                ]
+            )->assertStatus(201);
+        }
+
+        // Upload required photo slots for Step 1 movement
         $step1PhotoSlots = [
-            'foto_equipment_lct',
-            'foto_ciqp_approval',
+            'foto_sandar_longside',
             'foto_lashing_tongkang',
             'foto_barge_cast_off',
         ];
@@ -226,9 +298,14 @@ class ApiEndToEndOperationalTest extends TestCase
                 'longitude' => 116.831200,
                 'event_at'  => '2026-09-03T08:00:00Z',
                 'fields'    => [
-                    'nama_mv'       => 'MV Oceanic Pioneer',
-                    'nama_tongkang' => 'Tongkang Oceanic 88',
-                    'ciqp_status'   => 'CLEARED',
+                    'nama_mv'              => 'MV Oceanic Pioneer',
+                    'nama_tongkang'         => 'Tongkang Oceanic 88',
+                    'kapasitas_tongkang'    => 5000,
+                    'sandar_longside'       => '2026-09-03 08:00:00',
+                    'status_bongkar'        => 'FINISHED',
+                    'jumlah_dipindah_sesi'  => 1000,
+                    'satuan'                => 'TON',
+                    'barge_cast_off'        => '2026-09-03 12:00:00',
                 ],
             ]
         );
@@ -262,9 +339,27 @@ class ApiEndToEndOperationalTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $tongkangId); // EXACT SAME Movement ID!
 
-        // Upload 4 required photo slots for Step 2
+        // Populate Step 2 General Report
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/general-report",
+            [
+                'fields' => [
+                    'equipment_port' => ['Crane', 'Sling', 'Hook'],
+                ],
+            ]
+        )->assertStatus(201);
+
+        $photoFile = UploadedFile::fake()->image("foto_crane_sling_prep.jpg", 640, 480);
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/general-report/photos",
+            [
+                'photo'     => $photoFile,
+                'field_key' => 'foto_crane_sling_prep',
+            ]
+        )->assertStatus(201);
+
+        // Upload required photo slots for Step 2 movement
         $step2PhotoSlots = [
-            'foto_crane_sling_prep',
             'foto_berthing_pelindo',
             'foto_discharge_port',
             'foto_cargo_temporary_storage',
@@ -289,9 +384,12 @@ class ApiEndToEndOperationalTest extends TestCase
                 'longitude' => 116.820000,
                 'event_at'  => '2026-09-03T12:00:00Z',
                 'fields'    => [
-                    'dermaga_pelindo' => 'Dermaga Semayang',
-                    'waktu_sandar'    => '2026-09-03T11:45:00Z',
-                    'lokasi_storage'  => 'Lapangan Penumpukan Blok C',
+                    'dermaga_pelindo'         => (string) $this->defaultBerth->id,
+                    'jadwal_sandar_pelindo'   => '2026-09-03 08:00:00',
+                    'waktu_sandar'            => '2026-09-03 11:45:00',
+                    'jumlah_didischarge_sesi' => 1000,
+                    'status_discharge'        => 'FINISHED',
+                    'lokasi_storage'          => (string) $this->defaultStorage->id,
                 ],
             ]
         )->assertStatus(200);
@@ -323,6 +421,7 @@ class ApiEndToEndOperationalTest extends TestCase
         $mov3Resp = $this->withHeaders($headersWorker2)->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements",
             [
+                'truck_id'           => $this->defaultTruck->id,
                 'movement_name'      => 'Truk Volvo Heavy Hauler B 8888 GTD',
                 'parent_movement_id' => $tongkangId, // Parent is Step 1 Tongkang
             ]
@@ -363,8 +462,10 @@ class ApiEndToEndOperationalTest extends TestCase
                 'event_at'  => '2026-09-03T15:00:00Z',
                 'fields'    => [
                     'license_plate'      => 'B 8888 GTD',
-                    'driver_name'        => 'Joko Susanto',
+                    'driver_id'          => (string) $this->defaultDriver->id,
                     'packing_list_item'  => 'Turbine Casing & Rotor',
+                    'quantity_moved'     => 1,
+                    'truk_berangkat'     => '2026-09-03 14:00:00',
                 ],
             ]
         )->assertStatus(200);
@@ -411,7 +512,7 @@ class ApiEndToEndOperationalTest extends TestCase
                 'event_at'  => '2026-09-03T19:30:00Z',
                 'fields'    => [
                     'nama_penerima_site' => 'Ir. Hendra (Site Manager)',
-                    'kondisi_barang'     => 'Diterima dalam kondisi baik dan lengkap',
+                    'kondisi_barang'     => 'LENGKAP_DAN_BAIK',
                 ],
             ]
         )->assertStatus(200);
@@ -489,7 +590,7 @@ class ApiEndToEndOperationalTest extends TestCase
         // Register movement
         $this->withHeaders($headers)->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Incomplete 01']
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Incomplete 01']
         )->assertStatus(201);
 
         // Attempt to complete checkpoint without completing report
@@ -498,7 +599,7 @@ class ApiEndToEndOperationalTest extends TestCase
         );
 
         $response->assertStatus(422)
-            ->assertJsonPath('error_code', 'BUSINESS_RULE_VIOLATION');
+            ->assertJsonPath('error_code', 'GENERAL_REPORT_NOT_COMPLETED');
     }
 
     public function test_completed_checkpoint_cannot_be_completed_again(): void

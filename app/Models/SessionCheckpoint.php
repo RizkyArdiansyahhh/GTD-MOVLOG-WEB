@@ -60,6 +60,14 @@ class SessionCheckpoint extends Model
         );
     }
 
+    public function pics(): HasMany
+    {
+        return $this->hasMany(
+            SessionCheckpointPic::class,
+            'session_checkpoint_id'
+        );
+    }
+
     public function movements(): HasMany
     {
         return $this->hasMany(Movement::class);

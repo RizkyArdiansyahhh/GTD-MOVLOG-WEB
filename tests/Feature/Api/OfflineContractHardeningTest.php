@@ -48,6 +48,8 @@ class OfflineContractHardeningTest extends TestCase
 
     private MovementService $movementService;
     private IdempotencyService $idempotencyService;
+    private \App\Models\Barge $defaultBarge;
+    private \App\Models\Truck $defaultTruck;
 
     protected function setUp(): void
     {
@@ -121,6 +123,18 @@ class OfflineContractHardeningTest extends TestCase
         $this->step2->update(['pic_user_id' => $this->fieldWorkerPicStep1->id]);
         $this->step3->update(['pic_user_id' => $this->fieldWorkerPicStep3->id]);
         $this->step4->update(['pic_user_id' => $this->fieldWorkerPicStep3->id]);
+
+        $this->defaultBarge = \App\Models\Barge::create([
+            'name'         => 'Tongkang Hardening',
+            'capacity_ton' => 5000,
+            'status'       => 'active',
+        ]);
+
+        $this->defaultTruck = \App\Models\Truck::create([
+            'license_plate' => 'B 1234 TEST',
+            'capacity_ton'  => 20,
+            'status'        => 'active',
+        ]);
     }
 
     private function populateValidStep1Report(Movement $movement): Report
@@ -130,15 +144,47 @@ class OfflineContractHardeningTest extends TestCase
             $this->step1,
             $movement,
             [
-                'nama_mv'       => 'MV Oceanic Pioneer',
-                'nama_tongkang' => 'Tongkang Oceanic 01',
-                'ciqp_status'   => 'CLEARED',
+                'nama_mv'              => 'MV Oceanic Pioneer',
+                'nama_tongkang'         => 'Tongkang Oceanic 01',
+                'kapasitas_tongkang'    => 5000,
+                'sandar_longside'       => '2026-09-02 08:00:00',
+                'status_bongkar'        => 'FINISHED',
+                'jumlah_dipindah_sesi'  => 1000,
+                'satuan'                => 'TON',
+                'barge_cast_off'        => '2026-09-02 12:00:00',
+            ],
+            [
+                ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
+                ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
+                ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
+            ],
+            (string) $this->fieldWorkerPicStep1->id,
+            -1.265386,
+            116.831200,
+            now()
+        );
+    }
+
+    private function populateValidStep1GeneralReport(): Report
+    {
+        return $this->movementService->saveGeneralCheckpointReportData(
+            $this->session,
+            $this->step1,
+            [
+                'kesiapan_unit'              => ['Equipment (LCT/STS)', 'PBM (angkut pekerja)', 'Mother Vessel', 'Tongkang'],
+                'equipment_sts'              => ['Forklift', 'Sling (tali baja)', 'Hook', 'Fender'],
+                'status_ciqp'                => 'CLEARED',
+                'waktu_mulai_ciqp'           => now()->toIso8601String(),
+                'pbm_ke_anchorage'           => now()->toIso8601String(),
+                'instansi_ciqp'              => ['Bea Cukai', 'Imigrasi', 'Karantina', 'Syahbandar'],
+                'pbm_tiba_mother_vessel'     => now()->toIso8601String(),
+                'pbm_onboard_mother_vessel'  => now()->toIso8601String(),
+                'lokasi_discharge_equipment' => 'LCT',
             ],
             [
                 ['field_key' => 'foto_equipment_lct', 'photo_url' => 'https://s3/equip.jpg'],
-                ['field_key' => 'foto_ciqp_approval', 'photo_url' => 'https://s3/ciqp.jpg'],
-                ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
-                ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
+                ['field_key' => 'foto_discharge_equipment', 'photo_url' => 'https://s3/discharge_eq.jpg'],
+                ['field_key' => 'foto_kargo_mv', 'photo_url' => 'https://s3/kargo_mv.jpg'],
             ],
             (string) $this->fieldWorkerPicStep1->id,
             -1.265386,
@@ -157,6 +203,7 @@ class OfflineContractHardeningTest extends TestCase
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
             [
                 'movement_name' => 'Tongkang Server ULID 01',
+                'barge_id'      => $this->defaultBarge->id,
             ]
         );
 
@@ -179,6 +226,7 @@ class OfflineContractHardeningTest extends TestCase
             [
                 'id'            => $clientUlid,
                 'movement_name' => 'Tongkang Client ULID 01',
+                'barge_id'      => $this->defaultBarge->id,
             ]
         );
 
@@ -197,6 +245,7 @@ class OfflineContractHardeningTest extends TestCase
             [
                 'id'            => 'invalid-non-ulid-string',
                 'movement_name' => 'Tongkang Invalid ULID',
+                'barge_id'      => $this->defaultBarge->id,
             ]
         );
 
@@ -214,6 +263,7 @@ class OfflineContractHardeningTest extends TestCase
             [
                 'id'            => $clientUlid,
                 'movement_name' => 'Tongkang Unique 01',
+                'barge_id'      => $this->defaultBarge->id,
             ]
         );
         $first->assertStatus(201);
@@ -224,6 +274,7 @@ class OfflineContractHardeningTest extends TestCase
             [
                 'id'            => $clientUlid,
                 'movement_name' => 'Tongkang Unique 02',
+                'barge_id'      => $this->defaultBarge->id,
             ]
         );
 
@@ -244,6 +295,7 @@ class OfflineContractHardeningTest extends TestCase
         $payload = [
             'id'            => $clientUlid,
             'movement_name' => 'Tongkang Idempotent 01',
+            'barge_id'      => $this->defaultBarge->id,
         ];
 
         // 1st request
@@ -279,6 +331,7 @@ class OfflineContractHardeningTest extends TestCase
         $payload1 = [
             'id'            => $clientUlid,
             'movement_name' => 'Tongkang Key Order Test',
+            'barge_id'      => $this->defaultBarge->id,
         ];
 
         $response1 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
@@ -292,6 +345,7 @@ class OfflineContractHardeningTest extends TestCase
         $payload2 = [
             'movement_name' => 'Tongkang Key Order Test',
             'id'            => $clientUlid,
+            'barge_id'      => $this->defaultBarge->id,
         ];
 
         $response2 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
@@ -312,7 +366,7 @@ class OfflineContractHardeningTest extends TestCase
         // 1st request
         $response1 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Alpha 01'],
+            ['movement_name' => 'Tongkang Alpha 01', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $response1->assertStatus(201);
@@ -320,7 +374,7 @@ class OfflineContractHardeningTest extends TestCase
         // 2nd request with SAME key but DIFFERENT payload
         $response2 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Beta 02'],
+            ['movement_name' => 'Tongkang Beta 02', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
 
@@ -336,7 +390,7 @@ class OfflineContractHardeningTest extends TestCase
         // 1st request with Key A
         $response1 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['id' => $clientUlid, 'movement_name' => 'Tongkang Arm A'],
+            ['id' => $clientUlid, 'movement_name' => 'Tongkang Arm A', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => (string) Str::uuid()]
         );
         $response1->assertStatus(201);
@@ -344,7 +398,7 @@ class OfflineContractHardeningTest extends TestCase
         // 2nd request with Key B (NEW operation identity) targeting same client ULID
         $response2 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['id' => $clientUlid, 'movement_name' => 'Tongkang Arm B'],
+            ['id' => $clientUlid, 'movement_name' => 'Tongkang Arm B', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => (string) Str::uuid()]
         );
 
@@ -365,6 +419,7 @@ class OfflineContractHardeningTest extends TestCase
         $payload = [
             'id'            => $clientUlid,
             'movement_name' => 'Tongkang Concurrent Test',
+            'barge_id'      => $this->defaultBarge->id,
         ];
 
         // Partial mock: simulate acquireLock failing (lock currently held by another worker)
@@ -408,6 +463,7 @@ class OfflineContractHardeningTest extends TestCase
             [
                 'id'            => $clientUlid,
                 'movement_name' => 'Tongkang Redis Fault Test',
+                'barge_id'      => $this->defaultBarge->id,
             ],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
@@ -432,6 +488,7 @@ class OfflineContractHardeningTest extends TestCase
             [
                 'id'            => $clientUlid,
                 'movement_name' => 'Tongkang Redis Fault Test',
+                'barge_id'      => $this->defaultBarge->id,
             ],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
@@ -451,7 +508,7 @@ class OfflineContractHardeningTest extends TestCase
         // User A (SuperAdmin) creates a movement
         $responseA = $this->actingAs($this->superAdmin, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang SuperAdmin A'],
+            ['movement_name' => 'Tongkang SuperAdmin A', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $responseA->assertStatus(201);
@@ -460,7 +517,7 @@ class OfflineContractHardeningTest extends TestCase
         // Should NOT replay User A's result; it should execute as a distinct operation for User B
         $responseB = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Worker B'],
+            ['movement_name' => 'Tongkang Worker B', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
 
@@ -474,7 +531,7 @@ class OfflineContractHardeningTest extends TestCase
 
         $response = $this->actingAs($this->unauthorizedWorker, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Unauthorized'],
+            ['movement_name' => 'Tongkang Unauthorized', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
 
@@ -491,7 +548,7 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Draft 01'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Draft 01'],
             (string) $this->superAdmin->id
         );
 
@@ -526,7 +583,7 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Complete Test'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Complete Test'],
             (string) $this->superAdmin->id
         );
 
@@ -559,7 +616,7 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Complete Diff Key'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Complete Diff Key'],
             (string) $this->superAdmin->id
         );
 
@@ -581,7 +638,39 @@ class OfflineContractHardeningTest extends TestCase
         );
 
         $res2->assertStatus(422);
-        $res2->assertJsonPath('error_code', 'BUSINESS_RULE_VIOLATION');
+        $res2->assertJsonPath('error_code', 'REPORT_ALREADY_COMPLETED');
+    }
+
+    public function test_discharge_progress_on_completed_report_returns_422_report_already_completed(): void
+    {
+        $movement = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Discharge Completed'],
+            (string) $this->superAdmin->id
+        );
+
+        $this->populateValidStep1Report($movement);
+
+        // Complete the report
+        $this->movementService->completeMovementReport(
+            $this->session,
+            $this->step1,
+            $movement,
+            (string) $this->fieldWorkerPicStep1->id
+        );
+
+        // Attempt recording discharge progress
+        $res = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/discharge-progress",
+            [
+                'quantity' => 150.5,
+                'notes' => 'Discharge after complete'
+            ]
+        );
+
+        $res->assertStatus(422);
+        $res->assertJsonPath('error_code', 'REPORT_ALREADY_COMPLETED');
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -593,11 +682,12 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang CP Complete'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang CP Complete'],
             (string) $this->superAdmin->id
         );
 
         $this->populateValidStep1Report($movement);
+        $this->populateValidStep1GeneralReport();
         $this->movementService->completeMovementReport($this->session, $this->step1, $movement, (string) $this->fieldWorkerPicStep1->id);
 
         $idempotencyKey = (string) Str::uuid();
@@ -627,11 +717,12 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang CP Diff Key'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang CP Diff Key'],
             (string) $this->superAdmin->id
         );
 
         $this->populateValidStep1Report($movement);
+        $this->populateValidStep1GeneralReport();
         $this->movementService->completeMovementReport($this->session, $this->step1, $movement, (string) $this->fieldWorkerPicStep1->id);
 
         // Complete with Key A
@@ -662,9 +753,11 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang Photo Replay'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Photo Replay'],
             (string) $this->superAdmin->id
         );
+
+        $this->populateValidStep1GeneralReport();
 
         $idempotencyKey = (string) Str::uuid();
         $fakeImage = UploadedFile::fake()->image('cargo.jpg', 600, 400);
@@ -674,7 +767,7 @@ class OfflineContractHardeningTest extends TestCase
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/report/photos",
             [
                 'photo'     => $fakeImage,
-                'field_key' => 'foto_equipment_lct',
+                'field_key' => 'foto_sandar_longside',
                 'caption'   => 'Tampak depan',
             ],
             [
@@ -690,7 +783,7 @@ class OfflineContractHardeningTest extends TestCase
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/report/photos",
             [
                 'photo'     => $fakeImage,
-                'field_key' => 'foto_equipment_lct',
+                'field_key' => 'foto_sandar_longside',
                 'caption'   => 'Tampak depan',
             ],
             [
@@ -711,7 +804,7 @@ class OfflineContractHardeningTest extends TestCase
     {
         $response = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Invalid Key'],
+            ['movement_name' => 'Tongkang Invalid Key', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => 'not-a-uuid-or-ulid!@#$']
         );
 
@@ -723,10 +816,10 @@ class OfflineContractHardeningTest extends TestCase
     {
         $idempotencyKey = (string) Str::uuid();
 
-        // Send invalid payload (missing movement_name)
+        // Send invalid payload (missing barge_id is required for Step 1 by MovementService)
         $res1 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => ''],
+            ['movement_name' => 'Tongkang No Barge'],  // barge_id intentionally omitted -> 422
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $res1->assertStatus(422);
@@ -734,7 +827,7 @@ class OfflineContractHardeningTest extends TestCase
         // Corrected retry with same key: since 422 was NOT cached, client can retry with valid data!
         $res2 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Corrected Name'],
+            ['movement_name' => 'Tongkang Corrected Name', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $res2->assertStatus(201);
@@ -751,7 +844,7 @@ class OfflineContractHardeningTest extends TestCase
         $movement = $this->movementService->createMovement(
             $this->session,
             $this->step1,
-            ['movement_name' => 'Tongkang To Rename'],
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang To Rename'],
             (string) $this->superAdmin->id
         );
 
@@ -784,7 +877,7 @@ class OfflineContractHardeningTest extends TestCase
         // Attempt movement registration on Step 2 (forbidden by domain rule)
         $res1 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements",
-            ['movement_name' => 'Tongkang Illegal Step 2'],
+            ['movement_name' => 'Tongkang Illegal Step 2', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $res1->assertStatus(422);
@@ -801,7 +894,7 @@ class OfflineContractHardeningTest extends TestCase
         // Step 1 movement creation with Key X
         $res1 = $this->actingAs($this->superAdmin, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Route Scope 01'],
+            ['movement_name' => 'Tongkang Route Scope 01', 'barge_id' => $this->defaultBarge->id],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $res1->assertStatus(201);
@@ -812,6 +905,7 @@ class OfflineContractHardeningTest extends TestCase
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements",
             [
                 'movement_name'      => 'Truk Route Scope 01',
+                'truck_id'           => $this->defaultTruck->id,
                 'parent_movement_id' => $tongkangId,
             ],
             ['X-Idempotency-Key' => $idempotencyKey]
@@ -846,7 +940,7 @@ class OfflineContractHardeningTest extends TestCase
     {
         $res1 = $this->actingAs($this->fieldWorkerPicStep1, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements",
-            ['movement_name' => 'Tongkang Normal 01']
+            ['movement_name' => 'Tongkang Normal 01', 'barge_id' => $this->defaultBarge->id]
         );
         $res1->assertStatus(201);
         $this->assertFalse($res1->headers->has('X-Cache'));

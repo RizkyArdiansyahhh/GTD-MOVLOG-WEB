@@ -17,8 +17,14 @@ class BusinessException extends Exception
     public function __construct(
         string $message = 'A business rule was violated.',
         int $code = 422,
+        private readonly ?string $errorCode = null,
         ?\Throwable $previous = null
     ) {
         parent::__construct($message, $code, $previous);
+    }
+
+    public function getErrorCode(): ?string
+    {
+        return $this->errorCode;
     }
 }

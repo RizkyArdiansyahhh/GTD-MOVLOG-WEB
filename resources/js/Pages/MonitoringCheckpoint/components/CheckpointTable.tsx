@@ -1,163 +1,153 @@
-import React from "react";
-import { router } from "@inertiajs/react";
-import { ChevronRight, Clock, Building2, PackageSearch, ArrowUpRight } from "lucide-react";
-import CheckpointStatusBadge from "./CheckpointStatusBadge";
-import type { ShipmentCheckpointSummary } from "../types/MonitoringCheckpoint";
+import { useState, useMemo, useEffect } from 'react';
+import { Link } from '@inertiajs/react';
+import { ArrowUpRight } from 'lucide-react';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/Components/ui/table';
+import { DataPagination } from '@/Components/ui/pagination';
+import CheckpointStatusBadge from './CheckpointStatusBadge';
+import type { ShipmentCheckpointSummary } from '../types/MonitoringCheckpoint';
 
 interface CheckpointTableProps {
     shipments: ShipmentCheckpointSummary[];
+    itemsPerPage?: number;
 }
 
-/**
- * Tabel pengiriman Checkpoint modern bertema GTD.
- * Menampilkan ringkasan status perjalanan kargo per assignment.
- */
-export default function CheckpointTable({ shipments }: CheckpointTableProps) {
-    const handleRowClick = (assignmentNo: string) => {
-        router.visit(`/monitoring-checkpoint/${assignmentNo}`);
-    };
+export default function CheckpointTable({
+    shipments,
+    itemsPerPage = 8,
+}: CheckpointTableProps) {
+    const [currentPage, setCurrentPage] = useState(1);
+    const totalPages = Math.max(1, Math.ceil(shipments.length / itemsPerPage));
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [shipments]);
+
+    const paginatedShipments = useMemo(() => {
+        const start = (currentPage - 1) * itemsPerPage;
+        return shipments.slice(start, start + itemsPerPage);
+    }, [shipments, currentPage, itemsPerPage]);
 
     if (shipments.length === 0) {
         return (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white py-16 px-4 text-center shadow-xs">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 mb-3">
-                    <PackageSearch className="h-7 w-7" />
-                </div>
-                <h3 className="text-base font-semibold text-slate-700">Tidak Ada Data Pengiriman</h3>
-                <p className="mt-1 text-xs text-slate-500 max-w-sm">
-                    Belum ada shipment yang terdaftar atau tidak ditemukan data yang sesuai dengan pencarian Anda.
+            <div className="rounded-lg border border-zinc-200/90 bg-white py-14 px-4 text-center">
+                <p className="text-xs font-medium text-zinc-700">Tidak ada data pengiriman</p>
+                <p className="mt-1 text-[11px] text-zinc-400 max-w-sm mx-auto">
+                    Belum ada pengiriman yang terdaftar atau tidak ditemukan data yang sesuai.
                 </p>
             </div>
         );
     }
 
     return (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                    <thead>
-                        <tr className="border-b border-slate-200/80 bg-[#F8FAFC]">
-                            <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                No. Assignment
-                            </th>
-                            <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                Customer
-                            </th>
-                            <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                Checkpoint Terkini
-                            </th>
-                            <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                Progress
-                            </th>
-                            <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                Update Terakhir
-                            </th>
-                            <th className="px-4 py-3.5 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                Detail
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                        {shipments.map((shipment) => {
+        <div className="space-y-3">
+            <div className="rounded-lg border border-zinc-200/90 bg-white overflow-hidden">
+                <Table>
+                    <TableHeader>
+                        <TableRow className="hover:bg-transparent">
+                            <TableHead className="pl-5">No. Penugasan</TableHead>
+                            <TableHead>Pelanggan</TableHead>
+                            <TableHead>Checkpoint Terkini</TableHead>
+                            <TableHead>Progres</TableHead>
+                            <TableHead>Pembaruan Terakhir</TableHead>
+                            <TableHead className="w-12 pr-4 text-right" />
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {paginatedShipments.map((shipment) => {
                             const isCompleted = shipment.progressPercentage >= 100;
                             const isZero = shipment.progressPercentage === 0;
+                            const detailUrl = `/monitoring-checkpoint/${shipment.assignmentNo}`;
 
                             return (
-                                <tr
-                                    key={shipment.id}
-                                    onClick={() => handleRowClick(shipment.assignmentNo)}
-                                    className="group cursor-pointer transition-colors duration-150 hover:bg-slate-50/80"
-                                >
-                                    {/* No. Assignment */}
-                                    <td className="px-5 py-4">
-                                        <div className="flex items-center gap-2">
-                                            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[#06283A] group-hover:bg-[#06283A] group-hover:text-white transition-colors">
-                                                <ArrowUpRight className="h-4 w-4" />
-                                            </div>
-                                            <div>
-                                                <span className="font-semibold text-[#06283A] text-sm tracking-tight block">
-                                                    {shipment.assignmentNo}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </td>
+                                <TableRow key={shipment.id}>
+                                    {/* 1. No. Penugasan */}
+                                    <TableCell className="pl-5 font-medium text-zinc-900 whitespace-nowrap">
+                                        {shipment.assignmentNo}
+                                    </TableCell>
 
-                                    {/* Customer */}
-                                    <td className="px-5 py-4">
+                                    {/* 2. Pelanggan */}
+                                    <TableCell className="text-zinc-600 max-w-[200px] truncate">
+                                        <span title={shipment.customerName}>
+                                            {shipment.customerName || '—'}
+                                        </span>
+                                    </TableCell>
+
+                                    {/* 3. Checkpoint Terkini */}
+                                    <TableCell className="whitespace-nowrap">
+                                        <CheckpointStatusBadge
+                                            label={shipment.currentCheckpointLabel}
+                                            isCompleted={isCompleted}
+                                        />
+                                    </TableCell>
+
+                                    {/* 4. Progres */}
+                                    <TableCell className="whitespace-nowrap">
                                         <div className="flex items-center gap-2.5">
-                                            <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 text-xs font-semibold">
-                                                {shipment.customerName ? shipment.customerName.charAt(0).toUpperCase() : "C"}
-                                            </div>
-                                            <span className="font-medium text-slate-700 max-w-[200px] truncate block">
-                                                {shipment.customerName}
-                                            </span>
-                                        </div>
-                                    </td>
-
-                                    {/* Checkpoint Status */}
-                                    <td className="px-5 py-4">
-                                        <CheckpointStatusBadge label={shipment.currentCheckpointLabel} />
-                                    </td>
-
-                                    {/* Progress */}
-                                    <td className="px-5 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-100">
+                                            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100">
                                                 <div
                                                     className="h-full rounded-full transition-all duration-300"
                                                     style={{
                                                         width: `${shipment.progressPercentage}%`,
                                                         backgroundColor: isCompleted
-                                                            ? "#16A34A"
+                                                            ? '#16A34A'
                                                             : isZero
-                                                            ? "#CBD5E1"
-                                                            : "#B7791F",
+                                                            ? '#D4D4D8'
+                                                            : '#06283A',
                                                     }}
                                                 />
                                             </div>
-                                            <span
-                                                className={`text-xs font-semibold ${
-                                                    isCompleted
-                                                        ? "text-emerald-700"
-                                                        : isZero
-                                                        ? "text-slate-400"
-                                                        : "text-amber-800"
-                                                }`}
-                                            >
+                                            <span className="text-[11px] font-medium text-zinc-600 tabular-nums">
                                                 {shipment.progressPercentage}%
                                             </span>
                                         </div>
-                                    </td>
+                                    </TableCell>
 
-                                    {/* Update Terakhir */}
-                                    <td className="px-5 py-4 text-xs text-slate-500">
-                                        {shipment.lastUpdatedAt ? (
-                                            <div className="flex items-center gap-1.5 text-slate-600">
-                                                <Clock className="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />
-                                                <span>
-                                                    {new Date(shipment.lastUpdatedAt).toLocaleString("id-ID", {
-                                                        dateStyle: "medium",
-                                                        timeStyle: "short",
-                                                    })}
-                                                </span>
-                                            </div>
-                                        ) : (
-                                            <span className="text-slate-400">-</span>
-                                        )}
-                                    </td>
+                                    {/* 5. Pembaruan Terakhir */}
+                                    <TableCell className="text-zinc-500 whitespace-nowrap">
+                                        {shipment.lastUpdatedAt
+                                            ? new Date(shipment.lastUpdatedAt).toLocaleString(
+                                                  'id-ID',
+                                                  {
+                                                      dateStyle: 'medium',
+                                                      timeStyle: 'short',
+                                                  }
+                                              )
+                                            : '—'}
+                                    </TableCell>
 
-                                    {/* Arrow Action */}
-                                    <td className="px-4 py-4 text-right">
-                                        <div className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-[#06283A]">
-                                            <ChevronRight className="h-4 w-4" />
-                                        </div>
-                                    </td>
-                                </tr>
+                                    {/* 6. Aksi: Panah kanan atas (Hanya aksi ini untuk buka detail) */}
+                                    <TableCell className="pr-4 text-right whitespace-nowrap">
+                                        <Link
+                                            href={detailUrl}
+                                            title="Lihat detail checkpoint"
+                                            aria-label={`Buka detail ${shipment.assignmentNo}`}
+                                            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-transparent text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 hover:border-zinc-200/80 transition-colors cursor-pointer"
+                                        >
+                                            <ArrowUpRight size={15} strokeWidth={2} />
+                                        </Link>
+                                    </TableCell>
+                                </TableRow>
                             );
                         })}
-                    </tbody>
-                </table>
+                    </TableBody>
+                </Table>
             </div>
+
+            <DataPagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={shipments.length}
+                itemsPerPage={itemsPerPage}
+                onPageChange={setCurrentPage}
+                itemLabel="pengiriman"
+            />
         </div>
     );
 }

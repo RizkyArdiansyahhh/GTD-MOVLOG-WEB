@@ -124,7 +124,7 @@ queue-work:
 	$(COMPOSE) exec $(APP) php artisan queue:work redis --sleep=3 --tries=3
 
 test:
-	$(COMPOSE) exec $(APP) php artisan test --parallel
+	$(COMPOSE) exec $(APP) php artisan test
 
 lint:
 	$(COMPOSE) exec $(APP) ./vendor/bin/pint

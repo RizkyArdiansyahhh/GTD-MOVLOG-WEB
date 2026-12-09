@@ -7,12 +7,12 @@ import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
-import { MOCK_CI_DATA, MOCK_CI_PDF } from '../../constants/mockData';
+import { MOCK_CI_DATA, MOCK_CI_BULK_DATA, MOCK_CI_PDF } from '../../constants/mockData';
 import type { CiCargoItem, CommercialInvoiceData, PdfFile, TermOfShipment } from '../../types/SubmitBerkas';
 
 const CURRENCIES = ['USD', 'IDR', 'EUR', 'CNY', 'SGD'];
-const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
-const GOODS_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet'];
+const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
+const GOODS_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter'];
 
 /** ID tipe dokumen untuk Commercial Invoice (CI) di database */
 const DOCUMENT_TYPE_ID_CI = "2";
@@ -281,6 +281,7 @@ export function CommercialInvoiceStep() {
         )}
 
         {!isReadOnly && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <button
             type="button"
             onClick={() => {
@@ -302,8 +303,32 @@ export function CommercialInvoiceStep() {
               cursor: 'pointer',
             }}
           >
-            Isi Data Contoh
+            Isi Data Contoh (Alat Berat)
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setData(MOCK_CI_BULK_DATA);
+              setPdf(MOCK_CI_PDF);
+            }}
+            style={{
+              alignSelf: 'flex-start',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 8,
+              border: '1px dashed #047857',
+              background: '#ECFDF5',
+              color: '#047857',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Isi Data Contoh (Bulk / Batu Bara)
+          </button>
+          </div>
         )}
 
         <FormSection title="Document Detail" icon={<FileText size={17} />}>

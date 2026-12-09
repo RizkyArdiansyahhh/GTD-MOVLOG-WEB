@@ -269,25 +269,21 @@ class Stage3UnitPolicyAndOverrideTest extends TestCase
             ]);
         }
 
-        // Report 4 UNIT + 100 MT on Barge 1
-        $this->actingAs($this->picAll, 'sanctum')->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeMt->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['packing_list_item_id' => $unitItem->id, 'jumlah_dipindah_sesi' => 4],
-        ])->assertOk();
-        $this->actingAs($this->picAll, 'sanctum')->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeMt->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['packing_list_item_id' => $mtItem->id, 'jumlah_dipindah_sesi' => 100],
-        ])->assertOk();
+        // Report 4 UNIT + 100 MT on Barge 1 via discharge-sessions
+        $this->actingAs($this->picAll, 'sanctum')->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeMt->id}/discharge-sessions", [
+            'items' => [
+                ['packing_list_item_id' => $unitItem->id, 'quantity' => 4],
+                ['packing_list_item_id' => $mtItem->id, 'quantity' => 100],
+            ],
+        ])->assertCreated();
 
-        // Report 2 UNIT + 25 MT on Barge 2 (allocated_unit NULL)
-        $this->actingAs($this->picAll, 'sanctum')->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeNullUnit->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['packing_list_item_id' => $unitItem->id, 'jumlah_dipindah_sesi' => 2],
-        ])->assertOk();
-        $this->actingAs($this->picAll, 'sanctum')->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeNullUnit->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['packing_list_item_id' => $mtItem->id, 'jumlah_dipindah_sesi' => 25],
-        ])->assertOk();
+        // Report 2 UNIT + 25 MT on Barge 2 (allocated_unit NULL) via discharge-sessions
+        $this->actingAs($this->picAll, 'sanctum')->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeNullUnit->id}/discharge-sessions", [
+            'items' => [
+                ['packing_list_item_id' => $unitItem->id, 'quantity' => 2],
+                ['packing_list_item_id' => $mtItem->id, 'quantity' => 25],
+            ],
+        ])->assertCreated();
 
         $p1 = $this->actingAs($this->picAll, 'sanctum')
             ->getJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/packing-list-progress")
@@ -596,24 +592,22 @@ class Stage3UnitPolicyAndOverrideTest extends TestCase
         ]);
 
         $this->actingAs($this->picAll, 'sanctum')
-            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$barge->id}/report", [
-                'action_key' => 'bongkar_mv',
-                'fields'     => [
+            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$barge->id}/discharge-sessions", [
+                'items' => [[
                     'packing_list_item_id' => $item->id,
-                    'jumlah_dipindah_sesi' => 1.5,
-                ],
+                    'quantity'             => 1.5,
+                ]],
             ])
             ->assertStatus(422)
             ->assertJsonPath('error_code', 'INVALID_COUNT_QUANTITY');
 
         $this->actingAs($this->picAll, 'sanctum')
-            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$barge->id}/report", [
-                'action_key' => 'bongkar_mv',
-                'fields'     => [
+            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$barge->id}/discharge-sessions", [
+                'items' => [[
                     'packing_list_item_id' => $item->id,
-                    'jumlah_dipindah_sesi' => 2,
-                ],
+                    'quantity'             => 2,
+                ]],
             ])
-            ->assertOk();
+            ->assertCreated();
     }
 }

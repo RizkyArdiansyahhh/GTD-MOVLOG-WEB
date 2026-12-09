@@ -12,11 +12,16 @@ class ReportPhoto extends Model
 
     protected $fillable = [
         'report_id',
+        'discharge_session_id',
         'template_field_id',
+        'field_key',
+        'action_key',
+        'client_event_id',
         'photo_url',
         'caption',
         'sort_order',
         'is_cover',
+        'late_upload',
         'taken_at',
     ];
 
@@ -25,6 +30,7 @@ class ReportPhoto extends Model
         return [
             'sort_order' => 'integer',
             'is_cover' => 'boolean',
+            'late_upload' => 'boolean',
 
             'taken_at' => 'datetime',
 
@@ -38,6 +44,11 @@ class ReportPhoto extends Model
         return $this->belongsTo(
             Report::class
         );
+    }
+
+    public function dischargeSession(): BelongsTo
+    {
+        return $this->belongsTo(DischargeSession::class, 'discharge_session_id');
     }
 
     public function templateField(): BelongsTo

@@ -47,6 +47,8 @@ class PicScopePolicy
         'DISCHARGE_PORT',
         'DISCHARGE_PROGRESS',
         'DISCHARGE-PROGRESS',
+        'DISCHARGE_SESSION',
+        'DISCHARGE_SESSIONS',
         'STORAGE',
         'MUAT_BARANG',
         'CARGO',
@@ -236,8 +238,10 @@ class PicScopePolicy
             return null;
         }
 
-        $checkpoint->loadMissing('checkpoint');
-        $templateId = $checkpoint->checkpoint?->report_template_id;
+        $templateId = $checkpoint->template_snapshot['template_id']
+            ?? \App\Models\ReportTemplate::where('checkpoint_id', $checkpoint->checkpoint_id)
+                ->where('is_active', true)
+                ->value('id');
         $fieldDefs = TemplateField::whereIn('field_key', $fieldKeys)
             ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
             ->get()

@@ -231,15 +231,14 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
             [$coal->id, 100.0, 'e2e-s1-coal'],
         ] as [$itemId, $qty, $eventId]) {
             $this->actingAs($this->worker, 'sanctum')
-                ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/report", [
-                    'action_key'      => 'bongkar_mv',
+                ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/discharge-sessions", [
                     'client_event_id' => $eventId,
-                    'fields'          => [
+                    'items'           => [[
                         'packing_list_item_id' => $itemId,
-                        'jumlah_dipindah_sesi' => $qty,
-                    ],
+                        'quantity'             => $qty,
+                    ]],
                 ])
-                ->assertOk();
+                ->assertCreated();
         }
         $p1 = $this->actingAs($this->worker, 'sanctum')
             ->getJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/packing-list-progress")
@@ -253,15 +252,14 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
             [$coal->id, 99.6, 'e2e-s2-coal'],
         ] as [$itemId, $qty, $eventId]) {
             $this->actingAs($this->worker, 'sanctum')
-                ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step2->id}/movements/{$bargeId}/report", [
-                    'action_key'      => 'discharge_port',
+                ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step2->id}/movements/{$bargeId}/discharge-sessions", [
                     'client_event_id' => $eventId,
-                    'fields'          => [
-                        'packing_list_item_id'   => $itemId,
-                        'jumlah_didischarge_sesi' => $qty,
-                    ],
+                    'items'           => [[
+                        'packing_list_item_id' => $itemId,
+                        'quantity'             => $qty,
+                    ]],
                 ])
-                ->assertOk();
+                ->assertCreated();
         }
         $p2 = $this->actingAs($this->worker, 'sanctum')
             ->getJson("/api/v1/sessions/{$session->id}/checkpoints/{$step2->id}/packing-list-progress")

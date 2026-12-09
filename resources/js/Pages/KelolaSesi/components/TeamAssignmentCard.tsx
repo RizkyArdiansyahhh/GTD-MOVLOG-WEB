@@ -1,54 +1,95 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { router } from '@inertiajs/react';
-import { AlertCircle, CheckCircle2, UserCheck } from 'lucide-react';
 import type { SessionStage, FieldWorker } from '../types';
 import { STAGE_LABELS } from '../types';
-import FieldWorkerSelect from './FieldWorkerSelect';
+import WorkerMultiSelect from './WorkerMultiSelect';
 
 interface TeamAssignmentCardProps {
     sessionId: string;
     stages: SessionStage[];
     fieldWorkers: FieldWorker[];
+    isMockSession?: boolean;
+}
+
+function buildAssignmentsFromStages(stages: SessionStage[]): Record<string, string[]> {
+    const initial: Record<string, string[]> = {};
+    stages.forEach((s) => {
+        if (s.workers && s.workers.length > 0) {
+            const sorted = [...s.workers].sort(
+                (a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0)
+            );
+            initial[s.id] = sorted.map((w) => w.id).filter(Boolean);
+        } else if (s.pic_user?.id) {
+            initial[s.id] = [s.pic_user.id];
+        } else {
+            initial[s.id] = [];
+        }
+    });
+    return initial;
 }
 
 export default function TeamAssignmentCard({
     sessionId,
     stages,
     fieldWorkers,
+    isMockSession = false,
 }: TeamAssignmentCardProps) {
-    const [assignments, setAssignments] = useState<Record<string, string>>(() => {
-        const initial: Record<string, string> = {};
-        stages.forEach((s) => {
-            initial[s.id] = s.pic_user?.id || '';
-        });
-        return initial;
-    });
+    const [assignments, setAssignments] = useState<Record<string, string[]>>(() =>
+        buildAssignmentsFromStages(stages)
+    );
+
+    useEffect(() => {
+        setAssignments(buildAssignmentsFromStages(stages));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sessionId]);
 
     const [isSaving, setIsSaving] = useState(false);
     const [savedSuccess, setSavedSuccess] = useState(false);
 
-    const handleWorkerChange = (stageId: string, workerId: string) => {
-        setAssignments((prev) => ({ ...prev, [stageId]: workerId }));
+    const handleStageWorkersChange = (stageId: string, workerIds: string[]) => {
+        setAssignments((prev) => ({ ...prev, [stageId]: workerIds }));
         setSavedSuccess(false);
     };
 
-    // Strict Validation: Every non-completed stage MUST have a PIC selected
+    const handleCopyFromPrevious = (currentStageIndex: number) => {
+        if (currentStageIndex <= 0) return;
+        const prevStage = stages[currentStageIndex - 1];
+        if (!prevStage) return;
+
+        const prevWorkers = assignments[prevStage.id] || [];
+        if (prevWorkers.length === 0) return;
+
+        const currentStage = stages[currentStageIndex];
+        setAssignments((prev) => ({
+            ...prev,
+            [currentStage.id]: [...prevWorkers],
+        }));
+        setSavedSuccess(false);
+    };
+
     const unassignedStages = useMemo(() => {
-        return stages.filter((s) => s.status !== 'selesai' && !assignments[s.id]);
+        return stages.filter(
+            (s) => s.status !== 'selesai' && (!assignments[s.id] || assignments[s.id].length === 0)
+        );
     }, [stages, assignments]);
 
     const isAllAssigned = unassignedStages.length === 0;
-
-    // Check if any change has been made compared to initial stage.pic_user
-    const hasChanges = useMemo(() => {
-        return stages.some((s) => (assignments[s.id] || '') !== (s.pic_user?.id || ''));
-    }, [stages, assignments]);
+    const assignedStagesCount = stages.length - unassignedStages.length;
 
     const handleSaveAll = (e: React.FormEvent) => {
         e.preventDefault();
 
-        // Enforce strict check before submitting
         if (!isAllAssigned) {
+            return;
+        }
+
+        if (isMockSession) {
+            setIsSaving(true);
+            setTimeout(() => {
+                setIsSaving(false);
+                setSavedSuccess(true);
+                setTimeout(() => setSavedSuccess(false), 3000);
+            }, 300);
             return;
         }
 
@@ -72,120 +113,91 @@ export default function TeamAssignmentCard({
     };
 
     return (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3.5 shadow-2xs">
-            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <div>
-                    <h2 className="text-xs font-bold text-[#06283A] uppercase tracking-wide">
-                        Penugasan Petugas PIC
-                    </h2>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                        Tentukan penanggung jawab untuk masing-masing tahap
-                    </p>
-                </div>
-
-                {savedSuccess && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        <CheckCircle2 size={12} />
-                        Tersimpan
-                    </span>
-                )}
+        <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col">
+            {/* Header Panel */}
+            <div className="p-5 border-b border-slate-100">
+                <h3 className="text-base font-bold text-[#06283A] tracking-tight">
+                    Penugasan Tim PIC
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                    Pilih petugas lapangan untuk setiap tahap operasional.
+                </p>
             </div>
 
-            <form onSubmit={handleSaveAll} className="space-y-3">
-                <div className="space-y-2">
-                    {stages.map((stage) => {
+            <form onSubmit={handleSaveAll} className="flex flex-col flex-1">
+                {/* Body: 4 Stage Inputs */}
+                <div className="p-5 space-y-3.5">
+                    {stages.map((stage, index) => {
                         const stageTitle =
-                            STAGE_LABELS[stage.stage_type] || stage.stage_name || `Tahap ${stage.stage_order}`;
+                            stage.stage_name ||
+                            STAGE_LABELS[stage.stage_type] ||
+                            `Tahap ${stage.stage_order}`;
                         const isCompleted = stage.status === 'selesai';
-                        const isSelected = Boolean(assignments[stage.id]);
+                        const stageWorkerIds = assignments[stage.id] || [];
+                        const canCopyPrev =
+                            !isCompleted &&
+                            index > 0 &&
+                            (assignments[stages[index - 1]?.id]?.length || 0) > 0;
 
                         return (
-                            <div
-                                key={stage.id}
-                                className={`p-2.5 rounded-lg border transition-all ${
-                                    isCompleted
-                                        ? 'bg-slate-50/70 border-slate-200'
-                                        : isSelected
-                                        ? 'bg-white border-slate-200 hover:border-slate-300'
-                                        : 'bg-amber-50/30 border-amber-200/80'
-                                }`}
-                            >
-                                <div className="flex items-center justify-between mb-1.5">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-xs font-bold text-[#06283A]">
-                                            Tahap {stage.stage_order}: {stageTitle}
-                                        </span>
-                                        {!isCompleted && !isSelected && (
-                                            <span className="text-[10px] text-rose-500 font-semibold">
-                                                *Wajib diisi
-                                            </span>
-                                        )}
-                                    </div>
+                            <div key={stage.id} className="space-y-1.5">
+                                <div className="flex items-center justify-between text-xs">
+                                    <label className="font-semibold text-slate-700">
+                                        {stage.stage_order}. {stageTitle}
+                                    </label>
 
                                     {isCompleted ? (
-                                        <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                                            Selesai
+                                        <span className="text-[11px] text-slate-400">
+                                            Terkunci
                                         </span>
-                                    ) : stage.status === 'aktif' ? (
-                                        <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                                            Aktif
-                                        </span>
-                                    ) : (
-                                        <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">
-                                            Menunggu
-                                        </span>
-                                    )}
+                                    ) : canCopyPrev ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleCopyFromPrevious(index)}
+                                            className="text-[11px] font-medium text-slate-400 hover:text-[#06283A] transition-colors cursor-pointer"
+                                        >
+                                            Salin tahap {index}
+                                        </button>
+                                    ) : null}
                                 </div>
 
-                                {isCompleted ? (
-                                    <div className="flex items-center gap-2 text-xs text-slate-700 py-0.5">
-                                        <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                            ✓
-                                        </div>
-                                        <span className="font-semibold text-[#06283A]">
-                                            {stage.pic_user?.name || '-'}
-                                        </span>
-                                    </div>
-                                ) : (
-                                    <FieldWorkerSelect
-                                        fieldWorkers={fieldWorkers}
-                                        value={assignments[stage.id] || ''}
-                                        onChange={(val) => handleWorkerChange(stage.id, val)}
-                                        placeholder={`-- Pilih PIC ${stageTitle} --`}
-                                    />
-                                )}
+                                <WorkerMultiSelect
+                                    fieldWorkers={fieldWorkers}
+                                    value={stageWorkerIds}
+                                    onChange={(newIds) => handleStageWorkersChange(stage.id, newIds)}
+                                    disabled={isCompleted}
+                                    placeholder={`Pilih petugas ${stageTitle}...`}
+                                />
                             </div>
                         );
                     })}
                 </div>
 
-                {/* Validation Status & Strict Save Button */}
-                <div className="pt-1 space-y-2">
-                    {!isAllAssigned && (
-                        <div className="flex items-center gap-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs">
-                            <AlertCircle size={14} className="shrink-0 text-amber-600" />
-                            <span>
-                                Pilih PIC untuk semua tahapan (<strong>{unassignedStages.length} belum ditentukan</strong>) agar penugasan lengkap.
-                            </span>
-                        </div>
-                    )}
+                {/* Footer Tetap */}
+                <div className="px-5 py-4 bg-slate-50/60 border-t border-slate-100 space-y-2.5">
+                    <div className="flex items-center justify-between text-[11px] h-4">
+                        <span className="text-slate-400 font-medium">Kelengkapan PIC:</span>
+                        <span className="font-bold text-[#06283A]">
+                            {savedSuccess
+                                ? 'Tersimpan'
+                                : `${assignedStagesCount}/${stages.length} Tahap Terisi`}
+                        </span>
+                    </div>
 
                     <button
                         type="submit"
                         disabled={isSaving || !isAllAssigned}
-                        className={`w-full py-2 px-3 rounded-lg text-xs font-bold transition-all ${
+                        className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold transition-all ${
                             isAllAssigned && !isSaving
-                                ? 'bg-[#F5B800] hover:bg-[#E5AC00] text-[#06283A] shadow-xs cursor-pointer'
-                                : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                                ? 'bg-[#06283A] hover:bg-slate-800 text-white cursor-pointer active:scale-[0.99]'
+                                : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
                         }`}
                     >
-                        {isSaving ? (
-                            'Menyimpan...'
-                        ) : !isAllAssigned ? (
-                            `Lengkapi PIC (${unassignedStages.length} Kosong)`
-                        ) : (
-                            'Simpan Semua Penugasan PIC'
-                        )}
+                        {isSaving
+                            ? 'Menyimpan Penugasan...'
+                            : !isAllAssigned
+                            ? `Lengkapi PIC (${unassignedStages.length} Tahap)`
+                            : 'Simpan Penugasan PIC'}
                     </button>
                 </div>
             </form>

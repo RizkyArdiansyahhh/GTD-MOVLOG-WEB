@@ -4,11 +4,14 @@ namespace Tests\Feature;
 
 use App\Enums\UserStatus;
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 use Inertia\Testing\AssertableInertia as Assert;
 
 class DashboardTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_guest_is_redirected_to_login(): void
     {
         $response = $this->get('/');

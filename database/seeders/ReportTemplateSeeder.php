@@ -344,7 +344,7 @@ class ReportTemplateSeeder extends Seeder
                         'sort_order'     => 17,
                     ],
 
-                    // [MOVEMENT / TONGKANG] action_key=bongkar_mv (is_repeatable=true, gate_rule: ciqp_cleared)
+                    // [MOVEMENT / TONGKANG] action_key=bongkar_mv (deprecated in favor of discharge_sessions)
                     [
                         'scope'          => 'MOVEMENT',
                         'movement_type'  => 'TONGKANG',
@@ -360,6 +360,8 @@ class ReportTemplateSeeder extends Seeder
                         'is_repeatable'  => true,
                         'gate_rule'      => 'ciqp_cleared',
                         'sort_order'     => 17,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -369,14 +371,16 @@ class ReportTemplateSeeder extends Seeder
                         'label'          => 'Status Bongkar',
                         'field_type'     => 'dropdown',
                         'input_type'     => 'dropdown',
-                        'required'       => true,
-                        'is_required'    => true,
+                        'required'       => false,
+                        'is_required'    => false,
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'options'        => ['START', 'IN_PROGRESS', 'FINISHED'],
                         'options_json'   => ['START', 'IN_PROGRESS', 'FINISHED'],
                         'gate_rule'      => 'ciqp_cleared',
                         'sort_order'     => 18,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -386,12 +390,14 @@ class ReportTemplateSeeder extends Seeder
                         'label'          => 'Jumlah Dipindah Sesi Ini',
                         'field_type'     => 'number',
                         'input_type'     => 'number',
-                        'required'       => true,
-                        'is_required'    => true,
+                        'required'       => false,
+                        'is_required'    => false,
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'gate_rule'      => 'ciqp_cleared',
                         'sort_order'     => 19,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -404,12 +410,14 @@ class ReportTemplateSeeder extends Seeder
                         'options_source' => 'units',
                         'options'        => ['TON', 'M3', 'UNIT', 'BAG'],
                         'options_json'   => ['TON', 'M3', 'UNIT', 'BAG'],
-                        'required'       => true,
-                        'is_required'    => true,
+                        'required'       => false,
+                        'is_required'    => false,
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'gate_rule'      => 'ciqp_cleared',
                         'sort_order'     => 20,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -425,6 +433,8 @@ class ReportTemplateSeeder extends Seeder
                         'is_repeatable'  => true,
                         'gate_rule'      => 'ciqp_cleared',
                         'sort_order'     => 21,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -440,6 +450,8 @@ class ReportTemplateSeeder extends Seeder
                         'is_repeatable'  => true,
                         'gate_rule'      => 'ciqp_cleared',
                         'sort_order'     => 22,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
 
                     // [MOVEMENT / TONGKANG] action_key=lashing (gate_rule: ciqp_cleared)
@@ -599,7 +611,7 @@ class ReportTemplateSeeder extends Seeder
                         'sort_order'     => 6,
                     ],
 
-                    // [MOVEMENT / TONGKANG] action_key=discharge_port (is_repeatable=true)
+                    // [MOVEMENT / TONGKANG] action_key=discharge_port (deprecated in favor of discharge_sessions)
                     [
                         'scope'          => 'MOVEMENT',
                         'movement_type'  => 'TONGKANG',
@@ -614,6 +626,8 @@ class ReportTemplateSeeder extends Seeder
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'sort_order'     => 6,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -628,6 +642,8 @@ class ReportTemplateSeeder extends Seeder
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'sort_order'     => 7,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -637,11 +653,13 @@ class ReportTemplateSeeder extends Seeder
                         'label'          => 'Jumlah Didischarge Sesi Ini',
                         'field_type'     => 'number',
                         'input_type'     => 'number',
-                        'required'       => true,
-                        'is_required'    => true,
+                        'required'       => false,
+                        'is_required'    => false,
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'sort_order'     => 8,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -653,11 +671,13 @@ class ReportTemplateSeeder extends Seeder
                         'input_type'     => 'dropdown',
                         'options'        => ['START', 'IN_PROGRESS', 'FINISHED'],
                         'options_json'   => ['START', 'IN_PROGRESS', 'FINISHED'],
-                        'required'       => true,
-                        'is_required'    => true,
+                        'required'       => false,
+                        'is_required'    => false,
                         'allow_multiple' => false,
                         'is_repeatable'  => true,
                         'sort_order'     => 9,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
                     [
                         'scope'          => 'MOVEMENT',
@@ -667,11 +687,13 @@ class ReportTemplateSeeder extends Seeder
                         'label'          => 'Foto Bongkar Pelabuhan',
                         'field_type'     => 'photo',
                         'input_type'     => 'photo_multi',
-                        'required'       => true,
-                        'is_required'    => true,
+                        'required'       => false,
+                        'is_required'    => false,
                         'allow_multiple' => true,
                         'is_repeatable'  => true,
                         'sort_order'     => 10,
+                        'is_active'      => false,
+                        'replaced_by'    => 'discharge_sessions',
                     ],
 
                     // [MOVEMENT / TONGKANG] action_key=storage

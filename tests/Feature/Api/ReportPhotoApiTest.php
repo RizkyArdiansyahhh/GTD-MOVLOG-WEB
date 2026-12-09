@@ -162,24 +162,25 @@ class ReportPhotoApiTest extends TestCase
             ->assertStatus(401);
     }
 
-    public function test_super_admin_cannot_upload_or_delete_photo(): void
+    public function test_super_admin_can_upload_and_delete_photo(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
         $file = UploadedFile::fake()->image('equipment.jpg', 600, 400);
 
-        // Upload rejected with 403
+        // Upload allowed with 201
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
             'photo'     => $file,
             'field_key' => 'foto_equipment_lct',
             'caption'   => 'Equipment di atas tongkang',
         ]);
 
-        $response->assertStatus(403);
+        $response->assertStatus(201);
+        $photoId = $response->json('data.id');
 
-        // Delete rejected with 403
-        $deleteResp = $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/01fakeid000000000000000000");
-        $deleteResp->assertStatus(403);
+        // Delete allowed with 200
+        $deleteResp = $this->deleteJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos/{$photoId}");
+        $deleteResp->assertStatus(200);
     }
 
     public function test_field_worker_pic_can_upload_and_delete_photo(): void
@@ -838,13 +839,13 @@ class ReportPhotoApiTest extends TestCase
         ]);
         $respLead->assertStatus(201);
 
-        // 8. Super Admin uploading any slot is rejected with 403 (Tahap 6.1)
+        // 8. Super Admin uploading any slot is permitted with 201 (restored authorization)
         Sanctum::actingAs($this->superAdmin);
         $respSuper = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/photos", [
             'photo'     => UploadedFile::fake()->image('super.jpg'),
             'field_key' => 'foto_barge_cast_off',
         ]);
-        $respSuper->assertStatus(403);
+        $respSuper->assertStatus(201);
     }
 }
 

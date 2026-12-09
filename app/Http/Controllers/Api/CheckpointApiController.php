@@ -36,7 +36,7 @@ class CheckpointApiController extends ApiController
             return $this->notFound('Sesi pengiriman tidak ditemukan.');
         }
 
-        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser'])->find($checkpointId);
+        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser', 'pics.user'])->find($checkpointId);
         if (!$checkpoint) {
             return $this->notFound('Tahap checkpoint tidak ditemukan.');
         }
@@ -54,8 +54,9 @@ class CheckpointApiController extends ApiController
         if ($isSuperAdmin || $isSupervisor || $isStaff) {
             // Authorized
         } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            // Field worker must be the actual assigned PIC of this specific checkpoint
-            if ((string) $checkpoint->pic_user_id !== (string) $user->id) {
+            $isAssigned = (string) $checkpoint->pic_user_id === (string) $user->id
+                || $checkpoint->pics->contains('user_id', $user->id);
+            if (!$isAssigned) {
                 return $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.');
             }
         } else {
@@ -81,7 +82,7 @@ class CheckpointApiController extends ApiController
             return $this->notFound('Sesi pengiriman tidak ditemukan.');
         }
 
-        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser', 'shippingSession'])->find($checkpointId);
+        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser', 'pics.user', 'shippingSession'])->find($checkpointId);
         if (!$checkpoint) {
             return $this->notFound('Tahap checkpoint tidak ditemukan.');
         }
@@ -92,13 +93,15 @@ class CheckpointApiController extends ApiController
         }
 
         // ─── Authorization Check ──────────────────────────────────────────
-        // Allowed ONLY for super-admin or field-worker who is assigned PIC of this checkpoint
+        // Allowed ONLY for super-admin or primary/lead field-worker PIC of this checkpoint
         $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
 
         if ($isSuperAdmin) {
             // Authorized
         } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
-            if ((string) $checkpoint->pic_user_id !== (string) $user->id) {
+            $isLeadPic = (string) $checkpoint->pic_user_id === (string) $user->id
+                || $checkpoint->pics->where('user_id', $user->id)->where('is_primary', true)->isNotEmpty();
+            if (!$isLeadPic) {
                 return $this->forbidden('Anda bukan petugas PIC yang ditugaskan pada tahap checkpoint ini.');
             }
         } else {
@@ -108,8 +111,45 @@ class CheckpointApiController extends ApiController
         $this->sessionCheckpointService->completeCheckpoint($checkpoint);
 
         return $this->success(
-            new CheckpointResource($checkpoint->fresh(['checkpoint', 'picUser'])),
+            new CheckpointResource($checkpoint->fresh(['checkpoint', 'picUser', 'pics.user'])),
             'Tahap checkpoint berhasil diselesaikan.'
+        );
+    }
+
+    /**
+     * POST /api/v1/sessions/{session}/checkpoints/{checkpoint}/finance-trigger
+     * Idempotently trigger Finance settlement report for Step 4.
+     */
+    public function triggerFinance(Request $request, string $sessionId, string $checkpointId): JsonResponse
+    {
+        $user = $request->user();
+
+        $session = ShippingSession::find($sessionId);
+        if (!$session) {
+            return $this->notFound('Sesi pengiriman tidak ditemukan.');
+        }
+
+        $checkpoint = SessionCheckpoint::with(['checkpoint', 'picUser', 'pics.user', 'shippingSession'])->find($checkpointId);
+        if (!$checkpoint || (string) $checkpoint->shipping_session_id !== (string) $session->id) {
+            return $this->notFound('Tahap checkpoint tidak ditemukan pada sesi pengiriman ini.');
+        }
+
+        // Authorization: super-admin, supervisor, or primary PIC of this checkpoint
+        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
+        $isSupervisor = $user->hasRole(UserRole::Supervisor->value) || $user->hasRole('supervisor');
+        $isLeadPic = (string) $checkpoint->pic_user_id === (string) $user->id
+            || $checkpoint->pics->where('user_id', $user->id)->where('is_primary', true)->isNotEmpty();
+
+        if (!$isSuperAdmin && !$isSupervisor && !$isLeadPic) {
+            return $this->forbidden('Anda tidak memiliki wewenang untuk memicu laporan finance.');
+        }
+
+        $notes = $request->input('notes');
+        $result = $this->sessionCheckpointService->triggerFinanceSettlement($session, (string) $user->id, $notes ? (string) $notes : null);
+
+        return $this->success(
+            $result,
+            $result['message']
         );
     }
 }
