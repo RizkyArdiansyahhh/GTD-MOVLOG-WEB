@@ -85,7 +85,16 @@ class User extends Authenticatable
     {
         return $this->status === UserStatus::Active;
     }
-
+    /**
+     * Send the GTD-branded password reset notification.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new \App\Notifications\ResetPasswordRequested(
+            $token,
+            $this->getEmailForPasswordReset()
+        ));
+    }
     /**
      * Get the public URL for the user's avatar.
      *

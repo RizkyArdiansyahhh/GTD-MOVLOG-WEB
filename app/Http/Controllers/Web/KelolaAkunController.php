@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Models\Customer;
 use App\Models\User;
+use App\Services\CustomerAccountNotificationService;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -40,6 +41,7 @@ class KelolaAkunController extends Controller
 
     public function __construct(
         private readonly UserService $userService,
+        private readonly CustomerAccountNotificationService $customerAccountNotificationService,
     ) {}
 
     /**
@@ -53,22 +55,24 @@ class KelolaAkunController extends Controller
         $role = $request->query('role');
         $status = $request->query('status');
 
-        // ── Build user query ──
+        // Build user query
         $query = User::with(['roles', 'customer'])
             ->orderBy('created_at', 'desc');
 
-        // Search by name or email (DB agnostic case-insensitive search)
+        // Search by name or email
         if ($search && trim($search) !== '') {
             $keyword = strtolower(trim($search));
+
             $query->where(function ($q) use ($keyword) {
                 $q->whereRaw('LOWER(name) LIKE ?', ["%{$keyword}%"])
                     ->orWhereRaw('LOWER(email) LIKE ?', ["%{$keyword}%"]);
             });
         }
 
-        // Filter by role (support both Spatie role name and display label)
+        // Filter by role
         if ($role && $role !== 'All Roles') {
             $spatieRoleName = $this->unmapRoleLabel($role);
+
             $query->whereHas('roles', function ($q) use ($spatieRoleName, $role) {
                 $q->whereIn('name', array_unique([$spatieRoleName, strtolower($role)]));
             });
@@ -82,6 +86,7 @@ class KelolaAkunController extends Controller
                 'pending', 'pending verification' => 'pending',
                 default => null,
             };
+
             if ($statusValue) {
                 $query->where('status', $statusValue);
             }
@@ -89,7 +94,7 @@ class KelolaAkunController extends Controller
 
         $users = $query->paginate($perPage)->withQueryString();
 
-        // ── Transform users for frontend ──
+        // Transform users for frontend
         $transformedUsers = $users->through(function (User $user) {
             $firstRole = $user->roles->first()?->name;
 
@@ -100,7 +105,7 @@ class KelolaAkunController extends Controller
                 'status' => $user->status === UserStatus::Active ? 'Active' : 'Inactive',
                 'role' => $this->mapRoleLabel($firstRole),
                 'avatarUrl' => $user->avatar_url
-                    ?? 'https://ui-avatars.com/api/?name='.urlencode($user->name).'&background=F5B800&color=fff&bold=true&size=128',
+                    ?? 'https://ui-avatars.com/api/?name=' . urlencode($user->name) . '&background=F5B800&color=fff&bold=true&size=128',
                 'phone' => $user->phone,
                 'companyName' => $user->customer?->company_name,
                 'customerId' => $user->customer_id,
@@ -108,12 +113,12 @@ class KelolaAkunController extends Controller
             ];
         });
 
-        // ── Stats ──
+        // Stats
         $totalUsers = User::count();
         $inactiveUsers = User::where('status', UserStatus::Inactive)->count();
 
-        // Count users by internal roles (non-customer)
         $internalRoles = ['super-admin', 'supervisor', 'staff', 'field-worker'];
+
         $adminInternal = User::whereHas('roles', function ($q) use ($internalRoles) {
             $q->whereIn('name', $internalRoles);
         })->where('status', UserStatus::Active)->count();
@@ -122,7 +127,6 @@ class KelolaAkunController extends Controller
             $q->where('name', 'customer');
         })->count();
 
-        // Available display labels for filter dropdown
         $availableRoles = array_values(self::ROLE_MAP);
 
         return Inertia::render('KelolaAkun/Index', [
@@ -145,9 +149,9 @@ class KelolaAkunController extends Controller
      */
     public function toggleStatus(Request $request, User $user)
     {
-        // Business Rule Safeguard: Prevent self-deactivation of currently logged-in user
         if ($request->user() && $user->id === $request->user()->id) {
             $statusInput = strtolower($request->input('status', ''));
+
             if (in_array($statusInput, ['tidak aktif', 'inactive'])) {
                 return redirect()->back()->withErrors([
                     'status' => 'You cannot deactivate your own account.',
@@ -169,9 +173,12 @@ class KelolaAkunController extends Controller
             'status' => $newStatusValue,
         ]);
 
-        $actionLabel = $newStatusValue === UserStatus::Active->value ? 'activated' : 'deactivated';
+        $actionLabel = $newStatusValue === UserStatus::Active->value
+            ? 'activated'
+            : 'deactivated';
 
-        return redirect()->to('/kelola-akun')->with('success', "Account {$user->name} has been {$actionLabel}.");
+        return redirect()->to('/kelola-akun')
+            ->with('success', "Account {$user->name} has been {$actionLabel}.");
     }
 
     /**
@@ -181,13 +188,14 @@ class KelolaAkunController extends Controller
     public function getCompanies(): JsonResponse
     {
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id' => (string) $customer->id,
                 'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email' => $customer->email,
             ])
             ->all();
 
@@ -206,13 +214,14 @@ class KelolaAkunController extends Controller
         ])->values()->all();
 
         $companies = Customer::orderBy('company_name', 'asc')
-            ->get(['id', 'company_name'])
+            ->get(['id', 'company_name', 'email'])
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
                 'id' => (string) $customer->id,
                 'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
+                'email' => $customer->email,
             ])
             ->all();
 
@@ -224,14 +233,22 @@ class KelolaAkunController extends Controller
 
     /**
      * POST /kelola-akun/tambah
-     * Store a newly created user from the Tambah Akun form.
+     * Store a newly created user and notify the associated company.
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $this->userService->create(UserDTO::from($request->validated()));
+        $user = $this->userService->create(
+            UserDTO::from($request->validated())
+        );
+
+        $notificationResult = $this->customerAccountNotificationService
+            ->notifyCompanyAccountCreated($user);
+
+        $flashMessages = $this->customerAccountNotificationService
+            ->buildFlashMessages($notificationResult);
 
         return redirect()->route('kelola-akun')
-            ->with('success', 'New account created successfully.');
+            ->with($flashMessages);
     }
 
     /**
