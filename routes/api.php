@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-Route::prefix('v1')->name('api.v1.')->group(function () {
+Route::prefix('v1')->middleware(\App\Http\Middleware\CheckMinAppVersion::class)->name('api.v1.')->group(function () {
 
     // ─── Public endpoints (no auth required) ─────────────────────────────
     Route::prefix('auth')->name('auth.')->group(function () {
