@@ -126,7 +126,9 @@ networks:
 # Volumes
 # ─────────────────────────────────────────
 volumes:
+  # JANGAN down -v (volume eksternal menyimpan data produksi lokal lms_db)
   postgres_data:
-    driver: local
+    external: true
+    name: gtd-movlog-web_postgres_data
   redis_data:
     driver: local
