@@ -30,6 +30,7 @@
         "react-dom": "^19.2.8",
         "react-easy-crop": "^6.2.3",
         "react-hook-form": "^7.92.0",
+        "recharts": "^3.11.3",
         "zod": "^4.6.7"
     }
 }

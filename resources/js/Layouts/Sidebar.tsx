@@ -61,15 +61,15 @@ const menuSections: MenuSection[] = [
                 activeMatchPrefixes: ['/monitoring-checkpoint', '/monitoring-barang'],
                 icon: MapPin,
             },
-            { label: 'Reports', href: '/laporan', icon: BarChart3 },
+            { label: 'Reports', href: '/laporan', icon: BarChart3, activeMatchPrefixes: ['/reports', '/report'] },
         ],
     },
     {
         title: 'System',
         items: [
-            { label: 'Account Management', href: '/kelola-akun', routeName: 'kelola-akun', icon: Users, roles: ['super-admin'] },
-            { label: 'Help Center', href: '/pusat-bantuan', routeName: 'pusat-bantuan', icon: LifeBuoy },
-            { label: 'System Guide', href: '/panduan', routeName: 'panduan', icon: BookOpen },
+            { label: 'Account Management', href: '/kelola-akun', routeName: 'kelola-akun', icon: Users, roles: ['super-admin'], activeMatchPrefixes: ['/users'] },
+            { label: 'Help Center', href: '/pusat-bantuan', routeName: 'pusat-bantuan', icon: LifeBuoy, activeMatchPrefixes: ['/help-center'] },
+            { label: 'System Guide', href: '/panduan', routeName: 'panduan', icon: BookOpen, activeMatchPrefixes: ['/system-guide'] },
         ],
     },
 ];
@@ -117,18 +117,27 @@ export default function Sidebar({
         return item.href;
     };
 
-    const isActive = (href: string) => {
-        let normalizedHref = href;
-        if (href.startsWith('http://') || href.startsWith('https://')) {
-            try {
-                normalizedHref = new URL(href).pathname;
-            } catch {
-                normalizedHref = href;
+    const normalizePath = (raw: string): string => {
+        if (!raw) return '/';
+        let path = raw.split(/[?#]/)[0];
+        try {
+            if (/^https?:\/\//i.test(path)) {
+                path = new URL(path).pathname;
             }
+        } catch {
+            // Keep raw path on parse failure.
         }
-        const cleanCurrentPath = currentPath.split('?')[0];
-        if (normalizedHref === '/') return cleanCurrentPath === '/';
-        return cleanCurrentPath === normalizedHref || cleanCurrentPath.startsWith(normalizedHref + '/');
+        if (!path.startsWith('/')) path = `/${path}`;
+        if (path.length > 1) path = path.replace(/\/+$/, '');
+        return path || '/';
+    };
+
+    const currentPathname = useMemo(() => normalizePath(currentPath), [currentPath]);
+
+    const isActive = (href: string) => {
+        const target = normalizePath(href);
+        if (target === '/') return currentPathname === '/';
+        return currentPathname === target || currentPathname.startsWith(`${target}/`);
     };
 
     // Render inner sidebar content

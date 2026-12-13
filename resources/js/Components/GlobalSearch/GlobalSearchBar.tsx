@@ -37,13 +37,14 @@ function HighlightText({ text, query }: { text: string; query: string }) {
 
     const trimmedQuery = query.trim();
     const escapedQuery = trimmedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(${escapedQuery})`, 'gi');
-    const parts = text.split(regex);
+    const splitRegex = new RegExp(`(${escapedQuery})`, 'gi');
+    const matchRegex = new RegExp(`^${escapedQuery}$`, 'i');
+    const parts = text.split(splitRegex);
 
     return (
         <>
             {parts.map((part, i) =>
-                regex.test(part) ? (
+                matchRegex.test(part) ? (
                     <mark
                         key={i}
                         className="bg-[#FEF08A] text-gray-950 font-semibold px-0.5 rounded-[2px]"
@@ -73,7 +74,14 @@ export default function GlobalSearchBar() {
     const dropdownRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
+    const latestQueryRef = useRef<string>('');
     const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+    useEffect(() => {
+        return () => {
+            abortControllerRef.current?.abort();
+        };
+    }, []);
 
     // Load recent searches from localStorage
     useEffect(() => {
@@ -141,7 +149,9 @@ export default function GlobalSearchBar() {
 
     // Fetch quick search results with debounce and abort controller
     const fetchResults = useCallback(async (searchQuery: string) => {
-        if (!searchQuery.trim()) {
+        const trimmed = searchQuery.trim();
+        if (!trimmed) {
+            latestQueryRef.current = '';
             setResults(null);
             setLoading(false);
             return;
@@ -153,11 +163,12 @@ export default function GlobalSearchBar() {
 
         const controller = new AbortController();
         abortControllerRef.current = controller;
+        latestQueryRef.current = trimmed;
 
         setLoading(true);
 
         try {
-            const res = await fetch(`/global-search/quick?q=${encodeURIComponent(searchQuery)}`, {
+            const res = await fetch(`/global-search/quick?q=${encodeURIComponent(trimmed)}`, {
                 signal: controller.signal,
                 headers: {
                     Accept: 'application/json',
@@ -165,17 +176,19 @@ export default function GlobalSearchBar() {
                 },
             });
 
-            if (res.ok) {
+            if (res.ok && latestQueryRef.current === trimmed) {
                 const data: QuickSearchResponse = await res.json();
                 setResults(data);
-                setSelectedIndex(0); // Automatically select first item for keyboard-first experience
+                setSelectedIndex(0);
             }
         } catch (err: any) {
             if (err.name !== 'AbortError') {
                 console.error('Search request error:', err);
             }
         } finally {
-            setLoading(false);
+            if (latestQueryRef.current === trimmed) {
+                setLoading(false);
+            }
         }
     }, []);
 
@@ -183,6 +196,8 @@ export default function GlobalSearchBar() {
     useEffect(() => {
         const trimmed = query.trim();
         if (!trimmed) {
+            latestQueryRef.current = '';
+            abortControllerRef.current?.abort();
             setResults(null);
             setLoading(false);
             setSelectedIndex(-1);

@@ -6,6 +6,8 @@ namespace App\Http\Requests\User;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\User;
+use App\Rules\UniqueActiveUserEmail;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -39,6 +41,12 @@ class UpdateUserRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        if ($this->exists('email') && (is_string($this->input('email')) || $this->input('email') === null)) {
+            $this->merge([
+                'email' => User::normalizeEmail($this->input('email')),
+            ]);
+        }
+
         $role = $this->input('role');
         $isCustomer = in_array(strtolower((string) $role), [
             UserRole::Customer->value,
@@ -69,13 +77,21 @@ class UpdateUserRequest extends FormRequest
     public function rules(): array
     {
         $userParam = $this->route('user');
-        $userId = $userParam instanceof \App\Models\User ? $userParam->id : $userParam;
+        $existingUser = $userParam instanceof User
+            ? $userParam
+            : ($userParam !== null ? User::find($userParam) : null);
+        $userId = $existingUser ? (string) $existingUser->id : ($userParam !== null ? (string) $userParam : null);
 
-        $role = $this->input('role');
+        $role = $this->input('role') ?? $existingUser?->roles->first()?->name;
         $isCustomerRole = in_array(strtolower((string) $role), [
             UserRole::Customer->value,
             'customer',
         ], true);
+
+        // Allow NULL email only when the account is a Customer that does not yet have an email.
+        // Never allow an account with an existing valid email to be cleared back to NULL.
+        $allowNullableEmail = $isCustomerRole && $existingUser !== null && $existingUser->email === null;
+        $allowOmittedEmail = $existingUser !== null && ($existingUser->email !== null || $isCustomerRole);
 
         return [
             'company_id' => [
@@ -91,7 +107,14 @@ class UpdateUserRequest extends FormRequest
                 'exists:customers,id',
             ],
             'name'     => ['required', 'string', 'max:255'],
-            'email'    => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($userId)],
+            'email'    => array_values(array_filter([
+                $allowOmittedEmail ? 'sometimes' : null,
+                $allowNullableEmail ? 'nullable' : 'required',
+                'string',
+                'email',
+                'max:255',
+                new UniqueActiveUserEmail($userId),
+            ])),
             'password' => ['nullable', 'confirmed', Password::min(8)->mixedCase()->numbers()],
             'status'   => ['required', Rule::enum(UserStatus::class)],
             'role'     => ['nullable', Rule::enum(UserRole::class)],

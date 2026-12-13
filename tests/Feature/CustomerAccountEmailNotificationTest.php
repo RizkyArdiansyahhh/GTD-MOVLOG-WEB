@@ -115,21 +115,25 @@ class CustomerAccountEmailNotificationTest extends TestCase
                 $html = (string) $mail->render();
 
                 $this->assertSame(['mail'], $channels);
-                $this->assertStringContainsString($this->companyA->company_name, $mail->subject);
+                $this->assertSame('Your GTD-MoveLog Account Has Been Created', $mail->subject);
                 $this->assertStringContainsString($this->companyA->company_name, $html);
                 $this->assertStringContainsString('Budi Customer', $html);
                 $this->assertStringContainsString($userEmail, $html);
                 $this->assertStringContainsString('https://portal.gtd-movelog.test/login', $html);
-                $this->assertStringContainsString('https://portal.gtd-movelog.test/reset-password/', $html);
-                $this->assertStringContainsString('Aktivasi Akun', $html);
+                $this->assertStringContainsString('https://portal.gtd-movelog.test/activate-account/', $html);
+                $this->assertStringContainsString('Activate Account &amp; Set Password', $html);
                 $this->assertStringNotContainsString($rawPassword, $html);
 
                 return true;
             }
         );
 
-        // Token created for initial password setup must be stored in password_reset_tokens.
-        $this->assertDatabaseHas('password_reset_tokens', ['email' => $userEmail]);
+        // Dedicated activation token must be stored hashed in user_activation_tokens (not password_reset_tokens).
+        $this->assertDatabaseHas('user_activation_tokens', [
+            'user_id' => $createdUser->id,
+            'used_at' => null,
+        ]);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $userEmail]);
     }
 
     public function test_activation_link_in_email_allows_customer_to_set_initial_password_and_login(): void
@@ -169,10 +173,10 @@ class CustomerAccountEmailNotificationTest extends TestCase
         // Log out Super Admin so customer uses guest activation/password setup route.
         $this->post('/logout');
 
-        $this->get('/reset-password/'.$token.'?email='.urlencode($userEmail))
+        $this->get('/activate-account/'.$token)
             ->assertOk();
 
-        $this->post('/reset-password', [
+        $this->post('/activate-account', [
             'token' => $token,
             'email' => $userEmail,
             'password' => $chosenPassword,
@@ -394,7 +398,7 @@ class CustomerAccountEmailNotificationTest extends TestCase
         $this->assertStringContainsString($this->companyB->company_name, $htmlBody);
         $this->assertStringContainsString('E2E Customer User', $htmlBody);
         $this->assertStringContainsString($userEmail, $htmlBody);
-        $this->assertStringContainsString('https://portal.gtd-movelog.test/reset-password/', $htmlBody);
+        $this->assertStringContainsString('https://portal.gtd-movelog.test/activate-account/', $htmlBody);
         $this->assertStringNotContainsString($rawPassword, $htmlBody);
     }
 }

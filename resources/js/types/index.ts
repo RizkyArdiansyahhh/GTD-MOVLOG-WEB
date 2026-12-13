@@ -72,6 +72,8 @@ export interface PageProps {
     } | null;
     flash?: {
         success?: string;
+        warning?: string;
+        info?: string;
         error?: string;
     };
     [key: string]: unknown;

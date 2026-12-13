@@ -57,9 +57,11 @@ class UserService extends BaseService
     public function create(UserDTO $dto): User
     {
         return DB::transaction(function () use ($dto): User {
+            $email = $dto->email instanceof Optional ? null : User::normalizeEmail($dto->email);
+
             $userData = [
                 'name' => $dto->name,
-                'email' => $dto->email,
+                'email' => $email,
                 'password' => Hash::make($dto->password),
                 'status' => $dto->status->value,
             ];
@@ -103,9 +105,12 @@ class UserService extends BaseService
         return DB::transaction(function () use ($id, $dto): User {
             $data = [
                 'name'   => $dto->name,
-                'email'  => $dto->email,
                 'status' => $dto->status->value,
             ];
+
+            if (! ($dto->email instanceof Optional)) {
+                $data['email'] = User::normalizeEmail($dto->email);
+            }
 
             // Resolve customer ID from either customer_id or company_id (same as create())
             $isCustomer = in_array(strtolower((string) $dto->role), [
@@ -175,6 +180,6 @@ class UserService extends BaseService
             }
         }
 
-        return $this->userRepository->delete($id);
+        return DB::transaction(fn (): bool => $this->userRepository->delete($id));
     }
 }

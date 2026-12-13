@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Web\Auth;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Services\PasswordService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
@@ -50,11 +52,31 @@ class PasswordResetController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        if (is_string($request->input('email'))) {
+            $request->merge([
+                'email' => User::normalizeEmail($request->input('email')),
+            ]);
+        }
+
         $request->validate([
             'email' => ['required', 'email'],
         ]);
 
         $email = (string) $request->input('email');
+
+        $targetUser = User::query()
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->first();
+
+        // Prevent unactivated customer accounts from using password reset as an activation shortcut.
+        if ($targetUser && $targetUser->hasRole(UserRole::Customer->value) && $targetUser->email_verified_at === null) {
+            Log::warning('password.reset.blocked_unactivated_customer', [
+                'user_id' => (string) $targetUser->id,
+                'ip' => $request->ip(),
+            ]);
+
+            return back()->with('success', self::GENERIC_SUCCESS);
+        }
 
         try {
             $status = Password::sendResetLink($request->only('email'));
@@ -104,6 +126,12 @@ class PasswordResetController extends Controller
      */
     public function update(Request $request): RedirectResponse
     {
+        if (is_string($request->input('email'))) {
+            $request->merge([
+                'email' => User::normalizeEmail($request->input('email')),
+            ]);
+        }
+
         $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
@@ -114,6 +142,17 @@ class PasswordResetController extends Controller
                 PasswordRule::min(8)->letters()->mixedCase()->numbers()->symbols(),
             ],
         ]);
+
+        $email = (string) $request->input('email');
+        $targetUser = User::query()
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->first();
+
+        if ($targetUser && $targetUser->hasRole(UserRole::Customer->value) && $targetUser->email_verified_at === null) {
+            throw ValidationException::withMessages([
+                'email' => [__(Password::INVALID_USER)],
+            ]);
+        }
 
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Users, ShieldCheck, UserCheck, UserX, Plus, AlertCircle } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
@@ -10,7 +10,7 @@ import UserTable from './components/UserTable';
 import Pagination from './components/Pagination';
 import UserStatusConfirmationModal from './components/UserStatusConfirmationModal';
 import UserDeleteConfirmationModal from './components/UserDeleteConfirmationModal';
-import ToastNotification, { type ToastMessage } from './components/ToastNotification';
+import { showToast } from '@/Components/Toast';
 import type { KelolaAkunUser } from './types';
 import { seederUsers, seederStats, roleOptions as defaultRoleOptions } from './data';
 
@@ -47,10 +47,6 @@ interface KelolaAkunProps extends PageProps {
     stats?: StatsData;
     availableRoles?: string[];
     filters?: Filters;
-    flash?: {
-        success?: string;
-        error?: string;
-    };
 }
 
 const ITEMS_PER_PAGE = 5;
@@ -60,7 +56,7 @@ const ITEMS_PER_PAGE = 5;
 // ─────────────────────────────────────────────
 export default function Index() {
     const pageProps = usePage<KelolaAkunProps>().props;
-    const { users, stats, availableRoles, filters, auth, flash } = pageProps;
+    const { users, stats, availableRoles, filters, auth } = pageProps;
 
     // ── Access control ──
     const isSuperAdmin = useMemo(() => {
@@ -87,24 +83,6 @@ export default function Index() {
     const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
     const [deleteModalUser, setDeleteModalUser] = useState<KelolaAkunUser | null>(null);
     const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
-    const [toast, setToast] = useState<ToastMessage | null>(null);
-
-    // Listen to flash messages (e.g., success message on redirect from Edit User)
-    useEffect(() => {
-        if (flash?.success) {
-            setToast({
-                id: String(Date.now()),
-                type: 'success',
-                message: flash.success,
-            });
-        } else if (flash?.error) {
-            setToast({
-                id: String(Date.now()),
-                type: 'error',
-                message: flash.error,
-            });
-        }
-    }, [flash]);
 
     // Filtered users (works for both server fallback and local client filter)
     const filteredUsers = useMemo(() => {
@@ -114,7 +92,7 @@ export default function Index() {
             const matchSearch =
                 search === '' ||
                 user.name.toLowerCase().includes(search.toLowerCase()) ||
-                user.email.toLowerCase().includes(search.toLowerCase());
+                (user.email ?? '').toLowerCase().includes(search.toLowerCase());
 
             const matchRole =
                 roleFilter === 'All Roles' || roleFilter === 'Semua Role' || user.role === roleFilter;
@@ -223,28 +201,19 @@ export default function Index() {
                 { status: nextStatus },
                 {
                     preserveScroll: true,
-                    preserveState: false,
+                    preserveState: 'errors',
                     onSuccess: () => {
                         updateLocal();
                         setIsSubmittingStatus(false);
                         setUpdatingUserId(null);
                         setModalUser(null);
-                        setToast({
-                            id: String(Date.now()),
-                            type: 'success',
-                            message: `Account status for ${modalUser.name} has been ${actionLabel}.`,
-                        });
                     },
                     onError: (errors) => {
                         setIsSubmittingStatus(false);
                         setUpdatingUserId(null);
                         setModalUser(null);
                         const errMessage = errors?.status || `Failed to update account status for ${modalUser.name}.`;
-                        setToast({
-                            id: String(Date.now()),
-                            type: 'error',
-                            message: errMessage,
-                        });
+                        showToast.error(errMessage);
                     },
                     onFinish: () => {
                         setIsSubmittingStatus(false);
@@ -259,11 +228,7 @@ export default function Index() {
                 setIsSubmittingStatus(false);
                 setUpdatingUserId(null);
                 setModalUser(null);
-                setToast({
-                    id: String(Date.now()),
-                    type: 'success',
-                    message: `Account status for ${modalUser.name} has been ${actionLabel}.`,
-                });
+                showToast.success(`Account status for ${modalUser.name} has been ${actionLabel}.`);
             }, 300);
         }
     };
@@ -285,26 +250,17 @@ export default function Index() {
         if (hasServerData) {
             router.delete(`/users/${deleteModalUser.id}`, {
                 preserveScroll: true,
-                preserveState: false,
+                preserveState: 'errors',
                 onSuccess: () => {
                     updateLocal();
                     setIsSubmittingDelete(false);
                     setDeleteModalUser(null);
-                    setToast({
-                        id: String(Date.now()),
-                        type: 'success',
-                        message: '✅ User deleted successfully.',
-                    });
                 },
                 onError: (errors) => {
                     setIsSubmittingDelete(false);
                     setDeleteModalUser(null);
                     const errMessage = errors?.error || errors?.message || (typeof errors === 'string' ? errors : Object.values(errors)[0]) || '';
-                    setToast({
-                        id: String(Date.now()),
-                        type: 'error',
-                        message: `❌ Failed to delete user.${errMessage ? ` ${errMessage}` : ''}`,
-                    });
+                    showToast.error(`Failed to delete user.${errMessage ? ` ${errMessage}` : ''}`);
                 },
                 onFinish: () => {
                     setIsSubmittingDelete(false);
@@ -315,11 +271,7 @@ export default function Index() {
                 updateLocal();
                 setIsSubmittingDelete(false);
                 setDeleteModalUser(null);
-                setToast({
-                    id: String(Date.now()),
-                    type: 'success',
-                    message: '✅ User deleted successfully.',
-                });
+                showToast.success('User deleted successfully.');
             }, 300);
         }
     };
@@ -332,9 +284,6 @@ export default function Index() {
     return (
         <DashboardLayout>
             <Head title="Account Management — Global Trans Djaya" />
-
-            {/* Floating Toast Notification */}
-            <ToastNotification toast={toast} onClose={() => setToast(null)} />
 
             {/* Status Confirmation Modal */}
             <UserStatusConfirmationModal

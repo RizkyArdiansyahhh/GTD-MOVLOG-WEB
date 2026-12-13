@@ -1,139 +1,175 @@
+@php
+    $logoPath = public_path('logo.png');
+    $logoSrc = isset($message) && file_exists($logoPath)
+        ? $message->embed($logoPath)
+        : rtrim((string) config('app.url', 'http://localhost'), '/') . '/logo.png';
+
+    $displayStatus = match ($statusLabel) {
+        'Aktif' => 'Active',
+        'Tidak Aktif' => 'Inactive',
+        default => $statusLabel,
+    };
+
+    if ($expiryMinutes > 60 && $expiryMinutes % 60 === 0) {
+        $hours = (int) ($expiryMinutes / 60);
+        $expiryText = $hours . ' ' . ($hours === 1 ? 'hour' : 'hours');
+    } else {
+        $expiryText = $expiryMinutes . ' ' . ($expiryMinutes === 1 ? 'minute' : 'minutes');
+    }
+@endphp
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Akun Customer GTD-MoveLog Telah Dibuat</title>
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Your GTD-MoveLog Account Has Been Created</title>
+    <style type="text/css">
+        @media only screen and (max-width: 620px) {
+            .email-wrapper {
+                padding: 24px 12px !important;
+            }
+            .email-card-body {
+                padding: 28px 24px !important;
+            }
+            .detail-label {
+                width: 120px !important;
+            }
+        }
+    </style>
 </head>
-<body style="margin:0; padding:0; background-color:#F5F7FC; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1E293B; -webkit-font-smoothing:antialiased;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F5F7FC; padding:32px 16px;">
+<body style="margin:0; padding:0; background-color:#F4F6FA; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#334155; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%;">
+    <!-- Preheader -->
+    <div style="display:none; font-size:1px; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all;">
+        Your GTD-MoveLog account is ready for activation. Set your password to get started.
+    </div>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="email-wrapper" style="background-color:#F4F6FA; padding:40px 16px;">
         <tr>
             <td align="center">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px; background-color:#FFFFFF; border-radius:14px; overflow:hidden; border:1px solid #E2E8F0; box-shadow:0 4px 20px rgba(6, 40, 58, 0.06);">
-                    <!-- Brand Header -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:580px; margin:0 auto;">
+                    <!-- Brand Logo Header (Minimalist, above card) -->
                     <tr>
-                        <td style="background-color:#06283A; padding:28px 32px; border-bottom:4px solid #F6C343;">
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                                <tr>
-                                    <td>
-                                        <span style="display:inline-block; background-color:#F6C343; color:#06283A; font-weight:800; font-size:12px; letter-spacing:0.06em; padding:4px 10px; border-radius:6px; text-transform:uppercase;">
-                                            GTD-MoveLog
-                                        </span>
-                                        <h1 style="margin:14px 0 4px 0; font-size:20px; line-height:1.3; font-weight:700; color:#FFFFFF;">
-                                            Akun Portal Customer Berhasil Dibuat
-                                        </h1>
-                                        <p style="margin:0; font-size:13px; line-height:1.5; color:#CBD5E1;">
-                                            Global Trans Djaya &mdash; Logistics Management System
-                                        </p>
-                                    </td>
-                                </tr>
-                            </table>
+                        <td align="left" style="padding:0 0 20px 0;">
+                            <img src="{{ $logoSrc }}" alt="GTD-MoveLog" width="52" height="38" style="display:block; width:52px; height:38px; border:0; outline:none; text-decoration:none; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:18px; font-weight:700; color:#06283A;">
                         </td>
                     </tr>
 
-                    <!-- Body Content -->
+                    <!-- Main Clean White Email Container -->
                     <tr>
-                        <td style="padding:32px;">
-                            <p style="margin:0 0 16px 0; font-size:15px; line-height:1.6; color:#0F172A;">
-                                Halo Tim <strong>{{ $companyName }}</strong>,
-                            </p>
-
-                            <p style="margin:0 0 20px 0; font-size:14px; line-height:1.65; color:#334155;">
-                                Super Admin <strong>GTD-MoveLog</strong> telah berhasil membuat akun Customer baru yang terhubung dengan perusahaan Anda. Berikut adalah ringkasan informasi akun yang baru dibuat:
-                            </p>
-
-                            <!-- Account Info Box -->
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:24px;">
+                        <td style="background-color:#FFFFFF; border:1px solid #E5E7EB; border-top:3px solid #F6C343; border-radius:4px;">
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                                 <tr>
-                                    <td style="padding:18px 20px;">
-                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="font-size:13.5px; line-height:1.6;">
+                                    <td class="email-card-body" style="padding:40px 40px 36px 40px; text-align:left;">
+                                        <!-- Greeting & Account Creation Notification -->
+                                        <p style="margin:0 0 20px 0; font-size:15px; line-height:1.65; color:#06283A; font-weight:600;">
+                                            Dear {{ $companyName }} Team,
+                                        </p>
+
+                                        <p style="margin:0 0 16px 0; font-size:15px; line-height:1.65; color:#334155;">
+                                            The administrator of <strong style="color:#06283A; font-weight:600;">{{ $companyName }}</strong> has created a new user account for your company on GTD-MoveLog.
+                                        </p>
+
+                                        <!-- Readiness & Activation Instructions -->
+                                        <p style="margin:0 0 16px 0; font-size:15px; line-height:1.65; color:#334155;">
+                                            Your account is now ready for activation.
+                                        </p>
+
+                                        <p style="margin:0 0 28px 0; font-size:15px; line-height:1.65; color:#334155;">
+                                            @if(!empty($email))
+                                                To get started, please set your password using the button below. Once completed, you can sign in to GTD-MoveLog using your registered email address.
+                                            @else
+                                                To get started, please enter your email address and set your password using the button below. Once completed, you can sign in to GTD-MoveLog using your registered email address.
+                                            @endif
+                                        </p>
+
+                                        <!-- Account Details (Simple Text Rows) -->
+                                        <p style="margin:0 0 10px 0; font-size:13px; line-height:1.4; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:#06283A;">
+                                            Account Details
+                                        </p>
+
+                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #E5E7EB; border-bottom:1px solid #E5E7EB; margin-bottom:28px;">
                                             <tr>
-                                                <td style="padding:5px 0; color:#64748B; width:170px; vertical-align:top;">Nama PT / Company</td>
-                                                <td style="padding:5px 0; color:#06283A; font-weight:700;">{{ $companyName }}</td>
+                                                <td class="detail-label" style="padding:10px 12px 6px 0; font-size:14px; line-height:1.5; color:#64748B; width:145px; vertical-align:top;">
+                                                    Company
+                                                </td>
+                                                <td style="padding:10px 0 6px 0; font-size:14px; line-height:1.5; color:#0F172A; font-weight:600; vertical-align:top;">
+                                                    {{ $companyName }}
+                                                </td>
                                             </tr>
                                             <tr>
-                                                <td style="padding:5px 0; color:#64748B; vertical-align:top;">Nama Lengkap Pengguna</td>
-                                                <td style="padding:5px 0; color:#0F172A; font-weight:600;">{{ $name }}</td>
+                                                <td class="detail-label" style="padding:6px 12px 6px 0; font-size:14px; line-height:1.5; color:#64748B; width:145px; vertical-align:top;">
+                                                    User Name
+                                                </td>
+                                                <td style="padding:6px 0; font-size:14px; line-height:1.5; color:#0F172A; font-weight:500; vertical-align:top;">
+                                                    {{ $name }}
+                                                </td>
                                             </tr>
                                             <tr>
-                                                <td style="padding:5px 0; color:#64748B; vertical-align:top;">Email / Username Akun</td>
-                                                <td style="padding:5px 0; color:#0F172A; font-weight:600;">{{ $email }}</td>
+                                                <td class="detail-label" style="padding:6px 12px 6px 0; font-size:14px; line-height:1.5; color:#64748B; width:145px; vertical-align:top;">
+                                                    Email Address
+                                                </td>
+                                                <td style="padding:6px 0; font-size:14px; line-height:1.5; color:#0F172A; font-weight:500; vertical-align:top;">
+                                                    @if(!empty($email))
+                                                        {{ $email }}
+                                                    @else
+                                                        <span style="color:#64748B; font-style:italic;">Not set yet (will be entered during activation)</span>
+                                                    @endif
+                                                </td>
                                             </tr>
                                             <tr>
-                                                <td style="padding:5px 0; color:#64748B; vertical-align:top;">Status Akun</td>
-                                                <td style="padding:5px 0;">
-                                                    <span style="display:inline-block; background-color:#DCFCE7; color:#166534; font-size:12px; font-weight:700; padding:2px 10px; border-radius:999px;">
-                                                        {{ $statusLabel }}
-                                                    </span>
+                                                <td class="detail-label" style="padding:6px 12px 10px 0; font-size:14px; line-height:1.5; color:#64748B; width:145px; vertical-align:top;">
+                                                    Account Status
+                                                </td>
+                                                <td style="padding:6px 0 10px 0; font-size:14px; line-height:1.5; color:#06283A; font-weight:600; vertical-align:top;">
+                                                    {{ $displayStatus }}
+                                                </td>
+                                            </tr>
+                                        </table>
+
+                                        <!-- Primary Action Button -->
+                                        <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;">
+                                            <tr>
+                                                <td align="left" bgcolor="#06283A" style="border-radius:6px;">
+                                                    <a href="{{ $activationUrl }}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:13px 26px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:14px; font-weight:600; line-height:1.2; color:#FFFFFF; text-decoration:none; border-radius:6px; background-color:#06283A; border:1px solid #06283A;">
+                                                        Activate Account &amp; Set Password
+                                                    </a>
+                                                </td>
+                                            </tr>
+                                        </table>
+
+                                        <!-- Expiration Notice -->
+                                        <p style="margin:0 0 20px 0; font-size:13.5px; line-height:1.65; color:#64748B;">
+                                            Please note that this link is valid for {{ $expiryText }} and can only be used once. If the link expires, you can request a new one using the Forgot Password option on the <a href="{{ $loginUrl }}" target="_blank" rel="noopener noreferrer" style="color:#06283A; text-decoration:underline;">login page</a>.
+                                        </p>
+
+                                        <!-- Closing Message & Company Identification -->
+                                        <p style="margin:0 0 24px 0; font-size:14px; line-height:1.65; color:#334155;">
+                                            If you need assistance, please contact the GTD-MoveLog administrator.
+                                        </p>
+
+                                        <p style="margin:0 0 6px 0; font-size:14px; line-height:1.6; color:#334155;">
+                                            Best regards,
+                                        </p>
+
+                                        <p style="margin:0; font-size:14px; line-height:1.6; color:#334155;">
+                                            <strong style="color:#06283A; font-weight:600;">GTD-MoveLog Team</strong><br>
+                                            Global Trans Djaya<br>
+                                            <span style="color:#64748B; font-size:13px;">Logistics Management System</span>
+                                        </p>
+
+                                        <!-- Subtle Fallback Link -->
+                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:28px; border-top:1px solid #F1F5F9;">
+                                            <tr>
+                                                <td style="padding-top:16px; font-size:12px; line-height:1.6; color:#94A3B8;">
+                                                    If the button above does not work, copy and paste this link into your browser:<br>
+                                                    <a href="{{ $activationUrl }}" target="_blank" rel="noopener noreferrer" style="color:#475569; text-decoration:underline; word-break:break-all;">{{ $activationUrl }}</a>
                                                 </td>
                                             </tr>
                                         </table>
                                     </td>
                                 </tr>
                             </table>
-
-                            <!-- Activation & Password Setup Instructions -->
-                            <div style="background-color:#FFFBEB; border:1px solid #FDE68A; border-left:4px solid #F6C343; border-radius:8px; padding:16px 18px; margin-bottom:24px;">
-                                <p style="margin:0 0 8px 0; font-size:14px; font-weight:700; color:#06283A;">
-                                    Instruksi Aktivasi Akun &amp; Pembuatan Password Awal
-                                </p>
-                                <ol style="margin:0; padding-left:18px; font-size:13.5px; line-height:1.65; color:#475569;">
-                                    <li style="margin-bottom:6px;">
-                                        Demi keamanan, sistem tidak mengirimkan kata sandi melalui email. Klik tombol <strong>Aktivasi Akun &amp; Buat Password</strong> di bawah untuk menetapkan password awal akun Anda secara aman.
-                                    </li>
-                                    <li style="margin-bottom:6px;">
-                                        Tautan pembuatan password awal ini berlaku selama <strong>{{ $expiryMinutes }} menit</strong> dan hanya dapat digunakan satu kali.
-                                    </li>
-                                    <li style="margin-bottom:0;">
-                                        Setelah password berhasil disimpan, Anda dapat masuk ke portal <strong>GTD-MoveLog</strong> menggunakan email akun <strong>{{ $email }}</strong>. Jika tautan telah kedaluwarsa, gunakan menu <em>Lupa Password</em> pada halaman login untuk meminta tautan baru.
-                                    </li>
-                                </ol>
-                            </div>
-
-                            <!-- Primary & Secondary Action Buttons -->
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
-                                <tr>
-                                    <td align="center" style="padding-bottom:12px;">
-                                        <a href="{{ $activationUrl }}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#F6C343; color:#06283A; font-size:14px; font-weight:700; text-decoration:none; padding:13px 26px; border-radius:10px;">
-                                            Aktivasi Akun &amp; Buat Password
-                                        </a>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td align="center">
-                                        <a href="{{ $loginUrl }}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#06283A; color:#FFFFFF; font-size:13px; font-weight:600; text-decoration:none; padding:10px 22px; border-radius:8px;">
-                                            Akses Portal GTD-MoveLog
-                                        </a>
-                                    </td>
-                                </tr>
-                            </table>
-
-                            <!-- Fallback URLs -->
-                            <div style="border-top:1px solid #E2E8F0; padding-top:18px; font-size:12px; line-height:1.6; color:#64748B;">
-                                <p style="margin:0 0 8px 0;">
-                                    Jika tombol di atas tidak berfungsi, salin dan tempel tautan berikut pada browser Anda:
-                                </p>
-                                <p style="margin:0 0 6px 0; word-break:break-all;">
-                                    <strong>Aktivasi / Buat Password:</strong><br>
-                                    <a href="{{ $activationUrl }}" style="color:#0369A1; text-decoration:underline;">{{ $activationUrl }}</a>
-                                </p>
-                                <p style="margin:0; word-break:break-all;">
-                                    <strong>Login GTD-MoveLog:</strong><br>
-                                    <a href="{{ $loginUrl }}" style="color:#0369A1; text-decoration:underline;">{{ $loginUrl }}</a>
-                                </p>
-                            </div>
-                        </td>
-                    </tr>
-
-                    <!-- Footer -->
-                    <tr>
-                        <td style="background-color:#F8FAFC; padding:20px 32px; border-top:1px solid #E2E8F0; text-align:center;">
-                            <p style="margin:0 0 4px 0; font-size:12px; font-weight:600; color:#334155;">
-                                Tim GTD-MoveLog &ndash; Global Trans Djaya
-                            </p>
-                            <p style="margin:0; font-size:11px; color:#94A3B8;">
-                                Email ini dikirim otomatis ke alamat email perusahaan terdaftar. Mohon tidak membalas email ini.
-                            </p>
                         </td>
                     </tr>
                 </table>

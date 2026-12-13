@@ -19,12 +19,12 @@ class CustomerAccountCreatedNotification extends Notification
 {
     public function __construct(
         public readonly string $name,
-        public readonly string $email,
+        public readonly ?string $email,
         public readonly string $companyName,
         public readonly string $activationUrl,
         public readonly string $loginUrl,
         public readonly string $statusLabel = 'Aktif',
-        public readonly int $expiryMinutes = 60,
+        public readonly int $expiryMinutes = 1440,
     ) {}
 
     public function via(object $notifiable): array
@@ -35,7 +35,7 @@ class CustomerAccountCreatedNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject("Akun Customer GTD-MoveLog Dibuat – {$this->companyName}")
+            ->subject('Your GTD-MoveLog Account Has Been Created')
             ->view('emails.customer-account-created', [
                 'name'          => $this->name,
                 'email'         => $this->email,

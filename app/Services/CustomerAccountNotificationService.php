@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Notifications\CustomerAccountCreatedNotification;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Password;
 use Throwable;
 
 /**
@@ -18,6 +17,9 @@ use Throwable;
  */
 class CustomerAccountNotificationService
 {
+    public function __construct(
+        private readonly AccountActivationService $accountActivationService,
+    ) {}
     /**
      * Send an email notification to the PT/Company email address linked to
      * the newly created Customer user. Never throws so account creation is
@@ -69,16 +71,13 @@ class CustomerAccountNotificationService
         }
 
         try {
-            $token = Password::broker()->createToken($user);
+            $token = $this->accountActivationService->issueToken($user);
             $baseUrl = rtrim((string) config('app.url', 'http://localhost'), '/');
-            $activationUrl = $baseUrl . route('password.reset', [
+            $activationUrl = $baseUrl . route('activation.show', [
                 'token' => $token,
-                'email' => $user->email,
             ], false);
             $loginUrl = $baseUrl . route('login', [], false);
-
-            $brokerName = (string) config('auth.defaults.passwords', 'users');
-            $expiryMinutes = (int) config("auth.passwords.{$brokerName}.expire", 60);
+            $expiryMinutes = $this->accountActivationService->expiryMinutes();
 
             Notification::route('mail', $companyEmail)->notify(
                 new CustomerAccountCreatedNotification(

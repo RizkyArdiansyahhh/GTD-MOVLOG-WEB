@@ -24,7 +24,7 @@ class UserDTO extends Data
         public readonly string $name,
 
         #[Email, Max(255)]
-        public readonly string $email,
+        public readonly string|null|Optional $email,
 
         #[Min(8), Max(255)]
         public readonly string|null|Optional $password,

@@ -16,7 +16,7 @@ interface UserRepositoryInterface extends BaseRepositoryInterface
     /**
      * Find a user by email address.
      */
-    public function findByEmail(string $email): ?\App\Models\User;
+    public function findByEmail(?string $email): ?\App\Models\User;
 
     /**
      * Find users by role name.

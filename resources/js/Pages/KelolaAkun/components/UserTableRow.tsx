@@ -36,7 +36,7 @@ export default function UserTableRow({
                         >
                             {user.name}
                         </p>
-                        <p className="text-xs text-gray-400 truncate">{user.email}</p>
+                        <p className="text-xs text-gray-400 truncate">{user.email ?? 'Belum aktivasi email'}</p>
                     </div>
                 </div>
             </td>
@@ -48,7 +48,9 @@ export default function UserTableRow({
 
             {/* Email */}
             <td className="px-4 py-3.5 whitespace-nowrap">
-                <span className="text-sm text-gray-500">{user.email}</span>
+                <span className={user.email ? 'text-sm text-gray-500' : 'text-sm italic text-amber-600'}>
+                    {user.email ?? 'Belum diisi'}
+                </span>
             </td>
 
             {/* Status (Toggle Switch) */}
