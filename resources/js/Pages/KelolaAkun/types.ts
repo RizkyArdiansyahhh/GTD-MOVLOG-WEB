@@ -9,7 +9,7 @@ export type UserStatus = 'Active' | 'Inactive' | 'Aktif' | 'Tidak Aktif';
 export interface KelolaAkunUser {
     id: string;
     name: string;
-    email: string;
+    email: string | null;
     role: string;
     status: UserStatus;
     avatarUrl: string;

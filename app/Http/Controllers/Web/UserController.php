@@ -9,6 +9,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
 use App\Models\Customer;
+use App\Models\User;
+use App\Services\CustomerAccountNotificationService;
 use App\Services\UserService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +27,7 @@ class UserController extends Controller
 {
     public function __construct(
         private readonly UserService $userService,
+        private readonly CustomerAccountNotificationService $customerAccountNotificationService,
     ) {}
 
     /**
@@ -33,7 +36,7 @@ class UserController extends Controller
      */
     public function index(): Response
     {
-        Gate::authorize('viewAny', \App\Models\User::class);
+        Gate::authorize('viewAny', User::class);
 
         $users = $this->userService->list(
             perPage: (int) request()->query('per_page', 15),
@@ -41,7 +44,7 @@ class UserController extends Controller
         );
 
         return Inertia::render('Users/Index', [
-            'users'   => $users,
+            'users' => $users,
             'filters' => request()->only(['search', 'per_page']),
         ]);
     }
@@ -52,7 +55,7 @@ class UserController extends Controller
      */
     public function create(): Response
     {
-        Gate::authorize('create', \App\Models\User::class);
+        Gate::authorize('create', User::class);
 
         return Inertia::render('Users/Create');
     }
@@ -63,10 +66,18 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
-        $this->userService->create(UserDTO::from($request->validated()));
+        $user = $this->userService->create(
+            UserDTO::from($request->validated())
+        );
+
+        $notificationResult = $this->customerAccountNotificationService
+            ->notifyCompanyAccountCreated($user);
+
+        $flashMessages = $this->customerAccountNotificationService
+            ->buildFlashMessages($notificationResult, 'User created successfully.');
 
         return redirect()->route('users.index')
-            ->with('success', 'User created successfully.');
+            ->with($flashMessages);
     }
 
     /**
@@ -94,7 +105,6 @@ class UserController extends Controller
 
         Gate::authorize('update', $userData);
 
-        // Load customer relation so we can pass customer_id to the frontend
         $userData->loadMissing('customer');
 
         $companies = Customer::orderBy('company_name', 'asc')
@@ -102,20 +112,20 @@ class UserController extends Controller
             ->unique('company_name')
             ->values()
             ->map(fn (Customer $customer) => [
-                'id'           => (string) $customer->id,
-                'name'         => $customer->company_name,
+                'id' => (string) $customer->id,
+                'name' => $customer->company_name,
                 'company_name' => $customer->company_name,
             ])
             ->all();
 
         return Inertia::render('Users/Edit', [
             'user' => [
-                'id'          => (string) $userData->id,
-                'name'        => $userData->name,
-                'email'       => $userData->email,
-                'role'        => $userData->roles->first()?->name ?? 'staff',
-                'status'      => $userData->status->value,
-                'phone'       => $userData->phone,
+                'id' => (string) $userData->id,
+                'name' => $userData->name,
+                'email' => $userData->email,
+                'role' => $userData->roles->first()?->name ?? 'staff',
+                'status' => $userData->status->value,
+                'phone' => $userData->phone,
                 'customer_id' => $userData->customer_id,
             ],
             'companies' => $companies,
@@ -141,55 +151,64 @@ class UserController extends Controller
     public function destroy(string $user)
     {
         $request = request();
-        $userModel = \App\Models\User::find($user);
+        $userModel = User::find($user);
 
-        if (!$userModel) {
-            if ($request->expectsJson() && !$request->header('X-Inertia')) {
+        if (! $userModel) {
+            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
                     'message' => 'User not found.',
                 ], 404);
             }
+
             return redirect()->back()->withErrors(['error' => 'User not found.']);
         }
 
         if ($request->user() && $request->user()->cannot('delete', $userModel)) {
             $msg = 'You do not have permission to delete this user.';
-            if ($request->expectsJson() && !$request->header('X-Inertia')) {
-                return response()->json(['success' => false, 'message' => $msg], 403);
+
+            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                ], 403);
             }
+
             return redirect()->back()->withErrors(['error' => $msg]);
         }
 
         try {
             $this->userService->delete($user, $request->user());
         } catch (\App\Exceptions\BusinessException $e) {
-            if ($request->expectsJson() && !$request->header('X-Inertia')) {
+            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
                     'message' => $e->getMessage(),
                 ], 422);
             }
+
             return redirect()->back()->withErrors(['error' => $e->getMessage()]);
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
-            if ($request->expectsJson() && !$request->header('X-Inertia')) {
+            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
                     'message' => 'User not found.',
                 ], 404);
             }
+
             return redirect()->back()->withErrors(['error' => 'User not found.']);
         } catch (\Throwable $e) {
-            if ($request->expectsJson() && !$request->header('X-Inertia')) {
+            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
                 return response()->json([
                     'success' => false,
                     'message' => $e->getMessage() ?: 'Failed to delete user.',
                 ], 500);
             }
+
             return redirect()->back()->withErrors(['error' => $e->getMessage()]);
         }
 
-        if ($request->expectsJson() && !$request->header('X-Inertia')) {
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json([
                 'success' => true,
                 'message' => 'User deleted successfully.',

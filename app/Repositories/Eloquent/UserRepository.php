@@ -25,11 +25,16 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
     /**
      * {@inheritdoc}
      */
-    public function findByEmail(string $email): ?User
+    public function findByEmail(?string $email): ?User
     {
+        $normalized = User::normalizeEmail($email);
+        if ($normalized === null) {
+            return null;
+        }
+
         /** @var User|null */
         return $this->model->newQuery()
-            ->where('email', $email)
+            ->whereRaw('LOWER(email) = ?', [$normalized])
             ->first();
     }
 

@@ -117,6 +117,7 @@ class GlobalSearchService
             $categoryCounts[$catKey] = [
                 'label' => $catLabel,
                 'count' => $catCount,
+                'capped' => $catCount >= 50,
             ];
 
             if ($selectedCategory === null || $selectedCategory === '' || $selectedCategory === 'all') {
@@ -185,12 +186,22 @@ class GlobalSearchService
         return $user->customer;
     }
 
+    private function escapeLikePattern(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    private function likePattern(string $keyword): string
+    {
+        return '%'.strtolower($this->escapeLikePattern($keyword)).'%';
+    }
+
     /**
      * 1. Search Barang / Tracking (ShippingSession)
      */
     private function searchBarang(User $user, string $keyword, int $limit): array
     {
-        $lower = '%'.strtolower($keyword).'%';
+        $lower = $this->likePattern($keyword);
         $query = ShippingSession::with(['customer', 'currentCheckpoint']);
 
         // -- Role Authorization Scoping --
@@ -204,22 +215,23 @@ class GlobalSearchService
             $query->where(function ($q) use ($user) {
                 $q->where('created_by', $user->id)
                     ->orWhereHas('sessionCheckpoints', function ($sq) use ($user) {
-                        $sq->where('pic_user_id', $user->id);
+                        $sq->where('pic_user_id', $user->id)
+                            ->orWhereHas('pics', fn ($pq) => $pq->where('user_id', $user->id));
                     });
             });
         }
 
         // -- Search Filters --
         $query->where(function ($q) use ($lower) {
-            $q->whereRaw('LOWER(assignment_no) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(cargo_name) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(origin) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(destination) LIKE ?', [$lower])
+            $q->whereRaw("LOWER(assignment_no) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(cargo_name) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(origin) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(destination) LIKE ? ESCAPE '\\'", [$lower])
                 ->orWhereHas('customer', function ($cq) use ($lower) {
-                    $cq->whereRaw('LOWER(company_name) LIKE ?', [$lower]);
+                    $cq->whereRaw("LOWER(company_name) LIKE ? ESCAPE '\\'", [$lower]);
                 })
                 ->orWhereHas('currentCheckpoint', function ($cpq) use ($lower) {
-                    $cpq->whereRaw('LOWER(name) LIKE ?', [$lower]);
+                    $cpq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower]);
                 });
         });
 
@@ -230,7 +242,6 @@ class GlobalSearchService
                 ShippingSessionStatus::IN_TRANSIT => 'In Transit',
                 ShippingSessionStatus::DELIVERED => 'Delivered',
                 ShippingSessionStatus::PENDING => 'Pending',
-                ShippingSessionStatus::CANCELLED => 'Cancelled',
                 default => ucfirst((string) ($session->status->value ?? $session->status)),
             };
 
@@ -246,12 +257,14 @@ class GlobalSearchService
                 'category' => 'barang',
                 'category_label' => 'Cargo / Tracking',
                 'title' => $session->cargo_name,
-                'subtitle' => "{$session->assignment_no} Â· {$routeText} Â· {$customerName}",
+                'subtitle' => "{$session->assignment_no} · {$routeText} · {$customerName}",
                 'status' => $statusLabel,
                 'status_type' => strtolower((string) ($session->status->value ?? $session->status)),
                 'url' => $user->hasRole(UserRole::Customer->value)
                     ? '/customer/shipment/'.$session->id
-                    : '/monitoring-barang',
+                    : ($session->assignment_no
+                        ? '/monitoring-checkpoint/'.rawurlencode($session->assignment_no)
+                        : '/monitoring-barang'),
                 'metadata' => [
                     'assignment_no' => $session->assignment_no,
                     'cargo_name' => $session->cargo_name,
@@ -268,7 +281,7 @@ class GlobalSearchService
      */
     private function searchSesiPekerja(User $user, string $keyword, int $limit): array
     {
-        $lower = '%'.strtolower($keyword).'%';
+        $lower = $this->likePattern($keyword);
         $query = ShippingSession::with([
             'sessionCheckpoints.picUser',
             'sessionCheckpoints.checkpoint',
@@ -281,19 +294,20 @@ class GlobalSearchService
             return []; // Customers do not access internal work sessions
         } elseif ($user->hasRole(UserRole::FieldWorker->value)) {
             $query->whereHas('sessionCheckpoints', function ($sq) use ($user) {
-                $sq->where('pic_user_id', $user->id);
+                $sq->where('pic_user_id', $user->id)
+                    ->orWhereHas('pics', fn ($pq) => $pq->where('user_id', $user->id));
             });
         }
 
         // -- Search Filters --
         $query->where(function ($q) use ($lower) {
-            $q->whereRaw('LOWER(assignment_no) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(cargo_name) LIKE ?', [$lower])
+            $q->whereRaw("LOWER(assignment_no) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(cargo_name) LIKE ? ESCAPE '\\'", [$lower])
                 ->orWhereHas('sessionCheckpoints', function ($sq) use ($lower) {
                     $sq->whereHas('picUser', function ($uq) use ($lower) {
-                        $uq->whereRaw('LOWER(name) LIKE ?', [$lower]);
+                        $uq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower]);
                     })->orWhereHas('checkpoint', function ($cpq) use ($lower) {
-                        $cpq->whereRaw('LOWER(name) LIKE ?', [$lower]);
+                        $cpq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower]);
                     });
                 });
         });
@@ -326,11 +340,11 @@ class GlobalSearchService
                 'id' => (string) $session->id,
                 'category' => 'sesi',
                 'category_label' => 'Worker Sessions',
-                'title' => "{$session->assignment_no} â€” {$session->cargo_name}",
-                'subtitle' => "Petugas: {$picNames} Â· Checkpoint: {$currentCheckpoint}",
+                'title' => "{$session->assignment_no} — {$session->cargo_name}",
+                'subtitle' => "Petugas: {$picNames} · Checkpoint: {$currentCheckpoint}",
                 'status' => $statusLabel,
-                'status_type' => $statusLabel === 'Aktif' ? 'active' : 'completed',
-                'url' => '/sesi-pekerja',
+                'status_type' => $statusLabel === 'Completed' ? 'completed' : 'active',
+                'url' => "/sesi-pekerja/{$session->id}",
                 'metadata' => [
                     'session_id' => $session->assignment_no,
                     'cargo' => $session->cargo_name,
@@ -346,7 +360,7 @@ class GlobalSearchService
      */
     private function searchDokumen(User $user, string $keyword, int $limit): array
     {
-        $lower = '%'.strtolower($keyword).'%';
+        $lower = $this->likePattern($keyword);
         $query = Document::with(['documentType', 'shippingSession.customer', 'uploadedBy', 'verifiedBy']);
 
         // -- Role Authorization Scoping --
@@ -360,23 +374,24 @@ class GlobalSearchService
             });
         } elseif ($user->hasRole(UserRole::FieldWorker->value)) {
             $query->whereHas('shippingSession.sessionCheckpoints', function ($sq) use ($user) {
-                $sq->where('pic_user_id', $user->id);
+                $sq->where('pic_user_id', $user->id)
+                    ->orWhereHas('pics', fn ($pq) => $pq->where('user_id', $user->id));
             });
         }
 
         // -- Search Filters --
         $query->where(function ($q) use ($lower) {
-            $q->whereRaw('LOWER(file_name) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(remarks) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(CAST(document_data AS TEXT)) LIKE ?', [$lower])
+            $q->whereRaw("LOWER(file_name) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(remarks) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(CAST(document_data AS TEXT)) LIKE ? ESCAPE '\\'", [$lower])
                 ->orWhereHas('documentType', function ($tq) use ($lower) {
-                    $tq->whereRaw('LOWER(name) LIKE ?', [$lower]);
+                    $tq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower]);
                 })
                 ->orWhereHas('shippingSession', function ($sq) use ($lower) {
-                    $sq->whereRaw('LOWER(assignment_no) LIKE ?', [$lower])
-                        ->orWhereRaw('LOWER(cargo_name) LIKE ?', [$lower])
+                    $sq->whereRaw("LOWER(assignment_no) LIKE ? ESCAPE '\\'", [$lower])
+                        ->orWhereRaw("LOWER(cargo_name) LIKE ? ESCAPE '\\'", [$lower])
                         ->orWhereHas('customer', function ($cq) use ($lower) {
-                            $cq->whereRaw('LOWER(company_name) LIKE ?', [$lower]);
+                            $cq->whereRaw("LOWER(company_name) LIKE ? ESCAPE '\\'", [$lower]);
                         });
                 });
         });
@@ -393,14 +408,14 @@ class GlobalSearchService
 
             $primaryTitle = $docNumber ? "{$docNumber} ({$typeName})" : $typeName;
             $subtitleParts = array_filter([$cargoName, $sessionNo, $customerName]);
-            $subtitle = implode(' Â· ', $subtitleParts);
+            $subtitle = implode(' · ', $subtitleParts);
             if ($subtitle === '') {
                 $subtitle = $doc->file_name;
             }
 
             $statusVal = $doc->status instanceof DocumentStatus ? $doc->status->value : (string) $doc->status;
             $statusLabel = match (strtoupper($statusVal)) {
-                'APPROVED' => 'Approved',
+                'VERIFIED', 'APPROVED' => 'Approved',
                 'REJECTED' => 'Rejected',
                 'PENDING' => 'Pending',
                 default => ucfirst(strtolower($statusVal)),
@@ -410,8 +425,14 @@ class GlobalSearchService
                 $url = $doc->shipping_session_id
                     ? '/customer/shipment/'.$doc->shipping_session_id
                     : '/customer/monitoring-barang';
+            } elseif ($user->hasRole(UserRole::Supervisor->value)) {
+                $url = $doc->assignment_no_ref
+                    ? '/verifikasi-berkas/'.rawurlencode($doc->assignment_no_ref)
+                    : '/verifikasi-berkas';
             } else {
-                $url = $user->hasRole(UserRole::Supervisor->value) ? '/verifikasi-berkas' : '/submit-berkas';
+                $url = $doc->assignment_no_ref
+                    ? '/submit-berkas/'.rawurlencode($doc->assignment_no_ref).'/status'
+                    : '/submit-berkas';
             }
 
             return [
@@ -439,7 +460,7 @@ class GlobalSearchService
      */
     private function searchCheckpoint(User $user, string $keyword, int $limit): array
     {
-        $lower = '%'.strtolower($keyword).'%';
+        $lower = $this->likePattern($keyword);
         $query = Checkpoint::with(['shippingSessions' => function ($sq) use ($user) {
             if ($user->hasRole(UserRole::Customer->value)) {
                 $customer = $this->getCustomerForUser($user);
@@ -450,17 +471,18 @@ class GlobalSearchService
                 }
             } elseif ($user->hasRole(UserRole::FieldWorker->value)) {
                 $sq->whereHas('sessionCheckpoints', function ($scq) use ($user) {
-                    $scq->where('pic_user_id', $user->id);
+                    $scq->where('pic_user_id', $user->id)
+                        ->orWhereHas('pics', fn ($pq) => $pq->where('user_id', $user->id));
                 });
             }
         }]);
 
         $query->where(function ($q) use ($lower) {
-            $q->whereRaw('LOWER(name) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(description) LIKE ?', [$lower])
+            $q->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '\\'", [$lower])
                 ->orWhereHas('shippingSessions', function ($sq) use ($lower) {
-                    $sq->whereRaw('LOWER(assignment_no) LIKE ?', [$lower])
-                        ->orWhereRaw('LOWER(cargo_name) LIKE ?', [$lower]);
+                    $sq->whereRaw("LOWER(assignment_no) LIKE ? ESCAPE '\\'", [$lower])
+                        ->orWhereRaw("LOWER(cargo_name) LIKE ? ESCAPE '\\'", [$lower]);
                 });
         });
 
@@ -472,7 +494,7 @@ class GlobalSearchService
 
             $units = $cp->shippingSessions->pluck('cargo_name')->take(2)->implode(', ');
             $desc = $cp->description ?: "Tahap Urutan #{$cp->sequence}";
-            $subtitle = $units ? "{$desc} Â· Unit: {$units}" : "{$desc} Â· Urutan #{$cp->sequence}";
+            $subtitle = $units ? "{$desc} · Unit: {$units}" : "{$desc} · Urutan #{$cp->sequence}";
 
             return [
                 'id' => (string) $cp->id,
@@ -499,7 +521,7 @@ class GlobalSearchService
      */
     private function searchUsers(User $user, string $keyword, int $limit): array
     {
-        $lower = '%'.strtolower($keyword).'%';
+        $lower = $this->likePattern($keyword);
         $query = User::with('roles');
 
         // Supervisor can only view non-admin operational users
@@ -510,11 +532,11 @@ class GlobalSearchService
         }
 
         $query->where(function ($q) use ($lower) {
-            $q->whereRaw('LOWER(name) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(email) LIKE ?', [$lower])
-                ->orWhereRaw('LOWER(phone) LIKE ?', [$lower])
+            $q->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '\\'", [$lower])
+                ->orWhereRaw("LOWER(phone) LIKE ? ESCAPE '\\'", [$lower])
                 ->orWhereHas('roles', function ($rq) use ($lower) {
-                    $rq->whereRaw('LOWER(name) LIKE ?', [$lower]);
+                    $rq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$lower]);
                 });
         });
 
@@ -533,12 +555,14 @@ class GlobalSearchService
 
             $statusLabel = $u->status === UserStatus::Active ? 'Active' : 'Inactive';
 
+            $emailText = $u->email ?? 'Belum aktivasi email';
+
             return [
                 'id' => (string) $u->id,
                 'category' => 'users',
                 'category_label' => 'Users',
                 'title' => $u->name,
-                'subtitle' => "{$roleLabel} Â· {$u->email}".($u->phone ? " Â· {$u->phone}" : ''),
+                'subtitle' => "{$roleLabel} · {$emailText}".($u->phone ? " · {$u->phone}" : ''),
                 'status' => $statusLabel,
                 'status_type' => $u->status === UserStatus::Active ? 'active' : 'inactive',
                 'url' => '/kelola-akun',

@@ -1,12 +1,15 @@
 <?php
 
 declare(strict_types=1);
-
+use App\Http\Controllers\Web\Auth\AccountActivationController;
+use App\Http\Controllers\Web\Auth\PasswordResetController;
 use App\Http\Controllers\Web\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Web\Customer\NotificationController as CustomerNotificationController;
 use App\Http\Controllers\Web\Customer\ProfileController as CustomerProfileController;
 use App\Http\Controllers\Web\CustomerDashboardController;
+use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\GlobalSearchController;
+use App\Http\Controllers\Web\Internal\NotificationController as InternalNotificationController;
 use App\Http\Controllers\Web\KelolaAkunController;
 use App\Http\Controllers\Web\LaporanController;
 use App\Http\Controllers\Web\MonitoringBarangController;
@@ -18,11 +21,6 @@ use App\Http\Controllers\Web\SubmitBerkasController;
 use App\Http\Controllers\Web\SupportController;
 use App\Http\Controllers\Web\UserController;
 use App\Http\Controllers\Web\VerifikasiBerkasController;
-use App\Enums\ShippingSessionStatus;
-use App\Models\Checkpoint;
-use App\Models\ShippingSession;
-use App\Models\User;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -44,7 +42,32 @@ Route::middleware('guest')->group(function () {
 
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
         ->name('login.store');
+
+    Route::get('forgot-password', [PasswordResetController::class, 'create'])
+        ->name('password.request');
+
+    Route::post('forgot-password', [PasswordResetController::class, 'store'])
+        ->middleware('throttle:5,1')
+        ->name('password.email');
+
+    Route::get('reset-password/{token}', [PasswordResetController::class, 'edit'])
+        ->name('password.reset');
+
+    Route::post('reset-password', [PasswordResetController::class, 'update'])
+        ->middleware('throttle:5,1')
+        ->name('password.update');
 });
+
+// Account Activation (Token-gated single-use links sent to company email)
+Route::get('activate-account/{token}', [AccountActivationController::class, 'show'])
+    ->middleware('throttle:30,1')
+    ->name('activation.show');
+
+Route::post('activate-account', [AccountActivationController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('activation.store');
+
+
 
 // Support & System Guide Routes (Public & Authenticated)
 Route::get('/pusat-bantuan', [SupportController::class, 'helpCenter'])
@@ -63,27 +86,18 @@ Route::get('/system-guide', [SupportController::class, 'systemGuide'])
 // ============================
 Route::middleware(['auth', 'verified'])->group(function () {
 
-    // Dashboard (Admin / Staff / Customer Redirect)
-    Route::get('/', function (Request $request) {
-        if ($request->user()?->hasRole('customer')) {
-            return redirect()->route('customer.dashboard');
-        }
-
-        $stats = [
-            'total_users' => User::count(),
-            'total_shipments' => ShippingSession::count(),
-            'active_drivers' => User::whereHas('roles', fn ($q) => $q->where('name', 'field-worker'))->count(),
-            'pending_deliveries' => ShippingSession::whereIn('status', [ShippingSessionStatus::IN_TRANSIT->value, ShippingSessionStatus::PENDING->value])->count(),
-        ];
-
-        return Inertia::render('Dashboard/Index', [
-            'stats' => $stats,
-            'recentSessions' => ShippingSession::with(['customer', 'currentCheckpoint'])->latest()->take(5)->get(),
-            'masterCheckpoints' => Checkpoint::orderBy('sequence')->get(),
-        ]);
-    })->name('dashboard');
+    // Dashboard (Admin / Staff / Supervisor / Customer Redirect)
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/dashboard', fn () => redirect()->route('dashboard'));
+
+    // Internal Notifications (bell in Navbar — non-customer authenticated users)
+    Route::get('notifications', [InternalNotificationController::class, 'index'])
+        ->name('notifications.index');
+    Route::post('notifications/{id}/read', [InternalNotificationController::class, 'markAsRead'])
+        ->name('notifications.read');
+    Route::post('notifications/read-all', [InternalNotificationController::class, 'markAllAsRead'])
+        ->name('notifications.read-all');
 
     // Global Search Endpoints
     Route::get('global-search/quick', [GlobalSearchController::class, 'quick'])

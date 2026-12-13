@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserStatus;
+use App\Exceptions\BusinessException;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
@@ -64,6 +66,73 @@ class User extends Authenticatable
     ];
 
     /**
+     * Normalize an email address for consistent case-insensitive storage and lookup.
+     * Blank or whitespace-only values are normalized to null.
+     */
+    public static function normalizeEmail(?string $email): ?string
+    {
+        if ($email === null) {
+            return null;
+        }
+
+        $trimmed = trim($email);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        return mb_strtolower($trimmed, 'UTF-8');
+    }
+
+    /**
+     * Model lifecycle hooks for email normalization, safe restore, and token revocation.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $user): void {
+            if ($user->email === null || is_string($user->email)) {
+                $user->email = static::normalizeEmail($user->email);
+            }
+        });
+
+        static::restoring(function (self $user): void {
+            $normalizedEmail = static::normalizeEmail($user->email);
+            $user->email = $normalizedEmail;
+
+            if ($normalizedEmail === null) {
+                return;
+            }
+
+            $conflictExists = static::query()
+                ->whereNull('deleted_at')
+                ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+                ->where('id', '!=', $user->id)
+                ->exists();
+
+            if ($conflictExists) {
+                throw new BusinessException(
+                    'Cannot restore user because this email address is already registered to an active account.',
+                    422,
+                    'EMAIL_ALREADY_IN_USE'
+                );
+            }
+        });
+
+        static::deleting(function (self $user): void {
+            // Revoke active Sanctum API tokens and pending activation tokens
+            // without touching historical business records.
+            $user->tokens()->delete();
+            $user->activationTokens()->delete();
+
+            $normalizedEmail = static::normalizeEmail($user->email);
+            if ($normalizedEmail !== null) {
+                DB::table('password_reset_tokens')
+                    ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+                    ->delete();
+            }
+        });
+    }
+
+    /**
      * Attribute casting.
      *
      * @return array<string, string>
@@ -85,7 +154,16 @@ class User extends Authenticatable
     {
         return $this->status === UserStatus::Active;
     }
-
+    /**
+     * Send the GTD-branded password reset notification.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new \App\Notifications\ResetPasswordRequested(
+            $token,
+            $this->getEmailForPasswordReset()
+        ));
+    }
     /**
      * Get the public URL for the user's avatar.
      *
@@ -154,5 +232,13 @@ class User extends Authenticatable
     public function reports(): HasMany
     {
         return $this->hasMany(Report::class, 'created_by');
+    }
+
+    /**
+     * Account activation tokens issued for this user.
+     */
+    public function activationTokens(): HasMany
+    {
+        return $this->hasMany(UserActivationToken::class, 'user_id');
     }
 }

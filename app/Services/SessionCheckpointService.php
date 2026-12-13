@@ -250,7 +250,9 @@ class SessionCheckpointService extends BaseService
         string $scope = 'ALL',
         bool $isPrimary = true,
     ): void {
-        DB::transaction(function () use ($sessionCheckpoint, $picUserId, $scope, $isPrimary) {
+        $newlyAssigned = false;
+
+        DB::transaction(function () use ($sessionCheckpoint, $picUserId, $scope, $isPrimary, &$newlyAssigned) {
             $lockedCheckpoint = SessionCheckpoint::where('id', $sessionCheckpoint->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -266,6 +268,11 @@ class SessionCheckpointService extends BaseService
                     'Tahap yang sudah selesai tidak dapat diubah petugas PIC-nya.'
                 );
             }
+
+            $alreadyAssigned = $lockedCheckpoint->pic_user_id === $picUserId
+                || SessionCheckpointPic::where('session_checkpoint_id', $lockedCheckpoint->id)
+                    ->where('user_id', $picUserId)
+                    ->exists();
 
             if ($isPrimary) {
                 // Unset previous primary flags on this checkpoint to preserve single primary invariant
@@ -293,7 +300,17 @@ class SessionCheckpointService extends BaseService
                     'assigned_at'           => Carbon::now(),
                 ]
             );
+
+            $newlyAssigned = !$alreadyAssigned;
         });
+
+        if ($newlyAssigned) {
+            $assignee = User::query()->find($picUserId);
+            if ($assignee instanceof User) {
+                $sessionCheckpoint->loadMissing(['checkpoint', 'shippingSession']);
+                app(InternalNotificationService::class)->notifyStageAssigned($sessionCheckpoint, $assignee);
+            }
+        }
     }
 
 
@@ -304,7 +321,9 @@ class SessionCheckpointService extends BaseService
      */
     public function completeCheckpoint(SessionCheckpoint $sessionCheckpoint): void
     {
-        DB::transaction(function () use ($sessionCheckpoint) {
+        $completedResult = null;
+
+        DB::transaction(function () use ($sessionCheckpoint, &$completedResult) {
             $lockedCheckpoint = SessionCheckpoint::where('id', $sessionCheckpoint->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -485,7 +504,22 @@ class SessionCheckpointService extends BaseService
                     // Log or preserve exception without blocking delivery if already processed
                 }
             }
+
+            $completedResult = [
+                'session' => $session,
+                'completed' => $lockedCheckpoint,
+                'next' => $nextSessionCheckpoint,
+            ];
         });
+
+        if (is_array($completedResult)) {
+            $completedResult['completed']->loadMissing(['checkpoint', 'shippingSession']);
+            app(InternalNotificationService::class)->notifyStageCompleted(
+                $completedResult['session'],
+                $completedResult['completed'],
+                $completedResult['next'],
+            );
+        }
     }
 
     /**

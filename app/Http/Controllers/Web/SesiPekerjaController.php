@@ -306,6 +306,7 @@ class SesiPekerjaController extends Controller
             return redirect()->back()->withErrors(['stage' => $e->getMessage()]);
         }
 
+        $stage->loadMissing('checkpoint');
         $stageName = $stage->checkpoint?->name ?? 'Checkpoint';
 
         return redirect()
@@ -386,6 +387,7 @@ class SesiPekerjaController extends Controller
             return redirect()->back()->withErrors(['stage' => $e->getMessage()]);
         }
 
+        $stage->loadMissing('checkpoint');
         $stageName = $stage->checkpoint?->name ?? 'Checkpoint';
 
         return redirect()

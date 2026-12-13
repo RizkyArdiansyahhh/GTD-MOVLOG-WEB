@@ -280,8 +280,9 @@ class VerifikasiBerkasController extends Controller
             ->implode(', ');
 
         $firstCheckpoint = Checkpoint::query()->orderBy('sequence', 'asc')->first();
+        $createdSession = null;
 
-        DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument) {
+        DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument, &$createdSession) {
             $shippingSession = ShippingSession::create([
                 'customer_id'           => $customerId,
                 'created_by'            => auth()->id(),
@@ -331,7 +332,13 @@ class VerifikasiBerkasController extends Controller
 
             // Inisialisasi 4 Checkpoints + template snapshot
             $this->sessionCheckpointService->createCheckpointsForSession($shippingSession);
+
+            $createdSession = $shippingSession;
         });
+
+        if ($createdSession instanceof ShippingSession) {
+            app(\App\Services\InternalNotificationService::class)->notifySessionReady($createdSession);
+        }
     }
 
     /**

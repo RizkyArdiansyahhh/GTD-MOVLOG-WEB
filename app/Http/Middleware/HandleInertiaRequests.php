@@ -66,7 +66,7 @@ class HandleInertiaRequests extends Middleware
                     'type'             => $n->data['type'] ?? 'general',
                     'title'            => $n->data['title'] ?? 'Notifikasi Kargo',
                     'assignment_no'    => $n->data['assignment_no'] ?? null,
-                    'url'              => $n->data['url'] ?? '/customer/monitoring-barang',
+                    'url'              => $n->data['url'] ?? ($user->customer_id ? '/customer/monitoring-barang' : '/monitoring-checkpoint'),
                     'read_at'          => $n->read_at?->toISOString(),
                     'created_at'       => $n->created_at?->toISOString(),
                     'created_at_human' => $n->created_at?->diffForHumans(),
@@ -88,6 +88,8 @@ class HandleInertiaRequests extends Middleware
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
+                'warning' => fn () => $request->session()->get('warning'),
+                'info'    => fn () => $request->session()->get('info'),
                 'error'   => fn () => $request->session()->get('error'),
             ],
         ]);

@@ -96,7 +96,7 @@ export default function UserDeleteConfirmationModal({
                     </div>
                     <div className="flex justify-between items-center gap-2">
                         <span className="text-gray-500 font-medium shrink-0">Email:</span>
-                        <span className="font-semibold text-gray-900 truncate">{user.email}</span>
+                        <span className="font-semibold text-gray-900 truncate">{user.email ?? 'Belum diisi'}</span>
                     </div>
                     <div className="flex justify-between items-center gap-2">
                         <span className="text-gray-500 font-medium shrink-0">Role:</span>

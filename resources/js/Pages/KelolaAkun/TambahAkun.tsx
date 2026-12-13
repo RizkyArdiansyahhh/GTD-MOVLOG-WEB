@@ -4,7 +4,7 @@ import { ChevronRight, Save, X, Eye, EyeOff } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
 import type { PageProps } from '@/types';
-import ToastNotification, { type ToastMessage } from './components/ToastNotification';
+import { showToast } from '@/Components/Toast';
 
 // ─────────────────────────────────────────────
 // Props interface
@@ -60,7 +60,6 @@ export default function TambahAkun() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-    const [toast, setToast] = useState<ToastMessage | null>(null);
 
     // Check if currently selected role is Customer
     const isCustomerRole = (roleValue: string) => {
@@ -108,11 +107,7 @@ export default function TambahAkun() {
                 ...prev,
                 company_id: 'Company Name is required when the selected role is Customer.',
             }));
-            setToast({
-                id: String(Date.now()),
-                type: 'error',
-                message: 'Company Name is required when the selected role is Customer.',
-            });
+            showToast.error('Company Name is required when the selected role is Customer.');
             return;
         }
 
@@ -120,6 +115,7 @@ export default function TambahAkun() {
 
         const payload = {
             ...form,
+            email: isCustomer && form.email.trim() === '' ? null : form.email.trim(),
             company_id: isCustomer ? form.company_id : null,
         };
 
@@ -137,11 +133,7 @@ export default function TambahAkun() {
                     errs?.email ||
                     errs?.password ||
                     'Failed to create account. Please check the entered data.';
-                setToast({
-                    id: String(Date.now()),
-                    type: 'error',
-                    message: firstErrorMessage,
-                });
+                showToast.error(firstErrorMessage);
             },
         });
     };
@@ -153,9 +145,6 @@ export default function TambahAkun() {
     return (
         <DashboardLayout>
             <Head title="Add Account — Global Trans Djaya" />
-
-            {/* Floating Toast Notification */}
-            <ToastNotification toast={toast} onClose={() => setToast(null)} />
 
             <div className="max-w-4xl mx-auto space-y-6">
                 {/* ── Page Header ── */}
@@ -216,14 +205,24 @@ export default function TambahAkun() {
                                         className="block text-sm font-medium mb-1.5"
                                         style={{ color: '#06283A' }}
                                     >
-                                        Email <span className="text-red-500">*</span>
+                                        Email{' '}
+                                        {isCustomer ? (
+                                            <span className="text-xs font-normal text-gray-400">(Opsional)</span>
+                                        ) : (
+                                            <span className="text-red-500">*</span>
+                                        )}
                                     </label>
                                     <input
                                         id="email"
                                         type="email"
+                                        required={!isCustomer}
                                         value={form.email}
                                         onChange={(e) => handleChange('email', e.target.value)}
-                                        placeholder="contoh@email.com"
+                                        placeholder={
+                                            isCustomer
+                                                ? 'Opsional — boleh dikosongkan sampai aktivasi'
+                                                : 'contoh@email.com'
+                                        }
                                         className={`w-full rounded-xl px-4 text-sm text-gray-700 placeholder-gray-400 border outline-none transition-all duration-150 focus:ring-2 focus:ring-amber-100 ${
                                             serverErrors.email
                                                 ? 'border-red-300 focus:border-red-400'
@@ -231,6 +230,11 @@ export default function TambahAkun() {
                                         }`}
                                         style={{ height: 44, backgroundColor: '#F8FAFC' }}
                                     />
+                                    {isCustomer && !serverErrors.email && (
+                                        <p className="text-xs text-gray-400 mt-1">
+                                            Jika dikosongkan, tautan aktivasi tetap dikirim ke email PT terpilih agar customer mengisi email pribadi saat aktivasi.
+                                        </p>
+                                    )}
                                     {serverErrors.email && (
                                         <p className="text-xs text-red-500 mt-1">{serverErrors.email}</p>
                                     )}

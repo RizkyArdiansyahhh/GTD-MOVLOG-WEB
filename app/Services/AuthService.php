@@ -28,7 +28,10 @@ class AuthService extends BaseService
      */
     public function login(string $email, string $password, string $deviceName = 'api'): array
     {
-        $user = $this->userRepository->findByEmail($email);
+        $normalizedEmail = User::normalizeEmail($email);
+        $user = $normalizedEmail !== null
+            ? $this->userRepository->findByEmail($normalizedEmail)
+            : null;
 
         if (! $user || ! Hash::check($password, $user->password)) {
             throw ValidationException::withMessages([

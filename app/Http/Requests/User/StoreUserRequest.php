@@ -7,6 +7,7 @@ namespace App\Http\Requests\User;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\User;
+use App\Rules\UniqueActiveUserEmail;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -33,6 +34,12 @@ class StoreUserRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        if ($this->exists('email') && (is_string($this->input('email')) || $this->input('email') === null)) {
+            $this->merge([
+                'email' => User::normalizeEmail($this->input('email')),
+            ]);
+        }
+
         // Normalize role check
         $role = $this->input('role');
         $isCustomer = in_array(strtolower((string) $role), [
@@ -83,7 +90,13 @@ class StoreUserRequest extends FormRequest
                 'exists:customers,id',
             ],
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email:rfc,dns', 'max:255', 'unique:users,email'],
+            'email' => [
+                $isCustomerRole ? 'nullable' : 'required',
+                'string',
+                'email:rfc,dns',
+                'max:255',
+                new UniqueActiveUserEmail(),
+            ],
             'password' => ['required', 'confirmed', Password::min(8)->mixedCase()->numbers()],
             'status' => ['required', Rule::enum(UserStatus::class)],
             'role' => ['nullable', Rule::enum(UserRole::class)],

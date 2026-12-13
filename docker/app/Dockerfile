@@ -55,6 +55,9 @@ WORKDIR /var/www/html
 COPY docker/app/php.ini /usr/local/etc/php/conf.d/custom.ini
 COPY docker/app/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 
+# Prefer IPv4 over IPv6 for outbound connections (e.g. Gmail SMTP in Docker bridge networks)
+RUN echo "precedence ::ffff:0:0/96  100" >> /etc/gai.conf
+
 # Create system user to run Composer and Artisan
 RUN groupadd --gid 1000 www && \
     useradd --uid 1000 --gid www --shell /bin/bash --create-home www
