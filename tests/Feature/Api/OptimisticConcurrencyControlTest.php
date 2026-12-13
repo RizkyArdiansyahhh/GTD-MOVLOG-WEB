@@ -334,7 +334,7 @@ class OptimisticConcurrencyControlTest extends TestCase
         $report = Report::where('session_checkpoint_id', $this->step1->id)
             ->where('movement_id', $movement->id)
             ->firstOrFail();
-        $this->assertSame(2, $report->version);
+        $this->assertSame(3, $report->version);
 
         // Attempt completion with stale base_version: 1 -> 409
         $resConflict = $this->actingAs($this->workerPicA, 'sanctum')->postJson(
@@ -346,15 +346,15 @@ class OptimisticConcurrencyControlTest extends TestCase
         $resConflict->assertStatus(409);
         $resConflict->assertJsonPath('error_code', 'VERSION_CONFLICT');
 
-        // Completion with correct base_version: 2 -> succeeds and increments to 3
+        // Completion with correct base_version: 3 -> succeeds and increments to 4
         $resSuccess = $this->actingAs($this->workerPicA, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/report/complete",
             [
-                'base_version' => 2,
+                'base_version' => 3,
             ]
         );
         $resSuccess->assertStatus(200);
-        $this->assertSame(3, $resSuccess->json('data.version'));
+        $this->assertSame(4, $resSuccess->json('data.version'));
         $this->assertSame(ReportStatus::COMPLETED->value, $resSuccess->json('data.status'));
     }
 
@@ -438,7 +438,7 @@ class OptimisticConcurrencyControlTest extends TestCase
         // Complete report with idempotency key
         $resComplete = $this->actingAs($this->workerPicA, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/report/complete",
-            ['base_version' => 2],
+            ['base_version' => 3],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
         $resComplete->assertStatus(200);
@@ -446,10 +446,10 @@ class OptimisticConcurrencyControlTest extends TestCase
         // Simulate Redis cache eviction / network failure on response receipt
         Cache::store(config('idempotency.store', 'redis'))->flush();
 
-        // Client retries complete with the SAME key and base_version 2
+        // Client retries complete with the SAME key and base_version 3
         $resRetry = $this->actingAs($this->workerPicA, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/report/complete",
-            ['base_version' => 2],
+            ['base_version' => 3],
             ['X-Idempotency-Key' => $idempotencyKey]
         );
 
@@ -579,12 +579,19 @@ class OptimisticConcurrencyControlTest extends TestCase
                     'nama_tongkang'         => 'Tongkang Oceanic 01',
                     'kapasitas_tongkang'    => 5000,
                     'sandar_longside'       => '2026-09-02 08:00:00',
-                    'status_bongkar'        => 'FINISHED',
-                    'jumlah_dipindah_sesi'  => 1000,
                     'satuan'                => 'TON',
                     'barge_cast_off'        => '2026-09-02 12:00:00',
                 ],
             ]
+        );
+
+        $this->actingAs($this->workerPicA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/discharge-progress",
+            ['quantity' => 1000, 'unit' => 'TON']
+        );
+        $this->actingAs($this->workerPicA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$movement->id}/discharge-sessions/finish-bongkar",
+            ['action_key' => 'bongkar_mv']
         );
 
         $report = Report::where('session_checkpoint_id', $this->step1->id)

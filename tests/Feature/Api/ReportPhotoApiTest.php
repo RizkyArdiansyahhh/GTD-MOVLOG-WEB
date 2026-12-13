@@ -486,10 +486,7 @@ class ReportPhotoApiTest extends TestCase
                 'ciqp_status'          => 'CLEARED',
                 'kapasitas_tongkang'   => 5000,
                 'sandar_longside'      => '2026-09-03T08:00:00Z',
-                'status_bongkar'       => 'FINISHED',
-                'jumlah_dipindah_sesi' => 1000,
                 'satuan'               => 'TON',
-                'total_dipindah'       => 1000,
                 'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
             'photos'    => [
@@ -499,6 +496,14 @@ class ReportPhotoApiTest extends TestCase
                 ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
                 ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
             ],
+        ])->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-progress", [
+            'quantity' => 1000,
+            'unit'     => 'TON',
+        ])->assertStatus(201);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-sessions/finish-bongkar", [
+            'action_key' => 'bongkar_mv',
         ])->assertStatus(200);
 
         $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/complete")
@@ -541,10 +546,7 @@ class ReportPhotoApiTest extends TestCase
                 'ciqp_status'          => 'CLEARED',
                 'kapasitas_tongkang'   => 5000,
                 'sandar_longside'      => '2026-09-03T08:00:00Z',
-                'status_bongkar'       => 'FINISHED',
-                'jumlah_dipindah_sesi' => 1000,
                 'satuan'               => 'TON',
-                'total_dipindah'       => 1000,
                 'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
             'photos'    => [
@@ -553,6 +555,14 @@ class ReportPhotoApiTest extends TestCase
                 ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
                 ['field_key' => 'foto_sandar_longside', 'photo_url' => 'https://s3/sandar.jpg'],
             ],
+        ])->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-progress", [
+            'quantity' => 1000,
+            'unit'     => 'TON',
+        ])->assertStatus(201);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-sessions/finish-bongkar", [
+            'action_key' => 'bongkar_mv',
         ])->assertStatus(200);
 
         $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/complete")

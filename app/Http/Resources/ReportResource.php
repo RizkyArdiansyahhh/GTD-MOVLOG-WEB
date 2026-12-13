@@ -100,14 +100,29 @@ class ReportResource extends JsonResource
             }
         }
 
+        $bongkarStatus = null;
+        $dischargeSessionsCount = 0;
+        if ($this->movement_id !== null) {
+            $seq = (int) ($this->sessionCheckpoint?->checkpoint?->sequence ?? 0);
+            if (in_array($seq, [1, 2], true)) {
+                $bongkarStatus = app(\App\Services\DischargeSessionService::class)
+                    ->deriveBongkarStatus($this->resource, $seq);
+                $dischargeSessionsCount = \App\Models\DischargeSession::where('report_id', $this->id)
+                    ->whereNull('voided_at')
+                    ->count();
+            }
+        }
+
         return [
-            'id'                    => (string) $this->id,
-            'session_checkpoint_id' => (string) $this->session_checkpoint_id,
-            'movement_id'           => (string) $this->movement_id,
-            'status'                => $this->status?->value ?? (string) $this->status,
-            'version'               => (int) ($this->version ?? 1),
-            'event_at'              => $this->event_at?->toISOString(),
-            'moved_quantity'        => $this->moved_quantity !== null ? (float) $this->moved_quantity : null,
+            'id'                       => (string) $this->id,
+            'session_checkpoint_id'    => (string) $this->session_checkpoint_id,
+            'movement_id'              => (string) $this->movement_id,
+            'status'                   => $this->status?->value ?? (string) $this->status,
+            'version'                  => (int) ($this->version ?? 1),
+            'event_at'                 => $this->event_at?->toISOString(),
+            'moved_quantity'           => $this->moved_quantity !== null ? (float) $this->moved_quantity : null,
+            'bongkar_status'           => $bongkarStatus,
+            'discharge_sessions_count' => $dischargeSessionsCount,
             'description'           => $this->description,
             'latitude'              => $this->latitude ? (float) $this->latitude : null,
             'longitude'             => $this->longitude ? (float) $this->longitude : null,

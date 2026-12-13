@@ -380,6 +380,31 @@ class ReportApiController extends ApiController
             'foto_custom_inspection', 'foto_truk_depan', 'foto_truk_samping', 'foto_tiket_timbang',
         ];
 
+        $checkpoint->loadMissing('checkpoint');
+        $stepSeq = (int) ($checkpoint->checkpoint->sequence ?? 0);
+        if (in_array($stepSeq, [1, 2], true)) {
+            $legacyDischargeFieldKeys = [
+                'jumlah_dipindah_sesi',
+                'jumlah_didischarge_sesi',
+                'packing_list_item',
+                'status_bongkar',
+                'status_proses_bongkar',
+                'status_discharge',
+                'total_dipindah',
+                'foto_progress_bongkar',
+                'foto_discharge_port',
+            ];
+            $sentLegacyDischargeFields = array_values(array_intersect(array_keys($fieldValues), $legacyDischargeFieldKeys));
+            if (!empty($sentLegacyDischargeFields)) {
+                return response()->json([
+                    'success' => false,
+                    'error_code' => 'LEGACY_DISCHARGE_FIELDS_DISABLED',
+                    'message' => 'Gunakan Sesi Bongkar; perbarui aplikasi',
+                    'disabled_fields' => $sentLegacyDischargeFields,
+                ], 422);
+            }
+        }
+
         foreach (array_keys($fieldValues) as $fk) {
             $fieldDef = $snapshotFields->get((string) $fk) ?? $snapshotPhotoSlots->get((string) $fk);
             $isDynamicOrAlias = str_starts_with((string) $fk, 'equipment_')

@@ -369,8 +369,7 @@ class DischargeSessionTest extends TestCase
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
             [
                 'fields' => [
-                    'jumlah_dipindah_sesi' => '99',
-                    'status_lashing'       => 'DONE',
+                    'status_lashing' => 'DONE',
                 ],
             ]
         );
@@ -532,6 +531,7 @@ class DischargeSessionTest extends TestCase
             'status'                => 'CLEARED',
         ]);
 
+        // Option (b): legacy status_bongkar via /report is rejected with 422 LEGACY_DISCHARGE_FIELDS_DISABLED
         $this->actingAs($this->picA, 'sanctum')->postJson(
             "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
             [
@@ -539,11 +539,18 @@ class DischargeSessionTest extends TestCase
                     'status_bongkar' => 'FINISHED',
                 ],
             ]
-        )->assertStatus(200);
+        )->assertStatus(422)
+            ->assertJsonPath('error_code', 'LEGACY_DISCHARGE_FIELDS_DISABLED')
+            ->assertJsonPath('message', 'Gunakan Sesi Bongkar; perbarui aplikasi');
 
-        $listAfterLegacy = $this->actingAs($this->picA, 'sanctum')->getJson($this->baseUrl($this->step1, $this->tongkang1));
-        $listAfterLegacy->assertStatus(200);
-        $this->assertSame('FINISHED', $listAfterLegacy->json('data.bongkar_status'));
+        // Legacy /discharge-progress still wraps into a CLOSED legacy_api session
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-progress",
+            [
+                'quantity' => 5,
+                'unit' => 'UNIT',
+            ]
+        )->assertStatus(201);
 
         // (b) Simulate lms_db completed movement/report (ReportStatus::COMPLETED, no discharge_sessions, legacy quantity_log)
         $report2 = Report::create([
@@ -576,5 +583,206 @@ class DischargeSessionTest extends TestCase
         $step2List->assertStatus(200);
         $this->assertSame('FINISHED', $step2List->json('data.bongkar_status'));
         $this->assertSame(ReportStatus::COMPLETED, $report2->fresh()->status);
+    }
+
+    public function test_audit_1c_legacy_form_does_not_write_quantity_logs_when_disabled(): void
+    {
+        CiqpRecord::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+            'status'                => 'CLEARED',
+        ]);
+
+        $res = $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
+            [
+                'fields' => [
+                    'jumlah_dipindah_sesi' => '15',
+                    'packing_list_item'    => $this->bulkItem->id,
+                ],
+            ]
+        );
+        $res->assertStatus(422)
+            ->assertJsonPath('error_code', 'LEGACY_DISCHARGE_FIELDS_DISABLED')
+            ->assertJsonPath('message', 'Gunakan Sesi Bongkar; perbarui aplikasi');
+
+        $this->assertSame(
+            0,
+            QuantityLog::where('movement_id', $this->tongkang1->id)->count(),
+            'Form lama via /report ditolak 422 dan tidak menulis quantity_logs.'
+        );
+    }
+
+    public function test_new_session_snapshot_contains_exact_expected_action_keys_per_step_and_anti_regression(): void
+    {
+        $this->seed(\Database\Seeders\CheckpointSeeder::class);
+        $this->seed(ReportTemplateSeeder::class);
+
+        $newSession = ShippingSession::create([
+            'assignment_no'  => 'ASN-CONTRACT-01',
+            'customer_id'    => $this->customer->id,
+            'origin'         => 'Anchorage',
+            'destination'    => 'Site',
+            'cargo_name'     => 'Excavator',
+            'total_quantity' => 10,
+            'unit'           => 'UNIT',
+            'status'         => ShippingSessionStatus::IN_TRANSIT,
+            'created_by'     => $this->superAdmin->id,
+        ]);
+
+        app(\App\Services\SessionCheckpointService::class)->createCheckpointsForSession($newSession);
+
+        $bySeq = SessionCheckpoint::where('shipping_session_id', $newSession->id)
+            ->with('checkpoint')
+            ->get()
+            ->keyBy(fn ($sc) => (int) $sc->checkpoint->sequence);
+
+        $sessionModeConfig = config('packing_list.session_mode_actions', []);
+
+        foreach ([1, 2, 3, 4] as $seq) {
+            $snapshot = $bySeq[$seq]->template_snapshot;
+            $actualKeys = collect($snapshot['actions'] ?? [])->pluck('key')->values()->all();
+
+            // Anti-regression: derive expected actions dynamically from master template (active) + config session_mode_actions
+            $masterTemplate = ReportTemplate::where('checkpoint_id', $bySeq[$seq]->checkpoint_id)
+                ->with('templateFields')
+                ->firstOrFail();
+            $masterActiveActionKeys = $masterTemplate->templateFields
+                ->where('is_active', true)
+                ->pluck('action_key')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+            $configuredSessionKeys = array_keys($sessionModeConfig[$seq] ?? []);
+            $requiredActionKeys = array_values(array_unique(array_merge($masterActiveActionKeys, $configuredSessionKeys)));
+
+            foreach ($requiredActionKeys as $reqKey) {
+                $this->assertContains(
+                    $reqKey,
+                    $actualKeys,
+                    "Anti-regression: action '{$reqKey}' (Step {$seq}) hilang dari template_snapshot['actions']."
+                );
+            }
+        }
+
+        // Verify session-mode action shape on Step 1 & Step 2
+        $bongkarMv = collect($bySeq[1]->template_snapshot['actions'])->firstWhere('key', 'bongkar_mv');
+        $this->assertSame('discharge_sessions', $bongkarMv['mode'] ?? null);
+        $this->assertSame('MOVEMENT', $bongkarMv['scope'] ?? null);
+        $this->assertSame([], $bongkarMv['fields'] ?? null);
+        $this->assertSame([], $bongkarMv['photo_slots'] ?? null);
+
+        $dischargePort = collect($bySeq[2]->template_snapshot['actions'])->firstWhere('key', 'discharge_port');
+        $this->assertSame('discharge_sessions', $dischargePort['mode'] ?? null);
+        $this->assertSame('MOVEMENT', $dischargePort['scope'] ?? null);
+        $this->assertSame([], $dischargePort['fields'] ?? null);
+        $this->assertSame([], $dischargePort['photo_slots'] ?? null);
+    }
+
+    public function test_backfill_snapshots_command_dry_run_and_idempotency(): void
+    {
+        // Step 1 is IN_PROGRESS without bongkar_mv in actions and with active old field in snapshot
+        $this->step1->update([
+            'status'            => SessionCheckpointStatus::IN_PROGRESS,
+            'template_snapshot' => [
+                'actions' => [
+                    ['key' => 'sandar_longside', 'title' => 'Sandar Longside', 'scope' => 'MOVEMENT'],
+                ],
+                'fields' => [
+                    ['field_key' => 'jumlah_dipindah_sesi', 'is_active' => true, 'required' => true],
+                ],
+                'photo_slots' => [
+                    ['field_key' => 'foto_progress_bongkar', 'is_active' => true, 'required' => false],
+                ],
+            ],
+        ]);
+        // Step 2 is COMPLETED -> MUST NOT be touched
+        $originalStep2Snap = ['actions' => [['key' => 'berthing', 'title' => 'Berthing']]];
+        $this->step2->update([
+            'status'            => SessionCheckpointStatus::COMPLETED,
+            'template_snapshot' => $originalStep2Snap,
+        ]);
+
+        // Dry-run does not modify DB
+        $this->artisan('discharge-sessions:backfill-snapshots --dry-run')->assertExitCode(0);
+        $this->assertNull(collect($this->step1->fresh()->template_snapshot['actions'])->firstWhere('key', 'bongkar_mv'));
+
+        // Actual run updates Step 1 and skips COMPLETED Step 2
+        $this->artisan('discharge-sessions:backfill-snapshots')->assertExitCode(0);
+        $step1Snap = $this->step1->fresh()->template_snapshot;
+        $bongkarAction = collect($step1Snap['actions'])->firstWhere('key', 'bongkar_mv');
+        $this->assertNotNull($bongkarAction);
+        $this->assertSame('discharge_sessions', $bongkarAction['mode']);
+        $this->assertFalse($step1Snap['fields'][0]['is_active']);
+        $this->assertSame('discharge_sessions', $step1Snap['fields'][0]['replaced_by']);
+        $this->assertFalse($step1Snap['photo_slots'][0]['is_active']);
+        $this->assertSame($originalStep2Snap, $this->step2->fresh()->template_snapshot);
+
+        // Second run is idempotent
+        $this->artisan('discharge-sessions:backfill-snapshots')->assertExitCode(0);
+        $this->assertSame($step1Snap, $this->step1->fresh()->template_snapshot);
+    }
+
+    public function test_session_mode_action_validation_and_derived_status_in_report_resource(): void
+    {
+        $url1 = $this->baseUrl($this->step1, $this->tongkang1);
+
+        // Before any session: report resource shows NOT_STARTED
+        $s1 = $this->actingAs($this->picA, 'sanctum')->postJson($url1, [
+            'items' => [['packing_list_item_id' => $this->bulkItem->id, 'quantity' => 5]],
+        ])->assertStatus(201);
+        $s1Id = $s1->json('data.id');
+
+        $reportRes1 = $this->actingAs($this->picA, 'sanctum')->getJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report"
+        )->assertStatus(200);
+        $this->assertSame('IN_PROGRESS', $reportRes1->json('data.bongkar_status'));
+        $this->assertSame(1, $reportRes1->json('data.discharge_sessions_count'));
+
+        // Close + Finish Bongkar -> FINISHED
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url1}/{$s1Id}/close", ['base_version' => 1])->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url1}/finish-bongkar")->assertStatus(200);
+
+        $reportRes2 = $this->actingAs($this->picA, 'sanctum')->getJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report"
+        )->assertStatus(200);
+        $this->assertSame('FINISHED', $reportRes2->json('data.bongkar_status'));
+        $this->assertSame(1, $reportRes2->json('data.discharge_sessions_count'));
+    }
+
+    public function test_report_rejects_422_for_every_disabled_legacy_discharge_field(): void
+    {
+        CiqpRecord::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+            'status'                => 'CLEARED',
+        ]);
+
+        $disabledFields = [
+            'jumlah_dipindah_sesi'   => '10',
+            'jumlah_didischarge_sesi' => '10',
+            'packing_list_item'      => $this->bulkItem->id,
+            'status_bongkar'         => 'FINISHED',
+            'status_proses_bongkar'  => 'FINISHED',
+            'status_discharge'       => 'FINISHED',
+            'total_dipindah'         => '10',
+            'foto_progress_bongkar'  => 'https://s3/old.jpg',
+            'foto_discharge_port'    => 'https://s3/old-port.jpg',
+        ];
+
+        foreach ($disabledFields as $fieldKey => $value) {
+            $res = $this->actingAs($this->picA, 'sanctum')->postJson(
+                "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
+                [
+                    'fields' => [$fieldKey => $value],
+                ]
+            );
+            $res->assertStatus(422)
+                ->assertJsonPath('error_code', 'LEGACY_DISCHARGE_FIELDS_DISABLED')
+                ->assertJsonPath('message', 'Gunakan Sesi Bongkar; perbarui aplikasi');
+        }
+
+        $this->assertSame(0, QuantityLog::where('movement_id', $this->tongkang1->id)->count());
     }
 }

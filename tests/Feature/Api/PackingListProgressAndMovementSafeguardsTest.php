@@ -244,15 +244,13 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         $tongkang->ciqpRecord()->update(['status' => 'CLEARED']);
 
         Sanctum::actingAs($this->picStep1);
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 100],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkang->id}/report", [
-            'action_key' => 'discharge_port',
-            'fields'     => ['jumlah_didischarge_sesi' => 100],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkang->id}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
 
         // Step 3: Two trucks linked to parent Tongkang reporting 60 MT + 70 MT = 130 MT
         // 130 MT > Step 2's 100 MT -> triggers exceeds_previous_step warning (NOT rejected!)
@@ -387,10 +385,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         $mov = Movement::findOrFail($createdId);
         $mov->ciqpRecord()->update(['status' => 'CLEARED']);
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$createdId}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 100],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$createdId}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
 
         // Field worker locked -> 403
         $this->patchJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}", [
@@ -493,10 +490,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         ])->assertStatus(201)->json('data.id');
 
         Movement::findOrFail($reportedId)->ciqpRecord()->update(['status' => 'CLEARED']);
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$reportedId}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 50],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$reportedId}/discharge-progress", [
+            'quantity' => 50,
+        ])->assertStatus(201);
 
         $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$reportedId}/cancel", [
             'reason' => 'Should be rejected because report exists',

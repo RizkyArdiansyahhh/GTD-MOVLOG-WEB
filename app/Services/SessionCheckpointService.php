@@ -131,6 +131,8 @@ class SessionCheckpointService extends BaseService
         ];
 
         $actionsMap = [];
+        $sequence = (int) ($template->checkpoint?->sequence ?? 0);
+        $sessionModeActions = config('packing_list.session_mode_actions', [])[$sequence] ?? [];
 
         foreach ($fields as $field) {
             $actionKey = !empty($field->action_key)
@@ -140,11 +142,14 @@ class SessionCheckpointService extends BaseService
             if (!isset($actionsMap[$actionKey])) {
                 $actionsMap[$actionKey] = [
                     'key'           => $actionKey,
+                    'action_key'    => $actionKey,
                     'title'         => $actionTitles[$actionKey] ?? ucwords(str_replace('_', ' ', $actionKey)),
+                    'label'         => $actionTitles[$actionKey] ?? ucwords(str_replace('_', ' ', $actionKey)),
                     'scope'         => $field->scope ?? 'MOVEMENT',
                     'movement_type' => $field->movement_type,
                     'is_repeatable' => (bool) $field->is_repeatable,
                     'gate_rule'     => $field->gate_rule,
+                    'sort_order'    => (int) $field->sort_order,
                     'fields'        => [],
                     'photo_slots'   => [],
                 ];
@@ -184,8 +189,31 @@ class SessionCheckpointService extends BaseService
             }
         }
 
-        // Keep only actions that have fields or photo slots
-        $activeActions = array_values(array_filter($actionsMap, fn ($a) => !empty($a['fields']) || !empty($a['photo_slots'])));
+        // Inject configured session-mode actions (e.g. bongkar_mv / discharge_port => discharge_sessions)
+        foreach ($sessionModeActions as $actionKey => $cfg) {
+            $title = (string) ($cfg['title'] ?? $actionTitles[$actionKey] ?? ucwords(str_replace('_', ' ', $actionKey)));
+            $actionsMap[$actionKey] = [
+                'key'           => $actionKey,
+                'action_key'    => $actionKey,
+                'title'         => $title,
+                'label'         => $title,
+                'scope'         => (string) ($cfg['scope'] ?? 'MOVEMENT'),
+                'movement_type' => $cfg['movement_type'] ?? 'TONGKANG',
+                'is_repeatable' => (bool) ($cfg['is_repeatable'] ?? true),
+                'gate_rule'     => $cfg['gate_rule'] ?? null,
+                'mode'          => (string) ($cfg['mode'] ?? 'discharge_sessions'),
+                'sort_order'    => (int) ($cfg['sort_order'] ?? 99),
+                'fields'        => [],
+                'photo_slots'   => [],
+            ];
+        }
+
+        // Keep actions that have active fields/photo_slots OR an explicit session mode
+        $activeActions = array_values(array_filter(
+            $actionsMap,
+            fn ($a) => !empty($a['fields']) || !empty($a['photo_slots']) || !empty($a['mode'])
+        ));
+        usort($activeActions, fn ($a, $b) => ($a['sort_order'] ?? 999) <=> ($b['sort_order'] ?? 999));
 
         return [
             'template_id'   => $template->id,

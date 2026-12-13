@@ -144,9 +144,9 @@ class ReportTemplateRefactorWorkflowTest extends TestCase
         $this->assertContains('ciqp', $actionKeys);
         $this->assertContains('perjalanan_pbm', $actionKeys);
         $this->assertContains('sandar_longside', $actionKeys);
+        $this->assertContains('bongkar_mv', $actionKeys);
         $this->assertContains('lashing', $actionKeys);
         $this->assertContains('cast_off', $actionKeys);
-        $this->assertNotContains('bongkar_mv', $actionKeys);
 
         // Validate action metadata
         $persiapan = collect($snapshot['actions'])->firstWhere('key', 'persiapan_kapal');

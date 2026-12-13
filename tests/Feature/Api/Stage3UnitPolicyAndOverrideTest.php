@@ -413,8 +413,8 @@ class Stage3UnitPolicyAndOverrideTest extends TestCase
 
             $row['rpt.bongkar_mv'] = $this->actingAs($user, 'sanctum')
                 ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$sharedBarge->id}/report", [
-                    'action_key' => 'bongkar_mv',
-                    'fields'     => ['status_bongkar' => 'IN_PROGRESS'],
+                    'action_key' => 'sandar_longside',
+                    'fields'     => ['sandar_longside' => '2026-09-03T08:00:00Z'],
                 ])->status();
 
             $row['rpt.ciqp'] = $this->actingAs($user, 'sanctum')

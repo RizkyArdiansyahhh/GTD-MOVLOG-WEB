@@ -451,9 +451,9 @@ class DischargeProgressConsolidationAndWebFlowTest extends TestCase
         // 2. With centralized PicScopePolicy, OPERATIONAL non-primary PIC IS allowed for bongkar_mv & discharge-progress,
         //    and DENIED (403 FORBIDDEN_SCOPE) for CIQP and LASHING.
         $reportRes = $this->actingAs($this->operationalPic, 'sanctum')
-            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/report", [
-                'action_key' => 'bongkar_mv',
-                'fields'     => ['jumlah_dipindah_sesi' => 25],
+            ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/discharge-sessions", [
+                'action_key'      => 'bongkar_mv',
+                'client_event_id' => 'ds-probe-op-1',
             ]);
 
         $ciqpRes = $this->actingAs($this->operationalPic, 'sanctum')
@@ -469,7 +469,7 @@ class DischargeProgressConsolidationAndWebFlowTest extends TestCase
                 'notes'    => 'Probe by OPERATIONAL non-primary PIC',
             ]);
 
-        $this->assertSame(200, $reportRes->status(), 'Centralized PicScopePolicy allows OPERATIONAL non-primary PIC on bongkar_mv.');
+        $this->assertSame(201, $reportRes->status(), 'Centralized PicScopePolicy allows OPERATIONAL non-primary PIC on discharge-sessions.');
         $this->assertSame(403, $ciqpRes->status(), 'Centralized PicScopePolicy rejects OPERATIONAL non-primary PIC on CIQP.');
         $this->assertSame('FORBIDDEN_SCOPE', $ciqpRes->json('error_code'));
         $this->assertSame(201, $dischargeRes->status(), 'Centralized PicScopePolicy allows OPERATIONAL non-primary PIC on discharge-progress.');

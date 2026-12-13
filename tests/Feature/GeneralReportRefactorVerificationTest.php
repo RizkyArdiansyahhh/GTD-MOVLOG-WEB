@@ -267,22 +267,22 @@ class GeneralReportRefactorVerificationTest extends TestCase
     {
         Sanctum::actingAs($this->workerPicAll);
 
-        // 1. Submit movement report with both movement fields (status_bongkar) and checkpoint fields (status_ciqp)
+        // 1. Submit movement report with both movement fields (nama_tongkang) and checkpoint fields (status_ciqp)
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report", [
             'fields' => [
-                'status_bongkar' => 'FINISHED',
-                'status_ciqp'    => 'CLEARED',
+                'nama_tongkang' => 'BG Test Interceptor',
+                'status_ciqp'   => 'CLEARED',
             ],
         ]);
 
         $response->assertStatus(200);
 
-        // Movement report should have status_bongkar
+        // Movement report should have nama_tongkang
         $movementReport = Report::where('session_checkpoint_id', $this->step1->id)
             ->where('movement_id', $this->tongkang1->id)
             ->first();
         $this->assertNotNull($movementReport);
-        $this->assertEquals('FINISHED', $movementReport->reportValues()->where('field_key', 'status_bongkar')->value('value'));
+        $this->assertEquals('BG Test Interceptor', $movementReport->reportValues()->where('field_key', 'nama_tongkang')->value('value'));
         // Checkpoint field status_ciqp should NOT be in movement report
         $this->assertNull($movementReport->reportValues()->where('field_key', 'status_ciqp')->value('value'));
 

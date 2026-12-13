@@ -505,8 +505,6 @@ class ReportApiTest extends TestCase
                 'ciqp_status'          => 'CLEARED',
                 'kapasitas_tongkang'   => '5000',
                 'sandar_longside'      => '2026-09-03T08:00:00Z',
-                'status_bongkar'       => 'FINISHED',
-                'jumlah_dipindah_sesi' => '1000',
                 'satuan'               => 'Ton',
                 'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
@@ -516,6 +514,14 @@ class ReportApiTest extends TestCase
                 ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
                 ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
             ],
+        ])->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-progress", [
+            'quantity' => 1000,
+            'unit'     => 'Ton',
+        ])->assertStatus(201);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-sessions/finish-bongkar", [
+            'action_key' => 'bongkar_mv',
         ])->assertStatus(200);
 
         // 2. Complete report
@@ -544,8 +550,6 @@ class ReportApiTest extends TestCase
                 'ciqp_status'          => 'CLEARED',
                 'kapasitas_tongkang'   => '5000',
                 'sandar_longside'      => '2026-09-03T08:00:00Z',
-                'status_bongkar'       => 'FINISHED',
-                'jumlah_dipindah_sesi' => '1000',
                 'satuan'               => 'Ton',
                 'barge_cast_off'       => '2026-09-03T12:00:00Z',
             ],
@@ -555,6 +559,14 @@ class ReportApiTest extends TestCase
                 ['field_key' => 'foto_lashing_tongkang', 'photo_url' => 'https://s3/lashing.jpg'],
                 ['field_key' => 'foto_barge_cast_off', 'photo_url' => 'https://s3/castoff.jpg'],
             ],
+        ])->assertStatus(200);
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-progress", [
+            'quantity' => 1000,
+            'unit'     => 'Ton',
+        ])->assertStatus(201);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/discharge-sessions/finish-bongkar", [
+            'action_key' => 'bongkar_mv',
         ])->assertStatus(200);
 
         $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/complete")
