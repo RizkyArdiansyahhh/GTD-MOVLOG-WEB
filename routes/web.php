@@ -12,6 +12,7 @@ use App\Http\Controllers\Web\GlobalSearchController;
 use App\Http\Controllers\Web\Internal\NotificationController as InternalNotificationController;
 use App\Http\Controllers\Web\KelolaAkunController;
 use App\Http\Controllers\Web\LaporanController;
+use App\Http\Controllers\Web\MasterArmadaController;
 use App\Http\Controllers\Web\MonitoringBarangController;
 use App\Http\Controllers\Web\MonitoringCheckpointController;
 use App\Http\Controllers\Web\ProfileController;
@@ -141,6 +142,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Aliases for kelola-sesi
         Route::get('kelola-sesi', [SesiPekerjaController::class, 'index'])
             ->name('kelola-sesi');
+
+        // Master Armada (Tongkang & Truk)
+        Route::get('master-armada', [MasterArmadaController::class, 'index'])
+            ->name('master-armada.index');
+        Route::post('master-armada/barges', [MasterArmadaController::class, 'storeBarge'])
+            ->name('master-armada.barges.store');
+        Route::put('master-armada/barges/{barge}', [MasterArmadaController::class, 'updateBarge'])
+            ->name('master-armada.barges.update');
+        Route::patch('master-armada/barges/{barge}/status', [MasterArmadaController::class, 'toggleBargeStatus'])
+            ->name('master-armada.barges.toggle-status');
+        Route::post('master-armada/trucks', [MasterArmadaController::class, 'storeTruck'])
+            ->name('master-armada.trucks.store');
+        Route::put('master-armada/trucks/{truck}', [MasterArmadaController::class, 'updateTruck'])
+            ->name('master-armada.trucks.update');
+        Route::patch('master-armada/trucks/{truck}/status', [MasterArmadaController::class, 'toggleTruckStatus'])
+            ->name('master-armada.trucks.toggle-status');
     });
 
     // --- Supervisor Routes --------------------------------------------

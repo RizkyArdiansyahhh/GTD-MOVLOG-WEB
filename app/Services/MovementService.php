@@ -216,7 +216,8 @@ class MovementService extends BaseService
                 ->orderBy('line_no')
                 ->value('unit') ?? $session->unit);
 
-        // Step 3 (Trucking) requires a valid parent Tongkang from Step 1 of the SAME session
+        // Step 3 (Trucking): parent_movement_id is optional (legacy clients may still send it);
+        // validate only when explicitly provided (no auto-bind, no mandatory requirement).
         if ($sequence === 3) {
             $parentMovementId = $this->resolveAndValidateParentTongkang($session, $data['parent_movement_id'] ?? null);
         }
@@ -2221,24 +2222,19 @@ class MovementService extends BaseService
     }
 
     /**
-     * Validate that parent_movement_id belongs to Step 1 Tongkang in the SAME session.
+     * Optionally validate that a provided parent_movement_id belongs to a Step 1 Tongkang
+     * in the SAME session. Returns null when omitted/empty (trucks are no longer required
+     * to be bound to a Tongkang and are never auto-bound).
      *
      * @throws BusinessException
      */
-    private function resolveAndValidateParentTongkang(ShippingSession $session, ?string $parentMovementId): string
+    private function resolveAndValidateParentTongkang(ShippingSession $session, ?string $parentMovementId): ?string
     {
-        if (empty($parentMovementId)) {
-            // If there's only 1 Tongkang in Step 1, auto-bind as fallback
-            $step1Checkpoint = $this->findCheckpointBySequence($session, 1);
-            if ($step1Checkpoint) {
-                $step1Movements = Movement::where('session_checkpoint_id', $step1Checkpoint->id)->get();
-                if ($step1Movements->count() === 1) {
-                    return (string) $step1Movements->first()->id;
-                }
-            }
-
-            throw new BusinessException('Armada truk wajib memilih armada Tongkang asal muatan.');
+        if ($parentMovementId === null || trim($parentMovementId) === '') {
+            return null;
         }
+
+        $parentMovementId = trim($parentMovementId);
 
         $step1Checkpoint = $this->findCheckpointBySequence($session, 1);
         if (!$step1Checkpoint) {

@@ -267,22 +267,22 @@ class GeneralReportRefactorVerificationTest extends TestCase
     {
         Sanctum::actingAs($this->workerPicAll);
 
-        // 1. Submit movement report with both movement fields (status_bongkar) and checkpoint fields (status_ciqp)
+        // 1. Submit movement report with both movement fields (nama_tongkang) and checkpoint fields (status_ciqp)
         $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report", [
             'fields' => [
-                'status_bongkar' => 'FINISHED',
-                'status_ciqp'    => 'CLEARED',
+                'nama_tongkang' => 'BG Test Interceptor',
+                'status_ciqp'   => 'CLEARED',
             ],
         ]);
 
         $response->assertStatus(200);
 
-        // Movement report should have status_bongkar
+        // Movement report should have nama_tongkang
         $movementReport = Report::where('session_checkpoint_id', $this->step1->id)
             ->where('movement_id', $this->tongkang1->id)
             ->first();
         $this->assertNotNull($movementReport);
-        $this->assertEquals('FINISHED', $movementReport->reportValues()->where('field_key', 'status_bongkar')->value('value'));
+        $this->assertEquals('BG Test Interceptor', $movementReport->reportValues()->where('field_key', 'nama_tongkang')->value('value'));
         // Checkpoint field status_ciqp should NOT be in movement report
         $this->assertNull($movementReport->reportValues()->where('field_key', 'status_ciqp')->value('value'));
 
@@ -818,8 +818,17 @@ class GeneralReportRefactorVerificationTest extends TestCase
         $dbName = DB::connection()->getDatabaseName();
         $this->assertSame('lms_db_testing', $dbName, "Migration rollback test MUST ONLY execute on 'lms_db_testing'!");
 
-        // 1. Rollback the latest packing list + schema hardening + refactor + discharge_sessions migrations
-        $this->artisan('migrate:rollback', ['--step' => 10])->assertSuccessful();
+        // 1. Dynamically determine how many migrations were applied since the reports.scope refactor
+        $refactorRow = DB::table('migrations')
+            ->where('migration', '2026_10_26_000001_refactor_reports_schema_scope_and_indexes')
+            ->first();
+        $this->assertNotNull($refactorRow, 'Refactor migration record must exist in migrations table');
+
+        $stepsToRollback = DB::table('migrations')
+            ->where('id', '>=', $refactorRow->id)
+            ->count();
+
+        $this->artisan('migrate:rollback', ['--step' => $stepsToRollback])->assertSuccessful();
 
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('reports', 'scope'));
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('checkpoint_general_report_backfills'));

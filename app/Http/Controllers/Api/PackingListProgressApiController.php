@@ -53,6 +53,7 @@ class PackingListProgressApiController extends ApiController
             return $this->notFound('Sesi pengiriman tidak ditemukan.');
         }
 
+        $checkpoint = null;
         if ($checkpointId !== null) {
             $checkpoint = SessionCheckpoint::find($checkpointId);
             if (!$checkpoint || (string) $checkpoint->shipping_session_id !== (string) $session->id) {
@@ -64,7 +65,7 @@ class PackingListProgressApiController extends ApiController
             return $authError;
         }
 
-        $summary = $this->progressService->getAllocationSummary($session);
+        $summary = $this->progressService->getAllocationSummary($session, $checkpoint);
 
         return $this->success($summary, 'Allocation summary retrieved successfully.');
     }

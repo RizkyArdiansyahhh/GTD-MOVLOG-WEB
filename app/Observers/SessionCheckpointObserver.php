@@ -34,8 +34,12 @@ class SessionCheckpointObserver
             // Broadcast real-time websocket event
             broadcast(new CheckpointProgressUpdated($checkpoint, $sessionId, $customerId, $progressPercent));
 
-            // Send notification to customer users on major status change (IN_PROGRESS or COMPLETED)
-            if ($checkpoint->wasChanged('status') && $session && $session->customer) {
+            // Send notification to customer users on major status change (legacy pipeline only)
+            if (config('notifications.pipeline', 'legacy') === 'legacy'
+                && $checkpoint->wasChanged('status')
+                && $session
+                && $session->customer
+            ) {
                 $statusVal = is_object($checkpoint->status) ? ($checkpoint->status->value ?? (string) $checkpoint->status) : (string) $checkpoint->status;
                 $statusUpper = strtoupper((string) $statusVal);
 

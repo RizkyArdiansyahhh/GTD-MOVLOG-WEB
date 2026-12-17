@@ -98,6 +98,33 @@ services:
       - lms_network
 
   # ─────────────────────────────────────────
+  # Queue Worker (Notifications)
+  # ─────────────────────────────────────────
+  queue_notifications:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    platform: linux/amd64
+    container_name: lms_queue_notifications
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan queue:work redis_notifications --queue=notifications --tries=3 --max-time=3600
+    volumes:
+      - .:/var/www/html
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - lms_network
+
+  # ─────────────────────────────────────────
   # pgAdmin 4
   # ─────────────────────────────────────────
   pgadmin:
@@ -126,7 +153,9 @@ networks:
 # Volumes
 # ─────────────────────────────────────────
 volumes:
+  # JANGAN down -v (volume eksternal menyimpan data produksi lokal lms_db)
   postgres_data:
-    driver: local
+    external: true
+    name: gtd-movlog-web_postgres_data
   redis_data:
     driver: local

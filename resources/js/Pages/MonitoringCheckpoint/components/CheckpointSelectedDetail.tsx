@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -134,16 +134,16 @@ function StatusPill({
   const label = customLabel ?? statusLabel(raw);
   const cls =
     v === "done"
-      ? "bg-[#06283A]/8 text-[#06283A] border border-[#06283A]/15"
+      ? "bg-[#06283A] text-white border border-[#06283A]"
       : v === "active"
-        ? "bg-amber-50 text-amber-700 border border-amber-200/80"
-        : "bg-zinc-50 text-zinc-400 border border-zinc-200";
+        ? "bg-amber-50 text-amber-900 border border-amber-300"
+        : "bg-slate-100 text-slate-700 border border-slate-300";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] font-semibold tracking-wide ${cls}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${cls}`}
     >
       <span
-        className={`h-1.5 w-1.5 rounded-full ${v === "done" ? "bg-[#06283A]" : v === "active" ? "bg-amber-500" : "bg-zinc-300"}`}
+        className={`h-1.5 w-1.5 rounded-full ${v === "done" ? "bg-white" : v === "active" ? "bg-amber-500" : "bg-slate-500"}`}
       />
       {label}
     </span>
@@ -438,120 +438,178 @@ function SectionBody({
   onOpenLightbox,
   showHeader = false,
 }: SectionBodyProps) {
+  const [showEmpty, setShowEmpty] = useState(false);
+
   const sectionSlotKeys = new Set(section.photoSlots.map((s) => s.key));
   const sectionPhotos = photos.filter(
     (p) => p.fieldKey && sectionSlotKeys.has(p.fieldKey),
   );
 
+  const resolvedFields = section.fields.map((field) => {
+    const rawVal =
+      formValuesMap.get(field.key) ??
+      (field.key === "total_dipindah"
+        ? formValuesMap.get("jumlah_dipindah_sesi")
+        : undefined);
+    const formatted = formatFieldValue(rawVal);
+    return { field, formatted, isFilled: Boolean(formatted) };
+  });
+
+  const filledFields = resolvedFields.filter((f) => f.isFilled);
+  const emptyFields = resolvedFields.filter((f) => !f.isFilled);
+
+  const filledPhotoItems: {
+    id: string;
+    url: string;
+    caption: string;
+  }[] = [];
+  const emptyPhotoSlots: SnapshotPhotoSlot[] = [];
+
+  section.photoSlots.forEach((slot) => {
+    const slotPhotos = sectionPhotos.filter((p) => p.fieldKey === slot.key);
+    if (slotPhotos.length === 0) {
+      emptyPhotoSlots.push(slot);
+    } else {
+      slotPhotos.forEach((photo, idx) => {
+        const caption =
+          photo.caption ||
+          (slotPhotos.length > 1
+            ? `${slot.label} #${idx + 1}`
+            : slot.label);
+        filledPhotoItems.push({
+          id: String(photo.id),
+          url: photo.photoUrl,
+          caption,
+        });
+      });
+    }
+  });
+
+  const emptyCount = emptyFields.length + emptyPhotoSlots.length;
+  const filledCount = filledFields.length + filledPhotoItems.length;
+  const totalCount = section.fields.length + section.photoSlots.length;
+
   return (
-    <div className="px-4 py-3.5 space-y-3.5">
+    <div className="px-4 py-3.5 space-y-3">
       {showHeader && section.title && (
-        <div className="flex items-center justify-between border-b border-zinc-100 pb-1.5">
-          <p className="text-[11px] font-semibold text-zinc-900">
+        <div className="flex items-center justify-between gap-3">
+          <h4 className="text-xs font-bold text-[#06283A]">
             {section.title}
-          </p>
-          <span className="text-[9.5px] font-medium text-zinc-400">
-            {section.fields.length} Field · {section.photoSlots.length} Foto
-          </span>
+          </h4>
+          {totalCount > 0 && (
+            <span className="shrink-0 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 tabular-nums">
+              {filledCount} dari {totalCount} terisi
+            </span>
+          )}
         </div>
       )}
 
-      {section.fields.length > 0 && (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-          {section.fields.map((field) => {
-            const rawVal =
-              formValuesMap.get(field.key) ??
-              (field.key === "total_dipindah"
-                ? formValuesMap.get("jumlah_dipindah_sesi")
-                : undefined);
-            const formatted = formatFieldValue(rawVal);
-            const isFilled = Boolean(formatted);
-            return (
-              <div
-                key={field.key}
-                className={`rounded-lg border px-2.5 py-1.5 transition-colors ${
-                  isFilled
-                    ? "border-zinc-200/80 bg-zinc-50/40"
-                    : "border-dashed border-zinc-200 bg-white"
-                }`}
-              >
-                <span className="block text-[9.5px] font-medium uppercase tracking-wider text-zinc-400">
-                  {field.label}
-                </span>
-                <span
-                  className={`mt-0.5 block text-[11px] leading-snug ${
-                    isFilled
-                      ? "font-semibold text-zinc-900"
-                      : "font-normal text-zinc-300 italic"
-                  }`}
-                >
-                  {formatted || "Belum diisi"}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+      {/* Filled data: compact 2-column key-value grid with high contrast */}
+      {filledFields.length > 0 && (
+        <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {filledFields.map(({ field, formatted }) => (
+            <div
+              key={field.key}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2"
+            >
+              <dt className="text-[11px] font-medium text-slate-600">
+                {field.label}
+              </dt>
+              <dd className="mt-0.5 text-xs font-semibold text-slate-900 leading-snug break-words">
+                {formatted}
+              </dd>
+            </div>
+          ))}
+        </dl>
       )}
 
-      {section.photoSlots.length > 0 && (
-        <div>
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-            Dokumentasi Foto ({sectionPhotos.length}/{section.photoSlots.length}
-            )
+      {/* Uploaded photos */}
+      {filledPhotoItems.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold text-slate-700">
+            Dokumentasi Foto ({filledPhotoItems.length})
           </p>
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5">
-            {section.photoSlots.map((slot) => {
-              const slotPhotos = sectionPhotos.filter(
-                (p) => p.fieldKey === slot.key,
-              );
-              if (slotPhotos.length === 0) {
-                return (
-                  <div
-                    key={slot.key}
-                    className="flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 p-2.5 text-center aspect-square"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-zinc-300 mb-1" />
-                    <span className="line-clamp-2 text-[10px] leading-tight text-zinc-500">
-                      {slot.label}
-                    </span>
-                    <span className="mt-0.5 text-[9px] text-zinc-300 italic">
-                      Kosong
-                    </span>
-                  </div>
-                );
-              }
-              return slotPhotos.map((photo, idx) => {
-                const caption =
-                  photo.caption ||
-                  (slotPhotos.length > 1
-                    ? `${slot.label} #${idx + 1}`
-                    : slot.label);
-                return (
-                  <div
-                    key={photo.id}
-                    className="group flex flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white shadow-2xs hover:border-zinc-300 transition"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenLightbox(photo.photoUrl, caption)}
-                      className="relative aspect-square w-full overflow-hidden bg-zinc-100 cursor-pointer"
-                    >
-                      <img
-                        src={photo.photoUrl}
-                        alt={caption}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </button>
-                    <div className="px-2 py-1.5 border-t border-zinc-100 bg-zinc-50/50">
-                      <p className="line-clamp-1 text-[10px] font-medium text-zinc-600">
-                        {caption}
-                      </p>
-                    </div>
-                  </div>
-                );
-              });
-            })}
+            {filledPhotoItems.map((photo) => (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => onOpenLightbox(photo.url, photo.caption)}
+                className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition hover:border-slate-400 hover:shadow-xs cursor-pointer"
+              >
+                <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
+                  <img
+                    src={photo.url}
+                    alt={photo.caption}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                </div>
+                <div className="px-2 py-1.5 border-t border-slate-100">
+                  <p className="line-clamp-1 text-[11px] font-medium text-slate-800">
+                    {photo.caption}
+                  </p>
+                </div>
+              </button>
+            ))}
           </div>
+        </div>
+      )}
+
+      {/* Empty state if nothing filled yet */}
+      {filledFields.length === 0 && filledPhotoItems.length === 0 && (
+        <p className="text-xs text-slate-600">
+          Belum ada data atau foto yang diisi pada bagian ini.
+        </p>
+      )}
+
+      {/* Subtle collapsible toggle for unfilled items */}
+      {emptyCount > 0 && (
+        <div className="pt-0.5">
+          <button
+            type="button"
+            onClick={() => setShowEmpty((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-[#06283A] transition cursor-pointer"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                showEmpty ? "rotate-180" : ""
+              }`}
+            />
+            {showEmpty
+              ? `Sembunyikan ${emptyCount} item belum diisi`
+              : `Lihat ${emptyCount} item belum diisi`}
+          </button>
+
+          {showEmpty && (
+            <div className="mt-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 space-y-2">
+              {emptyFields.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {emptyFields.map(({ field }) => (
+                    <span
+                      key={field.key}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                      {field.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {emptyPhotoSlots.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {emptyPhotoSlots.map((slot) => (
+                    <span
+                      key={slot.key}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                    >
+                      Foto: {slot.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -592,7 +650,7 @@ function ArmadaPanel({
     sections.length > 0 || photos.length > 0 || Boolean(report);
 
   return (
-    <div className="divide-y divide-zinc-100">
+    <div className="divide-y divide-slate-100">
       {sections.map((section) => (
         <SectionBody
           key={section.key}
@@ -605,35 +663,34 @@ function ArmadaPanel({
       ))}
 
       {unmappedPhotos.length > 0 && (
-        <div className="px-4 py-3.5">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+        <div className="px-4 py-3.5 space-y-2">
+          <p className="text-[11px] font-semibold text-slate-700">
             Foto Dokumentasi Lainnya ({unmappedPhotos.length})
           </p>
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5">
             {unmappedPhotos.map((photo, idx) => {
               const caption = photo.caption || `Foto ${idx + 1}`;
               return (
-                <div
+                <button
                   key={photo.id}
-                  className="group flex flex-col overflow-hidden rounded-lg border border-zinc-200/80 bg-white shadow-2xs hover:border-zinc-300 transition"
+                  type="button"
+                  onClick={() => onOpenLightbox(photo.photoUrl, caption)}
+                  className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition hover:border-slate-400 hover:shadow-xs cursor-pointer"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onOpenLightbox(photo.photoUrl, caption)}
-                    className="relative aspect-square w-full overflow-hidden bg-zinc-100 cursor-pointer"
-                  >
+                  <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
                     <img
                       src={photo.photoUrl}
                       alt={caption}
+                      loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
-                  </button>
-                  <div className="px-2 py-1.5 border-t border-zinc-100 bg-zinc-50/50">
-                    <p className="line-clamp-1 text-[10px] font-medium text-zinc-600">
+                  </div>
+                  <div className="px-2 py-1.5 border-t border-slate-100">
+                    <p className="line-clamp-1 text-[11px] font-medium text-slate-800">
                       {caption}
                     </p>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -642,7 +699,7 @@ function ArmadaPanel({
 
       {!hasAnyData && (
         <div className="px-4 py-6 text-center">
-          <p className="text-xs text-zinc-400 italic">
+          <p className="text-xs text-slate-600">
             Belum ada laporan yang dikirim untuk tahap ini.
           </p>
         </div>
@@ -681,54 +738,47 @@ function ReportAccordionCard({
   onToggle,
   children,
 }: ReportAccordionCardProps) {
-  const contentRef = useRef<HTMLDivElement>(null);
-
   return (
     <div
       className={`overflow-hidden rounded-xl border transition-colors ${
         isOpen
-          ? "border-zinc-300/90 shadow-2xs"
-          : "border-zinc-200/80 hover:border-zinc-300"
+          ? "border-slate-300 shadow-2xs"
+          : "border-slate-200 hover:border-slate-300"
       } bg-white`}
     >
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left cursor-pointer"
+        aria-expanded={isOpen}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer"
       >
         <div className="min-w-0 flex-1">
-          <span className="block truncate text-[11.5px] font-semibold text-zinc-900">
+          <span className="block truncate text-xs font-bold text-[#06283A]">
             {label}
           </span>
           {subtitle && (
-            <span className="block text-[9.5px] text-zinc-400">{subtitle}</span>
+            <span className="mt-0.5 block text-[11px] font-medium text-slate-600">
+              {subtitle}
+            </span>
           )}
         </div>
         <StatusPill raw={statusRaw} />
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
+          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${
             isOpen ? "rotate-180" : ""
           }`}
         />
       </button>
 
-      <div
-        ref={contentRef}
-        style={{
-          maxHeight: isOpen
-            ? contentRef.current
-              ? contentRef.current.scrollHeight + "px"
-              : "9999px"
-            : "0px",
-          overflow: "hidden",
-          transition: "max-height 0.25s cubic-bezier(0.4,0,0.2,1)",
-        }}
-      >
-        <div className="border-t border-zinc-100">{children}</div>
-      </div>
+      {isOpen && <div className="border-t border-slate-200">{children}</div>}
     </div>
   );
 }
+
+type SelectedReportItem =
+  | { type: "armada"; id: string }
+  | { type: "general"; key: string }
+  | null;
 
 /* ─────────────────────────────────── main component ── */
 
@@ -742,20 +792,10 @@ export default function CheckpointSelectedDetail({
 }: CheckpointSelectedDetailProps) {
   const movements = step.movements ?? [];
 
-  const [openMovementId, setOpenMovementId] = useState<string | null>(
-    movements[0]?.id ?? null,
-  );
-  const [openGeneralSectionKey, setOpenGeneralSectionKey] = useState<
-    string | null
-  >(null);
   const [lightbox, setLightbox] = useState<{
     url: string;
     caption?: string;
   } | null>(null);
-
-  const rawStatus = (step.status ?? "pending").toLowerCase();
-  const isCompleted = rawStatus === "completed" || rawStatus === "selesai";
-  const isInProgress = rawStatus === "in_progress" || rawStatus === "aktif";
 
   const noMovements = movements.length === 0;
   const fallbackReport = step.latestReport;
@@ -772,18 +812,20 @@ export default function CheckpointSelectedDetail({
   );
 
   const hasGeneralTasks =
-    hasCheckpointScopeInSnapshot(step.templateSnapshot) ||
-    generalSections.length > 0 ||
-    Boolean(
-      fallbackReport &&
-      (fallbackValues.length > 0 ||
-        fallbackPhotos.length > 0 ||
-        Boolean(fallbackReport.description)),
-    );
+    (hasCheckpointScopeInSnapshot(step.templateSnapshot) ||
+      generalSections.length > 0 ||
+      Boolean(
+        fallbackReport &&
+          (fallbackValues.length > 0 ||
+            fallbackPhotos.length > 0 ||
+            Boolean(fallbackReport.description)),
+      )) &&
+    generalSections.length > 0;
 
-  // Reset open states when changing step; auto-open first general section that has data (or first section)
-  useEffect(() => {
-    setOpenMovementId(movements[0]?.id ?? null);
+  const getDefaultSelection = (): SelectedReportItem => {
+    if (movements.length > 0) {
+      return { type: "armada", id: movements[0].id };
+    }
     if (generalSections.length > 0) {
       const firstFilled = generalSections.find((sec) => {
         const { filledCount } = resolveSectionStatus(
@@ -793,11 +835,40 @@ export default function CheckpointSelectedDetail({
         );
         return filledCount > 0;
       });
-      setOpenGeneralSectionKey((firstFilled ?? generalSections[0]).key);
-    } else {
-      setOpenGeneralSectionKey(null);
+      return { type: "general", key: (firstFilled ?? generalSections[0]).key };
     }
+    return null;
+  };
+
+  const [selectedItem, setSelectedItem] =
+    useState<SelectedReportItem>(getDefaultSelection);
+
+  // Sync default selection when switching step
+  useEffect(() => {
+    setSelectedItem(getDefaultSelection());
   }, [step.checkpointId]);
+
+  // Close lightbox on Escape key
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightbox(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightbox]);
+
+  const activeMovement =
+    selectedItem?.type === "armada"
+      ? (movements.find((m) => m.id === selectedItem.id) ?? movements[0] ?? null)
+      : null;
+
+  const activeGeneralSection =
+    selectedItem?.type === "general"
+      ? (generalSections.find((s) => s.key === selectedItem.key) ??
+          generalSections[0] ??
+          null)
+      : null;
 
   const handleDownload = async (url: string, caption?: string) => {
     try {
@@ -815,32 +886,36 @@ export default function CheckpointSelectedDetail({
     }
   };
 
+  const armadaLabel = step.order <= 2 ? "Tongkang" : "Truk";
+  const hasAnyListItems = movements.length > 0 || hasGeneralTasks;
+
   return (
-    <div className="rounded-xl border border-zinc-200/80 bg-white shadow-2xs overflow-hidden">
-      {/* ── Step header ── */}
-      <div className="flex flex-col gap-2.5 border-b border-zinc-100 bg-zinc-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+    <div className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+      {/* ── Clean Compact Step Header ── */}
+      <div className="flex flex-col gap-2.5 border-b border-slate-200 bg-slate-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
-            <span className="text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400">
+            <span className="text-[11px] font-semibold text-slate-600">
               Tahap {step.order} dari {totalSteps}
             </span>
             <StatusPill raw={step.status} />
           </div>
-          <h2 className="text-xs font-semibold text-zinc-900 leading-tight">
+          <h2 className="text-sm font-bold text-[#06283A] leading-snug">
             {step.title}
           </h2>
         </div>
 
-        {/* Prev / Next */}
-        <div className="flex items-center gap-1.5">
+        {/* Compact Prev / Next */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             disabled={!hasPrev}
             onClick={onPrevStep}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+            aria-label="Tahap sebelumnya"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
               hasPrev
-                ? "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-                : "border-zinc-100 bg-zinc-50 text-zinc-300 cursor-not-allowed"
+                ? "border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer"
+                : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
             }`}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
@@ -850,10 +925,11 @@ export default function CheckpointSelectedDetail({
             type="button"
             disabled={!hasNext}
             onClick={onNextStep}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+            aria-label="Tahap berikutnya"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
               hasNext
-                ? "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-                : "border-zinc-100 bg-zinc-50 text-zinc-300 cursor-not-allowed"
+                ? "border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer"
+                : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
             }`}
           >
             Berikutnya
@@ -862,142 +938,214 @@ export default function CheckpointSelectedDetail({
         </div>
       </div>
 
-      {/* ── Body ── */}
-      <div className="p-4 space-y-4">
-        {/* Laporan Umum Tahap — terpisah per laporan (bukan digabung) */}
-        {hasGeneralTasks && generalSections.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                Laporan Umum Tahap ({generalSections.length})
-              </p>
-            </div>
-            <div className="space-y-2">
-              {generalSections.map((section) => {
-                const { statusRaw, filledCount, totalCount } =
-                  resolveSectionStatus(
-                    section,
-                    fallbackValuesMap,
-                    fallbackPhotos,
-                  );
-                const isOpen = openGeneralSectionKey === section.key;
-                return (
-                  <ReportAccordionCard
-                    key={section.key}
-                    label={section.title ?? "Laporan Umum"}
-                    subtitle={`${filledCount}/${totalCount} item terisi`}
-                    statusRaw={statusRaw}
-                    isOpen={isOpen}
-                    onToggle={() =>
-                      setOpenGeneralSectionKey(isOpen ? null : section.key)
-                    }
-                  >
-                    <SectionBody
-                      section={section}
-                      formValuesMap={fallbackValuesMap}
-                      photos={fallbackPhotos}
-                      onOpenLightbox={(url, caption) =>
-                        setLightbox({ url, caption })
-                      }
-                    />
-                  </ReportAccordionCard>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Case A: multi-armada → accordion per armada */}
-        {movements.length > 1 && (
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-zinc-100">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                Laporan Armada ({movements.length} Armada)
-              </p>
-              <div className="flex flex-wrap gap-1">
-                {movements.map((m, idx) => {
-                  const isSelected = openMovementId === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setOpenMovementId(m.id)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer border ${
-                        isSelected
-                          ? "bg-[#06283A] text-white border-[#06283A]"
-                          : "bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100"
-                      }`}
-                    >
-                      {m.name || `Armada ${idx + 1}`}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="space-y-2">
-              {movements.map((m) => {
-                const isOpen = openMovementId === m.id;
-                const mReport = m.report;
-                const mPhotos = mReport?.photos ?? [];
-
-                return (
-                  <ReportAccordionCard
-                    key={m.id}
-                    label={m.name}
-                    statusRaw={m.status}
-                    isOpen={isOpen}
-                    onToggle={() => setOpenMovementId(isOpen ? null : m.id)}
-                  >
-                    <ArmadaPanel
-                      step={step}
-                      scope="MOVEMENT"
-                      report={mReport}
-                      photos={mPhotos}
-                      onOpenLightbox={(url, caption) =>
-                        setLightbox({ url, caption })
-                      }
-                    />
-                    {m.dischargeSessions && (
-                      <DischargeSessionList
-                        data={m.dischargeSessions}
-                        onOpenLightbox={(url, caption) =>
-                          setLightbox({ url, caption })
+      {/* ── Master–Detail Split: Kiri = Daftar, Kanan = Detail Laporan Terpilih ── */}
+      {hasAnyListItems ? (
+        <div className="grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)] items-stretch">
+          {/* PANEL KIRI: Daftar Armada & Laporan Umum */}
+          <nav
+            aria-label="Daftar laporan tahap"
+            className="border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50/40 p-3 space-y-4"
+          >
+            {movements.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="px-2 text-[10.5px] font-bold uppercase tracking-wider text-slate-600">
+                  Armada {armadaLabel} ({movements.length})
+                </p>
+                <div className="space-y-1">
+                  {movements.map((m, idx) => {
+                    const isSelected = activeMovement?.id === m.id;
+                    const v = statusVariant(m.status);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedItem({ type: "armada", id: m.id })
                         }
-                      />
-                    )}
-                  </ReportAccordionCard>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                        className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left transition cursor-pointer border ${
+                          isSelected
+                            ? "bg-[#06283A] text-white border-[#06283A] shadow-2xs"
+                            : "bg-white text-slate-900 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`truncate text-xs font-semibold ${
+                              isSelected ? "text-white" : "text-slate-900"
+                            }`}
+                          >
+                            {m.name || `Armada ${idx + 1}`}
+                          </p>
+                          <p
+                            className={`mt-0.5 text-[10.5px] font-medium ${
+                              isSelected ? "text-slate-200" : "text-slate-600"
+                            }`}
+                          >
+                            {statusLabel(m.status)}
+                          </p>
+                        </div>
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            isSelected
+                              ? "bg-white"
+                              : v === "done"
+                                ? "bg-[#06283A]"
+                                : v === "active"
+                                  ? "bg-amber-500"
+                                  : "bg-slate-400"
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-        {/* Case B: single armada → tampil langsung terpisah per sub-laporan */}
-        {movements.length === 1 && (
-          <div className="space-y-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-              Laporan Armada · {movements[0].name}
-            </p>
-            <div className="rounded-xl border border-zinc-200/80 bg-white overflow-hidden">
-              <ArmadaPanel
-                step={step}
-                scope="MOVEMENT"
-                report={movements[0].report}
-                photos={movements[0].report?.photos ?? []}
-                onOpenLightbox={(url, caption) => setLightbox({ url, caption })}
-              />
-              {movements[0].dischargeSessions && (
-                <DischargeSessionList
-                  data={movements[0].dischargeSessions}
-                  onOpenLightbox={(url, caption) => setLightbox({ url, caption })}
+            {hasGeneralTasks && (
+              <div className="space-y-1.5">
+                <p className="px-2 text-[10.5px] font-bold uppercase tracking-wider text-slate-600">
+                  Laporan Umum ({generalSections.length})
+                </p>
+                <div className="space-y-1">
+                  {generalSections.map((section) => {
+                    const isSelected = activeGeneralSection?.key === section.key;
+                    const { statusRaw, filledCount, totalCount } =
+                      resolveSectionStatus(
+                        section,
+                        fallbackValuesMap,
+                        fallbackPhotos,
+                      );
+                    const v = statusVariant(statusRaw);
+                    return (
+                      <button
+                        key={section.key}
+                        type="button"
+                        onClick={() =>
+                          setSelectedItem({
+                            type: "general",
+                            key: section.key,
+                          })
+                        }
+                        className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left transition cursor-pointer border ${
+                          isSelected
+                            ? "bg-[#06283A] text-white border-[#06283A] shadow-2xs"
+                            : "bg-white text-slate-900 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`truncate text-xs font-semibold ${
+                              isSelected ? "text-white" : "text-slate-900"
+                            }`}
+                          >
+                            {section.title ?? "Laporan Umum"}
+                          </p>
+                          <p
+                            className={`mt-0.5 text-[10.5px] font-medium tabular-nums ${
+                              isSelected ? "text-slate-200" : "text-slate-600"
+                            }`}
+                          >
+                            {filledCount} dari {totalCount} terisi
+                          </p>
+                        </div>
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            isSelected
+                              ? "bg-white"
+                              : v === "done"
+                                ? "bg-[#06283A]"
+                                : v === "active"
+                                  ? "bg-amber-500"
+                                  : "bg-slate-400"
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </nav>
+
+          {/* PANEL KANAN: Detail Laporan Terpilih */}
+          <div className="min-w-0 bg-white">
+            {activeMovement && (
+              <div>
+                <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-slate-600">
+                      Armada {armadaLabel}
+                    </p>
+                    <h3 className="truncate text-sm font-bold text-[#06283A]">
+                      {activeMovement.name}
+                    </h3>
+                  </div>
+                  <StatusPill raw={activeMovement.status} />
+                </div>
+
+                {activeMovement.dischargeSessions && (
+                  <div className="border-b border-slate-200">
+                    <DischargeSessionList
+                      data={activeMovement.dischargeSessions}
+                      onOpenLightbox={(url, caption) =>
+                        setLightbox({ url, caption })
+                      }
+                    />
+                  </div>
+                )}
+
+                <ArmadaPanel
+                  step={step}
+                  scope="MOVEMENT"
+                  report={activeMovement.report}
+                  photos={activeMovement.report?.photos ?? []}
+                  onOpenLightbox={(url, caption) =>
+                    setLightbox({ url, caption })
+                  }
                 />
-              )}
-            </div>
-          </div>
-        )}
+              </div>
+            )}
 
-        {/* Case C: tidak ada movement & tidak ada task umum → fallback */}
-        {noMovements && !hasGeneralTasks && (
+            {activeGeneralSection && (
+              <div>
+                {(() => {
+                  const { statusRaw, filledCount, totalCount } =
+                    resolveSectionStatus(
+                      activeGeneralSection,
+                      fallbackValuesMap,
+                      fallbackPhotos,
+                    );
+                  return (
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-medium text-slate-600">
+                          Laporan Umum · {filledCount} dari {totalCount} terisi
+                        </p>
+                        <h3 className="truncate text-sm font-bold text-[#06283A]">
+                          {activeGeneralSection.title ?? "Laporan Umum"}
+                        </h3>
+                      </div>
+                      <StatusPill raw={statusRaw} />
+                    </div>
+                  );
+                })()}
+
+                <SectionBody
+                  section={activeGeneralSection}
+                  formValuesMap={fallbackValuesMap}
+                  photos={fallbackPhotos}
+                  onOpenLightbox={(url, caption) =>
+                    setLightbox({ url, caption })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        noMovements &&
+        !hasGeneralTasks && (
           <ArmadaPanel
             step={step}
             scope="CHECKPOINT"
@@ -1005,48 +1153,50 @@ export default function CheckpointSelectedDetail({
             photos={fallbackPhotos}
             onOpenLightbox={(url, caption) => setLightbox({ url, caption })}
           />
-        )}
-      </div>
+        )
+      )}
 
       {/* ── Lightbox modal ── */}
       {lightbox && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-label={lightbox.caption ?? "Foto Dokumentasi"}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
           onClick={() => setLightbox(null)}
         >
           <div
-            className="relative w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-2xl"
+            className="relative w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5">
-              <p className="text-xs font-semibold text-zinc-900">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+              <p className="text-sm font-semibold text-slate-900">
                 {lightbox.caption ?? "Foto Dokumentasi"}
               </p>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleDownload(lightbox.url, lightbox.caption)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Unduh
                 </button>
                 <button
                   type="button"
+                  aria-label="Tutup pratinjau"
                   onClick={() => setLightbox(null)}
-                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 transition cursor-pointer"
+                  className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
-            <div className="flex max-h-[65vh] items-center justify-center bg-zinc-950 p-3">
+            <div className="flex max-h-[75vh] items-center justify-center bg-slate-950 p-4">
               <img
                 src={lightbox.url}
                 alt={lightbox.caption ?? "Foto"}
-                className="max-h-[62vh] w-auto object-contain rounded-lg"
+                className="max-h-[70vh] w-auto object-contain rounded-xl"
               />
             </div>
           </div>

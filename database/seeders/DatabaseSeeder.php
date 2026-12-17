@@ -31,11 +31,7 @@ class DatabaseSeeder extends Seeder
             MasterDataSeeder::class,
             ShippingSessionSeeder::class,
             SessionCheckpointSeeder::class,
-            MovementSeeder::class,
             DocumentSeeder::class,
-            ReportSeeder::class,
-            ReportValueSeeder::class,
-            ReportPhotoSeeder::class,
         ]);
 
         $this->command->info('✅ Database seeding completed!');

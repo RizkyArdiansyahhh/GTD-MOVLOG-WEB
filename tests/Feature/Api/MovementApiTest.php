@@ -590,6 +590,138 @@ class MovementApiTest extends TestCase
             ]);
     }
 
+    public function test_step3_truck_without_parent_succeeds_even_with_multiple_tongkangs(): void
+    {
+        $barge2 = \App\Models\Barge::create([
+            'name'         => 'BG Extra 02',
+            'capacity_ton' => 3000,
+            'status'       => 'active',
+        ]);
+
+        $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Alpha'],
+            $this->superAdmin->id
+        );
+        $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $barge2->id, 'movement_name' => 'Tongkang Beta'],
+            $this->superAdmin->id
+        );
+
+        Sanctum::actingAs($this->workerPicStep3);
+
+        $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements", [
+            'truck_id'      => $this->defaultTruck->id,
+            'movement_name' => 'Truk Bebas Tanpa Induk',
+        ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('data.movement_name', 'Truk Bebas Tanpa Induk')
+            ->assertJsonPath('data.parent_movement_id', null);
+    }
+
+    public function test_step3_truck_omitting_parent_does_not_auto_bind_when_single_tongkang_exists(): void
+    {
+        $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Tunggal'],
+            $this->superAdmin->id
+        );
+
+        Sanctum::actingAs($this->workerPicStep3);
+
+        $response = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements", [
+            'truck_id'      => $this->defaultTruck->id,
+            'movement_name' => 'Truk Tanpa Auto Bind',
+        ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('data.movement_name', 'Truk Tanpa Auto Bind')
+            ->assertJsonPath('data.parent_movement_id', null);
+
+        $this->assertDatabaseHas('movements', [
+            'movement_name'      => 'Truk Tanpa Auto Bind',
+            'parent_movement_id' => null,
+        ]);
+    }
+
+    public function test_legacy_truck_with_parent_still_returns_parent_in_movement_list(): void
+    {
+        $tongkang = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->defaultBarge->id, 'movement_name' => 'Tongkang Legacy'],
+            $this->superAdmin->id
+        );
+
+        $truck = $this->movementService->createMovement(
+            $this->session,
+            $this->step3,
+            [
+                'truck_id'           => $this->defaultTruck->id,
+                'movement_name'      => 'Truk Legacy Terikat',
+                'parent_movement_id' => $tongkang->id,
+            ],
+            $this->superAdmin->id
+        );
+
+        Sanctum::actingAs($this->workerPicStep3);
+
+        $response = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements");
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.0.id', (string) $truck->id)
+            ->assertJsonPath('data.0.parent_movement_id', (string) $tongkang->id)
+            ->assertJsonPath('data.0.parent_name', 'Tongkang Legacy');
+    }
+
+    public function test_step3_parent_non_tongkang_and_other_session_truck_rejected_422(): void
+    {
+        // 1. Non-tongkang ID (e.g., checkpoint ID instead of a Step 1 Tongkang movement) -> 422
+        Sanctum::actingAs($this->workerPicStep3);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements", [
+            'truck_id'           => $this->defaultTruck->id,
+            'movement_name'      => 'Truk Induk Bukan Tongkang',
+            'parent_movement_id' => (string) $this->step1->id,
+        ])->assertStatus(422)
+            ->assertJsonPath('error_code', 'BUSINESS_RULE_VIOLATION');
+
+        // 2. Truck owned by another session used as parent -> 422
+        $otherSession = ShippingSession::create([
+            'customer_id'    => $this->customer->id,
+            'created_by'     => $this->superAdmin->id,
+            'assignment_no'  => 'TRK-OTHER-TRUCK-PARENT',
+            'cargo_name'     => 'Excavator',
+            'total_quantity' => 2,
+            'unit'           => 'Unit',
+            'status'         => ShippingSessionStatus::IN_TRANSIT,
+        ]);
+        app(SessionCheckpointService::class)->createCheckpointsForSession($otherSession, [
+            'pic_user_id' => $this->superAdmin->id,
+        ]);
+        $otherStep3 = SessionCheckpoint::where('shipping_session_id', $otherSession->id)
+            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 3))
+            ->firstOrFail();
+
+        $otherTruck = $this->movementService->createMovement(
+            $otherSession,
+            $otherStep3,
+            ['truck_id' => $this->defaultTruck->id, 'movement_name' => 'Truk Sesi Lain'],
+            $this->superAdmin->id
+        );
+
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements", [
+            'truck_id'           => $this->defaultTruck->id,
+            'movement_name'      => 'Truk Induk Truk Sesi Lain',
+            'parent_movement_id' => (string) $otherTruck->id,
+        ])->assertStatus(422)
+            ->assertJsonPath('error_code', 'BUSINESS_RULE_VIOLATION');
+    }
+
     public function test_duplicate_movement_name_rejected(): void
     {
         $this->movementService->createMovement(

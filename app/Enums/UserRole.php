@@ -39,4 +39,22 @@ enum UserRole: string
     {
         return array_column(self::cases(), 'value');
     }
+
+    /**
+     * Canonical list of role names authorized to assign PICs (shared with authorizeSuperAdmin).
+     *
+     * @return list<string>
+     */
+    public static function picAssignerRoles(): array
+    {
+        return [
+            self::SuperAdmin->value,
+            'super-admin',
+            'Super Admin',
+            'Super-Admin',
+            self::Staff->value,
+            'staff',
+            'Staff',
+        ];
+    }
 }

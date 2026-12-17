@@ -93,10 +93,19 @@ class CheckpointApiController extends ApiController
         }
 
         // ─── Authorization Check ──────────────────────────────────────────
-        // Allowed ONLY for super-admin or primary/lead field-worker PIC of this checkpoint
-        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
+        // Normal complete: super-admin or primary/lead field-worker PIC of this checkpoint.
+        // Force complete with reason: super-admin or supervisor ONLY.
+        $forceComplete = $request->boolean('force_complete', false);
+        $forceReason = is_string($request->input('reason')) ? trim((string) $request->input('reason')) : null;
 
-        if ($isSuperAdmin) {
+        $isSuperAdmin = $user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole('super-admin');
+        $isSupervisor = $user->hasRole(UserRole::Supervisor->value) || $user->hasRole('supervisor');
+
+        if ($forceComplete) {
+            if (!$isSuperAdmin && !$isSupervisor) {
+                return $this->forbidden('Hanya super-admin atau supervisor yang dapat menutup tahap secara manual dengan alasan.');
+            }
+        } elseif ($isSuperAdmin) {
             // Authorized
         } elseif ($user->hasRole(UserRole::FieldWorker->value) || $user->hasRole('field-worker')) {
             $isLeadPic = (string) $checkpoint->pic_user_id === (string) $user->id
@@ -108,7 +117,12 @@ class CheckpointApiController extends ApiController
             return $this->forbidden('Anda tidak memiliki wewenang untuk menyelesaikan tahap checkpoint ini.');
         }
 
-        $this->sessionCheckpointService->completeCheckpoint($checkpoint);
+        $this->sessionCheckpointService->completeCheckpoint(
+            $checkpoint,
+            $user,
+            $forceComplete,
+            $forceReason
+        );
 
         return $this->success(
             new CheckpointResource($checkpoint->fresh(['checkpoint', 'picUser', 'pics.user'])),

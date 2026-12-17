@@ -354,17 +354,40 @@ class PackingListProgressService
             ->orderBy('line_no')
             ->get();
 
-        // Non-void quantity sums at current checkpoint per packing_list_item_id
+        // Finalized quantity sums at current checkpoint per packing_list_item_id
+        // Only counts non-session logs OR logs belonging to CLOSED (non-voided) discharge sessions.
+        $finalizedFilter = static function ($q): void {
+            $q->whereNull('discharge_session_id')
+                ->orWhereHas('dischargeSession', static function ($sq): void {
+                    $sq->where('status', 'CLOSED')->whereNull('voided_at');
+                });
+        };
+
         $doneByItem = QuantityLog::where('shipping_session_id', $session->id)
             ->where('session_checkpoint_id', $checkpoint->id)
             ->whereNull('voided_at')
             ->whereNotNull('packing_list_item_id')
+            ->where($finalizedFilter)
             ->select('packing_list_item_id', DB::raw('SUM(quantity) as total_done'))
             ->groupBy('packing_list_item_id')
             ->pluck('total_done', 'packing_list_item_id')
             ->map(fn ($v) => (float) $v);
 
-        // Previous step cumulative done per item (when sequence > 1)
+        // In-progress quantity sums from OPEN (unclosed) discharge sessions.
+        // Used to reserve capacity so concurrent PICs cannot over-allocate before sessions close.
+        $inProgressByItem = QuantityLog::where('shipping_session_id', $session->id)
+            ->where('session_checkpoint_id', $checkpoint->id)
+            ->whereNull('voided_at')
+            ->whereNotNull('packing_list_item_id')
+            ->whereHas('dischargeSession', static function ($sq): void {
+                $sq->where('status', 'OPEN')->whereNull('voided_at');
+            })
+            ->select('packing_list_item_id', DB::raw('SUM(quantity) as total_in_progress'))
+            ->groupBy('packing_list_item_id')
+            ->pluck('total_in_progress', 'packing_list_item_id')
+            ->map(fn ($v) => (float) $v);
+
+        // Previous step cumulative finalized done per item (when sequence > 1)
         $prevDoneByItem = collect();
         if ($sequence > 1) {
             $prevCheckpoint = SessionCheckpoint::where('shipping_session_id', $session->id)
@@ -376,6 +399,7 @@ class PackingListProgressService
                     ->where('session_checkpoint_id', $prevCheckpoint->id)
                     ->whereNull('voided_at')
                     ->whereNotNull('packing_list_item_id')
+                    ->where($finalizedFilter)
                     ->select('packing_list_item_id', DB::raw('SUM(quantity) as total_done'))
                     ->groupBy('packing_list_item_id')
                     ->pluck('total_done', 'packing_list_item_id')
@@ -390,7 +414,9 @@ class PackingListProgressService
         foreach ($items as $item) {
             $total = (float) $item->total_quantity;
             $done = (float) ($doneByItem->get($item->id) ?? 0.0);
+            $inProgress = (float) ($inProgressByItem->get($item->id) ?? 0.0);
             $remaining = max($total - $done, 0.0);
+            $available = max($total - ($done + $inProgress), 0.0);
             $percent = $total > 0 ? round(($done / $total) * 100.0, 2) : 0.0;
             $isOver100 = $percent > 100.0;
             $isWithinTolerance = $percent >= (100.0 - $tolerance) && !$isOver100;
@@ -436,7 +462,9 @@ class PackingListProgressService
                 'is_active'             => (bool) $item->is_active,
                 'total_quantity'        => round($total, 3),
                 'done_quantity'         => round($done, 3),
+                'in_progress_quantity'  => round($inProgress, 3),
                 'remaining_quantity'    => round($remaining, 3),
+                'available_quantity'    => round($available, 3),
                 'percentage'            => $percent,
                 'is_over_100'           => $isOver100,
                 'is_within_tolerance'   => $isWithinTolerance,
@@ -461,6 +489,7 @@ class PackingListProgressService
                     ->where('session_checkpoint_id', $checkpoint->id)
                     ->whereNull('voided_at')
                     ->whereNull('packing_list_item_id')
+                    ->where($finalizedFilter)
                     ->sum('quantity');
 
                 if ($unlinkedDone <= 0) {
@@ -551,54 +580,166 @@ class PackingListProgressService
     }
 
     /**
-     * Allocation summary for Step 1 Tongkang (and session overview) used by Add Armada form (Decision 7a).
+     * Allocation summary for Add Armada form (Decision 7a).
+     * When checkpoint is Step 3/4, compares against Step 3 truck allocations (NOT Step 1 Tongkang);
+     * never sums allocations across different units (returns allocated_by_unit for mixed-unit sessions),
+     * and computes remaining_to_load per item (= Step 2 discharged - Step 3 loaded; falls back to total_quantity if Step 2 is empty).
      */
-    public function getAllocationSummary(ShippingSession $session): array
+    public function getAllocationSummary(ShippingSession $session, ?SessionCheckpoint $checkpoint = null): array
     {
         $activeItems = PackingListItem::where('shipping_session_id', $session->id)
             ->where('is_active', true)
             ->orderBy('line_no')
             ->get();
 
-        $distinctUnits = $activeItems
-            ->map(fn ($i) => strtoupper(trim((string) $i->unit)))
+        $distinctNormUnits = $activeItems
+            ->map(fn ($i) => $this->normalizeUnit($i->unit) ?? strtoupper(trim((string) $i->unit)))
             ->unique()
             ->values();
 
-        $isSingleUnit = $distinctUnits->count() === 1;
+        $isMixedUnit = $distinctNormUnits->count() > 1;
+        $isSingleUnit = $distinctNormUnits->count() === 1;
         $primaryUnit = $activeItems->first()?->unit ?? ($session->unit ?: 'UNIT');
-        $totalPackingList = $isSingleUnit
-            ? (float) $activeItems->sum('total_quantity')
-            : (float) ($activeItems->isNotEmpty() ? $activeItems->sum('total_quantity') : ($session->total_quantity ?? 0));
+        $primaryNormUnit = $this->normalizeUnit($primaryUnit) ?? strtoupper(trim((string) $primaryUnit));
 
-        // Sum allocated_quantity across non-CANCELLED Tongkang/transfer movements in this session
-        $step1CheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)
-            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 1))
+        $targetSequence = 1;
+        if ($checkpoint !== null) {
+            $checkpoint->loadMissing('checkpoint');
+            $seq = (int) ($checkpoint->checkpoint?->sequence ?? 1);
+            $targetSequence = $seq >= 3 ? 3 : 1;
+        }
+
+        // Sum non-CANCELLED movements on the target stage grouped by canonical unit (NEVER sum across different units)
+        $targetCheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)
+            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', $targetSequence))
             ->pluck('id');
 
-        $allocatedTotal = (float) Movement::whereIn('session_checkpoint_id', $step1CheckpointIds)
+        $targetMovements = Movement::whereIn('session_checkpoint_id', $targetCheckpointIds)
             ->where('status', '!=', MovementStatus::CANCELLED->value)
             ->whereNotNull('allocated_quantity')
-            ->sum('allocated_quantity');
+            ->get();
 
-        $remainingUnallocated = max($totalPackingList - $allocatedTotal, 0.0);
+        $allocatedByNormUnit = [];
+        foreach ($targetMovements as $mov) {
+            $movUnitRaw = ($mov->allocated_unit !== null && trim((string) $mov->allocated_unit) !== '')
+                ? trim((string) $mov->allocated_unit)
+                : $primaryUnit;
+            $movNormUnit = $this->normalizeUnit($movUnitRaw) ?? strtoupper($movUnitRaw);
+            if (!isset($allocatedByNormUnit[$movNormUnit])) {
+                $allocatedByNormUnit[$movNormUnit] = [
+                    'unit'     => $movUnitRaw,
+                    'quantity' => 0.0,
+                ];
+            }
+            $allocatedByNormUnit[$movNormUnit]['quantity'] += (float) $mov->allocated_quantity;
+        }
+
+        // Group packing list totals per canonical unit
+        $plannedByNormUnit = [];
+        foreach ($activeItems as $item) {
+            $itemUnitRaw = trim((string) $item->unit);
+            $itemNormUnit = $this->normalizeUnit($itemUnitRaw) ?? strtoupper($itemUnitRaw);
+            if (!isset($plannedByNormUnit[$itemNormUnit])) {
+                $plannedByNormUnit[$itemNormUnit] = [
+                    'unit'     => $itemUnitRaw,
+                    'quantity' => 0.0,
+                ];
+            }
+            $plannedByNormUnit[$itemNormUnit]['quantity'] += (float) $item->total_quantity;
+        }
+
+        $allNormUnits = collect(array_keys($plannedByNormUnit))
+            ->merge(array_keys($allocatedByNormUnit))
+            ->unique()
+            ->values();
+
+        $allocatedByUnitList = $allNormUnits->map(function (string $normUnit) use ($plannedByNormUnit, $allocatedByNormUnit) {
+            $unitLabel = $plannedByNormUnit[$normUnit]['unit'] ?? $allocatedByNormUnit[$normUnit]['unit'] ?? $normUnit;
+            $planned = (float) ($plannedByNormUnit[$normUnit]['quantity'] ?? 0.0);
+            $allocated = (float) ($allocatedByNormUnit[$normUnit]['quantity'] ?? 0.0);
+            return [
+                'unit'                  => $unitLabel,
+                'normalized_unit'       => $normUnit,
+                'total_packing_list'    => round($planned, 3),
+                'allocated_quantity'    => round($allocated, 3),
+                'remaining_unallocated' => round(max($planned - $allocated, 0.0), 3),
+            ];
+        })->values()->all();
+
+        // Step 2 discharged & Step 3 loaded quantities per item (non-void quantity_logs) for remaining_to_load
+        $step2CheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)
+            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 2))
+            ->pluck('id');
+        $step3CheckpointIds = SessionCheckpoint::where('shipping_session_id', $session->id)
+            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 3))
+            ->pluck('id');
+
+        $step2ByItem = QuantityLog::where('shipping_session_id', $session->id)
+            ->whereIn('session_checkpoint_id', $step2CheckpointIds)
+            ->whereNotNull('packing_list_item_id')
+            ->whereNull('voided_at')
+            ->selectRaw('packing_list_item_id, SUM(quantity) as total_qty')
+            ->groupBy('packing_list_item_id')
+            ->pluck('total_qty', 'packing_list_item_id');
+
+        $step3ByItem = QuantityLog::where('shipping_session_id', $session->id)
+            ->whereIn('session_checkpoint_id', $step3CheckpointIds)
+            ->whereNotNull('packing_list_item_id')
+            ->whereNull('voided_at')
+            ->selectRaw('packing_list_item_id, SUM(quantity) as total_qty')
+            ->groupBy('packing_list_item_id')
+            ->pluck('total_qty', 'packing_list_item_id');
+
+        $itemsPayload = $activeItems->map(function ($i) use ($step2ByItem, $step3ByItem) {
+            $id = (string) $i->id;
+            $planned = (float) $i->total_quantity;
+            $step2Discharged = (float) ($step2ByItem[$id] ?? 0.0);
+            $step3Loaded = (float) ($step3ByItem[$id] ?? 0.0);
+            $baseToLoad = $step2Discharged > 0.0 ? $step2Discharged : $planned;
+            $remainingToLoad = max($baseToLoad - $step3Loaded, 0.0);
+
+            return [
+                'id'                => $id,
+                'line_no'           => (int) $i->line_no,
+                'item_name'         => $i->item_name,
+                'total_quantity'    => round($planned, 3),
+                'unit'              => $i->unit,
+                'measure_type'      => $i->measure_type,
+                'step2_discharged'  => round($step2Discharged, 3),
+                'step3_loaded'      => round($step3Loaded, 3),
+                'remaining_to_load' => round($remainingToLoad, 3),
+            ];
+        })->values()->all();
+
+        // Scalar totals ONLY when single-unit (or no packing list items); null when mixed-unit to prevent cross-unit sums
+        if ($isMixedUnit) {
+            $totalPackingList = null;
+            $allocatedTotal = null;
+            $remainingUnallocated = null;
+            $totalRemainingToLoad = null;
+        } else {
+            $totalPackingList = $isSingleUnit
+                ? round((float) $activeItems->sum('total_quantity'), 3)
+                : round((float) ($session->total_quantity ?? 0), 3);
+            $allocatedTotal = round((float) ($allocatedByNormUnit[$primaryNormUnit]['quantity'] ?? 0.0), 3);
+            $remainingUnallocated = round(max($totalPackingList - $allocatedTotal, 0.0), 3);
+            $totalRemainingToLoad = $isSingleUnit
+                ? round((float) collect($itemsPayload)->sum('remaining_to_load'), 3)
+                : $remainingUnallocated;
+        }
 
         return [
-            'session_id'            => (string) $session->id,
-            'cargo_type'            => $session->cargo_type ?? PackingListItem::MEASURE_COUNT,
-            'unit'                  => $primaryUnit,
-            'is_mixed_unit'         => !$isSingleUnit && $distinctUnits->count() > 1,
-            'total_packing_list'    => round($totalPackingList, 3),
-            'allocated_quantity'    => round($allocatedTotal, 3),
-            'remaining_unallocated' => round($remainingUnallocated, 3),
-            'items'                 => $activeItems->map(fn ($i) => [
-                'id'             => (string) $i->id,
-                'line_no'        => (int) $i->line_no,
-                'item_name'      => $i->item_name,
-                'total_quantity' => round((float) $i->total_quantity, 3),
-                'unit'           => $i->unit,
-                'measure_type'   => $i->measure_type,
-            ])->values()->all(),
+            'session_id'              => (string) $session->id,
+            'checkpoint_sequence'     => $targetSequence,
+            'cargo_type'              => $session->cargo_type ?? PackingListItem::MEASURE_COUNT,
+            'unit'                    => $isMixedUnit ? null : $primaryUnit,
+            'is_mixed_unit'           => $isMixedUnit,
+            'total_packing_list'      => $totalPackingList,
+            'allocated_quantity'      => $allocatedTotal,
+            'remaining_unallocated'   => $remainingUnallocated,
+            'total_remaining_to_load' => $totalRemainingToLoad,
+            'allocated_by_unit'       => $allocatedByUnitList,
+            'items'                   => $itemsPayload,
         ];
     }
 
@@ -940,41 +1081,49 @@ class PackingListProgressService
 
             if ($isTruck) {
                 $parent = $mov->parentMovement;
-                $parentUnitRaw = ($parent && $parent->allocated_unit !== null && trim((string) $parent->allocated_unit) !== '')
-                    ? trim((string) $parent->allocated_unit)
-                    : null;
-                $normParentUnit = $this->normalizeUnit($parentUnitRaw);
-                $parentAllocUnit = $parentUnitRaw;
 
-                if ($normParentUnit !== null) {
+                // Only compute legacy parent_* fields when this truck actually has a parent_movement_id.
+                if ($parent) {
+                    $parentUnitRaw = ($parent->allocated_unit !== null && trim((string) $parent->allocated_unit) !== '')
+                        ? trim((string) $parent->allocated_unit)
+                        : null;
+                    $normParentUnit = $this->normalizeUnit($parentUnitRaw);
+                    $parentAllocUnit = $parentUnitRaw;
+
+                    if ($parent->allocated_quantity !== null && (float) $parent->allocated_quantity > 0 && $normParentUnit !== null) {
+                        $pid = (string) $parent->id;
+                        $parentAllocQty = round((float) $parent->allocated_quantity, 3);
+                        $parentTrucksReported = round((float) ($reportedByParentAndUnit[$pid][$normParentUnit] ?? 0.0), 3);
+                        $parentProgressPct = round(($parentTrucksReported / $parentAllocQty) * 100.0, 2);
+                    }
+                } else {
+                    $normParentUnit = null;
+                }
+
+                // Truck reported_quantity & own allocation warning (never bound to parent Tongkang allocation).
+                if ($normAllocUnit !== null) {
+                    $reported = round((float) ($movUnitMap[$normAllocUnit]['quantity'] ?? 0.0), 3);
+                    if ($allocQty !== null && $allocQty > 0) {
+                        $progressPct = round(($reported / $allocQty) * 100.0, 2);
+                        if ($reported > $allocQty + 0.0005) {
+                            $exceedsAlloc = true;
+                            $warnings[] = [
+                                'code'               => 'exceeds_allocated_quantity',
+                                'movement_id'        => $mid,
+                                'movement_name'      => $mov->movement_name,
+                                'reported_quantity'  => $reported,
+                                'allocated_quantity' => round($allocQty, 3),
+                                'unit'               => $allocUnitRaw,
+                                'message'            => "Jumlah dilaporkan pada armada \"{$mov->movement_name}\" ({$reported} {$allocUnitRaw}) melebihi alokasi ({$allocQty} {$allocUnitRaw}).",
+                            ];
+                        }
+                    }
+                } elseif ($normParentUnit !== null) {
                     $reported = round((float) ($movUnitMap[$normParentUnit]['quantity'] ?? 0.0), 3);
                 } elseif (count($reportedByUnitList) === 1) {
                     $reported = $reportedByUnitList[0]['quantity'];
                 } elseif (empty($reportedByUnitList)) {
                     $reported = 0.0;
-                }
-
-                if ($parent && $parent->allocated_quantity !== null && (float) $parent->allocated_quantity > 0 && $normParentUnit !== null) {
-                    $pid = (string) $parent->id;
-                    $parentAllocQty = round((float) $parent->allocated_quantity, 3);
-                    $parentTrucksReported = round((float) ($reportedByParentAndUnit[$pid][$normParentUnit] ?? 0.0), 3);
-                    $parentProgressPct = round(($parentTrucksReported / $parentAllocQty) * 100.0, 2);
-
-                    if ($parentTrucksReported > $parentAllocQty + 0.0005) {
-                        $exceedsAlloc = true;
-                        if (!in_array($pid, $warnedParentIds, true)) {
-                            $warnedParentIds[] = $pid;
-                            $warnings[] = [
-                                'code'               => 'exceeds_allocated_quantity',
-                                'movement_id'        => $pid,
-                                'movement_name'      => $parent->movement_name,
-                                'reported_quantity'  => $parentTrucksReported,
-                                'allocated_quantity' => $parentAllocQty,
-                                'unit'               => $parentUnitRaw,
-                                'message'            => "Total muatan truk untuk tongkang \"{$parent->movement_name}\" ({$parentTrucksReported} {$parentUnitRaw}) melebihi alokasi tongkang ({$parentAllocQty} {$parentUnitRaw}).",
-                            ];
-                        }
-                    }
                 }
             } else {
                 // Tongkang / Transfer: only sum logs matching allocated_unit (via canonical alias)

@@ -11,6 +11,7 @@ use App\Enums\ShippingSessionStatus;
 use App\Enums\SyncStatus;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Services\Notifications\SessionNotificationDispatcher;
 use App\Exceptions\BusinessException;
 use App\Http\Controllers\Controller;
 use App\Models\Checkpoint;
@@ -30,6 +31,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -278,6 +280,14 @@ class SesiPekerjaController extends Controller
         ]);
 
         try {
+            $beforePicIds = SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
+                ->pluck('user_id')
+                ->map(fn ($id) => (string) $id)
+                ->unique()
+                ->values()
+                ->all();
+            $afterPicIds = $beforePicIds;
+
             $workerIds = $request->input('worker_ids');
             if (is_array($workerIds) && !empty($workerIds)) {
                 $filteredIds = array_values(array_filter(array_map('strval', $workerIds)));
@@ -290,6 +300,7 @@ class SesiPekerjaController extends Controller
                     SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
                         ->whereNotIn('user_id', $filteredIds)
                         ->delete();
+                    $afterPicIds = array_values(array_unique($filteredIds));
                 }
             } elseif (!empty($validated['pic_user_id'])) {
                 $this->sessionCheckpointService->assignCheckpoint(
@@ -301,6 +312,19 @@ class SesiPekerjaController extends Controller
                 SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
                     ->where('user_id', '!=', $validated['pic_user_id'])
                     ->delete();
+                $afterPicIds = [(string) $validated['pic_user_id']];
+            }
+
+            $addedPicIds = array_values(array_diff($afterPicIds, $beforePicIds));
+            $removedPicIds = array_values(array_diff($beforePicIds, $afterPicIds));
+            if (!empty($addedPicIds)) {
+                app(SessionNotificationDispatcher::class)->dispatchAssigned(
+                    $session,
+                    (string) Str::ulid(),
+                    $addedPicIds,
+                    $removedPicIds,
+                    $request->user()?->id !== null ? (string) $request->user()->id : null,
+                );
             }
         } catch (BusinessException $e) {
             return redirect()->back()->withErrors(['stage' => $e->getMessage()]);
@@ -328,6 +352,9 @@ class SesiPekerjaController extends Controller
             'assignments' => ['required', 'array'],
         ]);
 
+        $batchAddedPicIds = [];
+        $batchRemovedPicIds = [];
+
         foreach ($validated['assignments'] as $stageId => $picData) {
             if (empty($picData)) {
                 continue;
@@ -335,6 +362,14 @@ class SesiPekerjaController extends Controller
             $stage = $session->sessionCheckpoints()->find($stageId);
             if ($stage && $stage->status !== SessionCheckpointStatus::COMPLETED) {
                 try {
+                    $beforePicIds = SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
+                        ->pluck('user_id')
+                        ->map(fn ($id) => (string) $id)
+                        ->unique()
+                        ->values()
+                        ->all();
+                    $afterPicIds = $beforePicIds;
+
                     if (is_array($picData)) {
                         $workerIds = array_values(array_filter(array_map('strval', $picData)));
                         if (!empty($workerIds)) {
@@ -346,17 +381,34 @@ class SesiPekerjaController extends Controller
                             SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
                                 ->whereNotIn('user_id', $workerIds)
                                 ->delete();
+                            $afterPicIds = array_values(array_unique($workerIds));
                         }
                     } elseif (is_string($picData)) {
                         $this->sessionCheckpointService->assignCheckpoint($stage, $picData, 'ALL', true);
                         SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
                             ->where('user_id', '!=', $picData)
                             ->delete();
+                        $afterPicIds = [(string) $picData];
                     }
+
+                    $batchAddedPicIds = array_merge($batchAddedPicIds, array_diff($afterPicIds, $beforePicIds));
+                    $batchRemovedPicIds = array_merge($batchRemovedPicIds, array_diff($beforePicIds, $afterPicIds));
                 } catch (BusinessException $e) {
                     // Ignore stage that cannot be updated
                 }
             }
+        }
+
+        $batchAddedPicIds = array_values(array_unique($batchAddedPicIds));
+        $batchRemovedPicIds = array_values(array_unique($batchRemovedPicIds));
+        if (!empty($batchAddedPicIds)) {
+            app(SessionNotificationDispatcher::class)->dispatchAssigned(
+                $session,
+                (string) Str::ulid(),
+                $batchAddedPicIds,
+                $batchRemovedPicIds,
+                $request->user()?->id !== null ? (string) $request->user()->id : null,
+            );
         }
 
         return redirect()
@@ -382,7 +434,12 @@ class SesiPekerjaController extends Controller
         );
 
         try {
-            $this->sessionCheckpointService->completeCheckpoint($stage);
+            $this->sessionCheckpointService->completeCheckpoint(
+                $stage,
+                $request->user(),
+                $request->boolean('force_complete', false),
+                is_string($request->input('reason')) ? $request->input('reason') : null
+            );
         } catch (BusinessException $e) {
             return redirect()->back()->withErrors(['stage' => $e->getMessage()]);
         }
@@ -923,14 +980,7 @@ class SesiPekerjaController extends Controller
     {
         $user = $request->user();
 
-        $hasAccess = $user && (
-            $user->hasRole(UserRole::SuperAdmin->value) ||
-            $user->hasRole('super-admin') ||
-            $user->hasRole('Super Admin') ||
-            $user->hasRole('Super-Admin') ||
-            $user->hasRole('staff') ||
-            $user->hasRole('Staff')
-        );
+        $hasAccess = $user && $user->hasAnyRole(UserRole::picAssignerRoles());
 
         if (!$hasAccess) {
             abort(403, 'Anda tidak memiliki akses ke halaman Kelola Sesi Pekerja.');

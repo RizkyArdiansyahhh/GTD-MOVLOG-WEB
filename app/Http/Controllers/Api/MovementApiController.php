@@ -111,7 +111,7 @@ class MovementApiController extends ApiController
         ]);
 
         // Pre-check remaining unallocated for soft warning (Decision 7b: warn, do not reject)
-        $allocSummaryBefore = $this->packingListProgressService->getAllocationSummary($session);
+        $allocSummaryBefore = $this->packingListProgressService->getAllocationSummary($session, $checkpoint);
         $wasExistingByClientEvent = !empty($validated['client_event_id'])
             && Movement::where('client_event_id', trim((string) $validated['client_event_id']))->exists();
 

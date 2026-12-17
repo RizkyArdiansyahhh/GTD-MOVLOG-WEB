@@ -123,4 +123,7 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'min_mobile_version' => env('MIN_MOBILE_VERSION', '1.0.0'),
+    'min_mobile_version_enforce' => env('MIN_MOBILE_VERSION_ENFORCE', false),
+
 ];

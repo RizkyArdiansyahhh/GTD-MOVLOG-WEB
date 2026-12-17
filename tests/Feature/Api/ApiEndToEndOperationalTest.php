@@ -302,14 +302,25 @@ class ApiEndToEndOperationalTest extends TestCase
                     'nama_tongkang'         => 'Tongkang Oceanic 88',
                     'kapasitas_tongkang'    => 5000,
                     'sandar_longside'       => '2026-09-03 08:00:00',
-                    'status_bongkar'        => 'FINISHED',
-                    'jumlah_dipindah_sesi'  => 1000,
                     'satuan'                => 'TON',
                     'barge_cast_off'        => '2026-09-03 12:00:00',
                 ],
             ]
         );
         $report1Resp->assertStatus(200);
+
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkangId}/discharge-progress",
+            [
+                'quantity' => 1000,
+                'unit'     => 'TON',
+            ]
+        )->assertStatus(201);
+
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkangId}/discharge-sessions/finish-bongkar",
+            ['action_key' => 'bongkar_mv']
+        )->assertStatus(200);
 
         // Complete Step 1 Report
         $completeRep1Resp = $this->withHeaders($headersWorker1)->postJson(
@@ -387,11 +398,22 @@ class ApiEndToEndOperationalTest extends TestCase
                     'dermaga_pelindo'         => (string) $this->defaultBerth->id,
                     'jadwal_sandar_pelindo'   => '2026-09-03 08:00:00',
                     'waktu_sandar'            => '2026-09-03 11:45:00',
-                    'jumlah_didischarge_sesi' => 1000,
-                    'status_discharge'        => 'FINISHED',
                     'lokasi_storage'          => (string) $this->defaultStorage->id,
                 ],
             ]
+        )->assertStatus(200);
+
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkangId}/discharge-progress",
+            [
+                'quantity' => 1000,
+                'unit'     => 'TON',
+            ]
+        )->assertStatus(201);
+
+        $this->withHeaders($headersWorker1)->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkangId}/discharge-sessions/finish-bongkar",
+            ['action_key' => 'discharge_port']
         )->assertStatus(200);
 
         // Complete Step 2 Report

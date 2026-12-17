@@ -173,14 +173,43 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         ])->assertStatus(422)
             ->assertJsonPath('error_code', 'INVALID_COUNT_QUANTITY');
 
-        // Valid COUNT integer (3 units out of 2 -> 150% over 100%, shown as-is with warning!)
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
-            'client_event_id' => 'evt-count-1',
+        // COUNT exceeding packing list quantity (3 out of 2) -> 201 with non-blocking exceeds_remaining warning (NOT 422)
+        $overCountResp = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
+            'client_event_id' => 'evt-count-over',
             'items'           => [[
                 'packing_list_item_id' => $countItem->id,
                 'quantity'             => 3,
             ]],
         ])->assertStatus(201);
+        $this->assertContains('exceeds_remaining', collect($overCountResp->json('warnings'))->pluck('code')->all());
+        $overCountId = $overCountResp->json('data.id');
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions/{$overCountId}/void", [
+            'void_reason'  => 'Koreksi input berlebih pada tes',
+            'base_version' => 1,
+        ])->assertStatus(200);
+
+        // Valid COUNT integer (2 units out of 2)
+        $countSession = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
+            'client_event_id' => 'evt-count-1',
+            'items'           => [[
+                'packing_list_item_id' => $countItem->id,
+                'quantity'             => 2,
+            ]],
+        ])->assertStatus(201);
+        $countSessionId = $countSession->json('data.id');
+
+        // While session is still OPEN, done_quantity must remain 0 and available_quantity = 0
+        $openResp = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/packing-list-progress");
+        $openResp->assertStatus(200)
+            ->assertJsonPath('data.items.0.done_quantity', 0)
+            ->assertJsonPath('data.items.0.in_progress_quantity', 2)
+            ->assertJsonPath('data.items.0.available_quantity', 0)
+            ->assertJsonPath('data.items.0.percentage', 0);
+
+        // Close COUNT session so it counts toward finalized progress
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions/{$countSessionId}/close", [
+            'base_version' => 1,
+        ])->assertStatus(200);
 
         // Valid BULK decimal (995.5 MT out of 1000 -> 99.55% >= 99.5% -> Selesai dalam toleransi!)
         $bulkSession = $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions", [
@@ -208,14 +237,19 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         $this->assertNotNull($newBulkLogId);
         $this->assertEquals(1, QuantityLog::where('id', $newBulkLogId)->whereNull('voided_at')->count());
 
-        // Check GET packing-list-progress formulas (mixed units, over 100%, tolerance)
+        // Close BULK session so it counts toward finalized progress
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-sessions/{$bulkSessionId}/close", [
+            'base_version' => 2,
+        ])->assertStatus(200);
+
+        // Check GET packing-list-progress formulas (mixed units, closed sessions, tolerance)
         $resp = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/packing-list-progress");
         $resp->assertStatus(200)
             ->assertJsonPath('data.overall.calculation_mode', 'mixed_unit_average')
-            // COUNT item capped at 100 + BULK item 99.6 => avg = 99.8%
+            // COUNT item 100 + BULK item 99.6 => avg = 99.8%
             ->assertJsonPath('data.overall.percentage', 99.8)
-            ->assertJsonPath('data.items.0.percentage', 150)
-            ->assertJsonPath('data.items.0.is_over_100', true)
+            ->assertJsonPath('data.items.0.percentage', 100)
+            ->assertJsonPath('data.items.0.is_over_100', false)
             ->assertJsonPath('data.items.0.remaining_quantity', 0)
             ->assertJsonPath('data.items.1.percentage', 99.6)
             ->assertJsonPath('data.items.1.is_within_tolerance', true)
@@ -244,15 +278,13 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         $tongkang->ciqpRecord()->update(['status' => 'CLEARED']);
 
         Sanctum::actingAs($this->picStep1);
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 100],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkang->id}/report", [
-            'action_key' => 'discharge_port',
-            'fields'     => ['jumlah_didischarge_sesi' => 100],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkang->id}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
 
         // Step 3: Two trucks linked to parent Tongkang reporting 60 MT + 70 MT = 130 MT
         // 130 MT > Step 2's 100 MT -> triggers exceeds_previous_step warning (NOT rejected!)
@@ -387,10 +419,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         $mov = Movement::findOrFail($createdId);
         $mov->ciqpRecord()->update(['status' => 'CLEARED']);
 
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$createdId}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 100],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$createdId}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
 
         // Field worker locked -> 403
         $this->patchJson("/api/v1/sessions/{$this->session->id}/movements/{$createdId}", [
@@ -493,10 +524,9 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         ])->assertStatus(201)->json('data.id');
 
         Movement::findOrFail($reportedId)->ciqpRecord()->update(['status' => 'CLEARED']);
-        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$reportedId}/report", [
-            'action_key' => 'bongkar_mv',
-            'fields'     => ['jumlah_dipindah_sesi' => 50],
-        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$reportedId}/discharge-progress", [
+            'quantity' => 50,
+        ])->assertStatus(201);
 
         $this->postJson("/api/v1/sessions/{$this->session->id}/movements/{$reportedId}/cancel", [
             'reason' => 'Should be rejected because report exists',
@@ -586,5 +616,211 @@ class PackingListProgressAndMovementSafeguardsTest extends TestCase
         $item2->refresh();
         $this->assertFalse($item2->is_active);
         $this->assertDatabaseHas('packing_list_items', ['id' => $item2->id, 'is_active' => false]);
+    }
+
+    public function test_step3_truck_without_parent_progress_from_packing_list_and_own_allocation_only(): void
+    {
+        $bulkItem = PackingListItem::create([
+            'shipping_session_id' => $this->session->id,
+            'line_no'             => 1,
+            'item_name'           => 'Batu Bara',
+            'total_quantity'      => 1000.000,
+            'unit'                => 'MT',
+            'measure_type'        => 'BULK',
+            'is_active'           => true,
+        ]);
+
+        // Step 1 & Step 2: Tongkang reports 100 MT
+        $tongkang = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->barge1->id, 'allocated_quantity' => 500],
+            $this->picStep1->id
+        );
+        $tongkang->ciqpRecord()->update(['status' => 'CLEARED']);
+
+        Sanctum::actingAs($this->picStep1);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang->id}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkang->id}/discharge-progress", [
+            'quantity' => 100,
+        ])->assertStatus(201);
+
+        // Step 3: Truck created WITHOUT parent_movement_id (and without auto-bind)
+        // Own allocation is 50 MT; reports 120 MT -> exceeds own allocation AND exceeds Step 2 (100 MT)
+        $truck = $this->movementService->createMovement(
+            $this->session,
+            $this->step3,
+            [
+                'truck_id'           => $this->truck1->id,
+                'allocated_quantity' => 50,
+                'allocated_unit'     => 'MT',
+            ],
+            $this->picStep3->id
+        );
+
+        $this->assertNull($truck->parent_movement_id);
+
+        Sanctum::actingAs($this->picStep3);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements/{$truck->id}/report", [
+            'action_key' => 'muat_barang',
+            'fields'     => [
+                'packing_list_item_id' => $bulkItem->id,
+                'quantity_moved'       => 120,
+            ],
+        ])->assertStatus(200)
+            ->assertJsonPath('warnings.0.code', 'exceeds_previous_step');
+
+        $progressResp = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/packing-list-progress");
+        $progressResp->assertStatus(200)
+            // Packing list progress measured from items
+            ->assertJsonPath('data.items.0.done_quantity', 120)
+            ->assertJsonPath('data.items.0.percentage', 12)
+            ->assertJsonPath('data.items.0.exceeds_previous_step', true)
+            // Truck without parent: parent_* fields MUST all be null
+            ->assertJsonPath('data.movements.0.parent_movement_id', null)
+            ->assertJsonPath('data.movements.0.parent_movement_name', null)
+            ->assertJsonPath('data.movements.0.parent_allocated_quantity', null)
+            ->assertJsonPath('data.movements.0.parent_allocated_unit', null)
+            ->assertJsonPath('data.movements.0.parent_trucks_reported_quantity', null)
+            ->assertJsonPath('data.movements.0.parent_progress_percent', null)
+            // Truck reported_quantity & reported_by_unit populated; own allocation warning active
+            ->assertJsonPath('data.movements.0.reported_quantity', 120)
+            ->assertJsonPath('data.movements.0.reported_by_unit.0.unit', 'MT')
+            ->assertJsonPath('data.movements.0.reported_by_unit.0.quantity', 120)
+            ->assertJsonPath('data.movements.0.exceeds_allocated_quantity', true);
+    }
+
+    public function test_step3_allocation_summary_compares_against_step3_trucks_not_step1_tongkang(): void
+    {
+        // Single-unit session: 500 MT total. Step 1 Tongkang allocates 500 MT (0 remaining for Step 1).
+        // Step 3 Truck allocates 120 MT -> Step 3 remaining must be 380 MT (NOT 0 MT from Step 1!).
+        $this->seedDefaultBulkItem(500.0);
+
+        $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->barge1->id, 'allocated_quantity' => 500, 'allocated_unit' => 'MT'],
+            $this->picStep1->id
+        );
+
+        $this->movementService->createMovement(
+            $this->session,
+            $this->step3,
+            ['truck_id' => $this->truck1->id, 'allocated_quantity' => 120, 'allocated_unit' => 'MT'],
+            $this->picStep3->id
+        );
+
+        Sanctum::actingAs($this->picStep3);
+
+        $step1Summary = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/allocation-summary");
+        $step1Summary->assertStatus(200)
+            ->assertJsonPath('data.checkpoint_sequence', 1)
+            ->assertJsonPath('data.total_packing_list', 500)
+            ->assertJsonPath('data.allocated_quantity', 500)
+            ->assertJsonPath('data.remaining_unallocated', 0);
+
+        $step3Summary = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/allocation-summary");
+        $step3Summary->assertStatus(200)
+            ->assertJsonPath('data.checkpoint_sequence', 3)
+            ->assertJsonPath('data.is_mixed_unit', false)
+            ->assertJsonPath('data.total_packing_list', 500)
+            ->assertJsonPath('data.allocated_quantity', 120)
+            ->assertJsonPath('data.remaining_unallocated', 380)
+            // Step 2 empty -> remaining_to_load falls back to total_packing_list (500)
+            ->assertJsonPath('data.items.0.step2_discharged', 0)
+            ->assertJsonPath('data.items.0.step3_loaded', 0)
+            ->assertJsonPath('data.items.0.remaining_to_load', 500)
+            ->assertJsonPath('data.total_remaining_to_load', 500);
+    }
+
+    public function test_step3_allocation_summary_mixed_unit_never_sums_across_units_and_computes_remaining_to_load(): void
+    {
+        $unitItem = PackingListItem::create([
+            'shipping_session_id' => $this->session->id,
+            'line_no'             => 1,
+            'item_name'           => 'Excavator CAT 320',
+            'total_quantity'      => 5,
+            'unit'                => 'UNIT',
+            'measure_type'        => 'COUNT',
+            'is_active'           => true,
+        ]);
+        $bulkItem = PackingListItem::create([
+            'shipping_session_id' => $this->session->id,
+            'line_no'             => 2,
+            'item_name'           => 'Batu Bara',
+            'total_quantity'      => 200.0,
+            'unit'                => 'MT',
+            'measure_type'        => 'BULK',
+            'is_active'           => true,
+        ]);
+
+        $tongkang = $this->movementService->createMovement(
+            $this->session,
+            $this->step1,
+            ['barge_id' => $this->barge1->id, 'allocated_quantity' => 200, 'allocated_unit' => 'MT'],
+            $this->picStep1->id
+        );
+        $tongkang->ciqpRecord()->update(['status' => 'CLEARED']);
+
+        // Step 2 discharged: 4 UNIT Excavator (out of 5) & 150 MT Coal (out of 200)
+        Sanctum::actingAs($this->picStep1);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step2->id}/movements/{$tongkang->id}/discharge-sessions", [
+            'client_event_id' => 'mix-s2-disch',
+            'items'           => [
+                ['packing_list_item_id' => $unitItem->id, 'quantity' => 4, 'unit' => 'UNIT'],
+                ['packing_list_item_id' => $bulkItem->id, 'quantity' => 150, 'unit' => 'MT'],
+            ],
+        ])->assertStatus(201);
+
+        // Step 3: Truck 1 allocated 2 UNIT, Truck 2 allocated 80 MT; Truck 1 loads 1 UNIT & 40 MT
+        $truck1 = $this->movementService->createMovement(
+            $this->session,
+            $this->step3,
+            ['truck_id' => $this->truck1->id, 'allocated_quantity' => 2, 'allocated_unit' => 'UNIT'],
+            $this->picStep3->id
+        );
+        $this->movementService->createMovement(
+            $this->session,
+            $this->step3,
+            ['truck_id' => $this->truck2->id, 'allocated_quantity' => 80, 'allocated_unit' => 'MT'],
+            $this->picStep3->id
+        );
+
+        Sanctum::actingAs($this->picStep3);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements/{$truck1->id}/report", [
+            'action_key' => 'muat_barang',
+            'fields'     => ['packing_list_item_id' => $unitItem->id, 'quantity_moved' => 1],
+        ])->assertStatus(200);
+        $this->postJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/movements/{$truck1->id}/report", [
+            'action_key' => 'muat_barang',
+            'fields'     => ['packing_list_item_id' => $bulkItem->id, 'quantity_moved' => 40],
+        ])->assertStatus(200);
+
+        $resp = $this->getJson("/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step3->id}/allocation-summary");
+        $resp->assertStatus(200)
+            ->assertJsonPath('data.is_mixed_unit', true)
+            // Scalar cross-unit totals MUST be null
+            ->assertJsonPath('data.total_packing_list', null)
+            ->assertJsonPath('data.allocated_quantity', null)
+            ->assertJsonPath('data.remaining_unallocated', null)
+            ->assertJsonPath('data.total_remaining_to_load', null)
+            // Per-unit allocation breakdown
+            ->assertJsonPath('data.allocated_by_unit.0.unit', 'UNIT')
+            ->assertJsonPath('data.allocated_by_unit.0.total_packing_list', 5)
+            ->assertJsonPath('data.allocated_by_unit.0.allocated_quantity', 2)
+            ->assertJsonPath('data.allocated_by_unit.0.remaining_unallocated', 3)
+            ->assertJsonPath('data.allocated_by_unit.1.unit', 'MT')
+            ->assertJsonPath('data.allocated_by_unit.1.total_packing_list', 200)
+            ->assertJsonPath('data.allocated_by_unit.1.allocated_quantity', 80)
+            ->assertJsonPath('data.allocated_by_unit.1.remaining_unallocated', 120)
+            // Per-item remaining_to_load = Step 2 discharged - Step 3 loaded
+            ->assertJsonPath('data.items.0.step2_discharged', 4)
+            ->assertJsonPath('data.items.0.step3_loaded', 1)
+            ->assertJsonPath('data.items.0.remaining_to_load', 3)
+            ->assertJsonPath('data.items.1.step2_discharged', 150)
+            ->assertJsonPath('data.items.1.step3_loaded', 40)
+            ->assertJsonPath('data.items.1.remaining_to_load', 110);
     }
 }

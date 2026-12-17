@@ -35,7 +35,20 @@ class GlobalSearchTest extends TestCase
         $res2 = $service->quickSearch($superAdmin, 'Excavator CAT 320');
         $this->assertGreaterThanOrEqual(1, $res2['total_count']);
 
-        // 3. SES-2048
+        // 3. SES-2048 (created inline since ShippingSessionSeeder now seeds 1 session)
+        \App\Models\ShippingSession::firstOrCreate(
+            ['assignment_no' => 'SES-2048'],
+            [
+                'cargo_name'     => 'Excavator CAT 320 GC',
+                'customer_id'    => \App\Models\Customer::first()->id,
+                'created_by'     => $superAdmin->id,
+                'total_quantity' => 2.00,
+                'unit'           => 'Unit',
+                'origin'         => 'Pelabuhan Merak',
+                'destination'    => 'Site Tambang Morowali',
+                'status'         => 'in_transit',
+            ]
+        );
         $res3 = $service->quickSearch($superAdmin, 'SES-2048');
         $this->assertGreaterThanOrEqual(1, $res3['total_count']);
 
