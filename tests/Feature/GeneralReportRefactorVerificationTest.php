@@ -818,8 +818,17 @@ class GeneralReportRefactorVerificationTest extends TestCase
         $dbName = DB::connection()->getDatabaseName();
         $this->assertSame('lms_db_testing', $dbName, "Migration rollback test MUST ONLY execute on 'lms_db_testing'!");
 
-        // 1. Rollback the latest packing list + schema hardening + refactor + discharge_sessions migrations
-        $this->artisan('migrate:rollback', ['--step' => 10])->assertSuccessful();
+        // 1. Dynamically determine how many migrations were applied since the reports.scope refactor
+        $refactorRow = DB::table('migrations')
+            ->where('migration', '2026_10_26_000001_refactor_reports_schema_scope_and_indexes')
+            ->first();
+        $this->assertNotNull($refactorRow, 'Refactor migration record must exist in migrations table');
+
+        $stepsToRollback = DB::table('migrations')
+            ->where('id', '>=', $refactorRow->id)
+            ->count();
+
+        $this->artisan('migrate:rollback', ['--step' => $stepsToRollback])->assertSuccessful();
 
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('reports', 'scope'));
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('checkpoint_general_report_backfills'));

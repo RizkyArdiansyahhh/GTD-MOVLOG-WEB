@@ -28,10 +28,11 @@
         <env name="DB_PORT" value="5433"/>
         <server name="DB_DATABASE" value="lms_db_testing" force="true"/>
         <env name="DB_DATABASE" value="lms_db_testing" force="true"/>
-        <env name="DB_USERNAME" value="lms_user"/>
-        <env name="DB_PASSWORD" value="secret"/>
+        <env name="DB_USERNAME" value="lms_test" force="true"/>
+        <env name="DB_PASSWORD" value="lms_test_secret" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="NOTIFICATIONS_QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="REDIS_HOST" value="redis"/>
         <env name="REDIS_PORT" value="6379"/>

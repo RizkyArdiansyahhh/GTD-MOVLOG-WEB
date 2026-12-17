@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Events\ShippingSession\SessionAssigned;
+use App\Events\ShippingSession\SessionCompleted;
+use App\Events\ShippingSession\SessionCreated;
+use App\Events\ShippingSession\SessionUpdated;
+use App\Listeners\DispatchSessionNotifications;
 use App\Models\Document;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
@@ -17,6 +22,7 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -49,6 +55,12 @@ class AppServiceProvider extends ServiceProvider
         ShippingSession::observe(ShippingSessionObserver::class);
         SessionCheckpoint::observe(SessionCheckpointObserver::class);
         Document::observe(DocumentObserver::class);
+
+        // Notification Domain Events
+        Event::listen(SessionCreated::class, DispatchSessionNotifications::class);
+        Event::listen(SessionAssigned::class, DispatchSessionNotifications::class);
+        Event::listen(SessionUpdated::class, DispatchSessionNotifications::class);
+        Event::listen(SessionCompleted::class, DispatchSessionNotifications::class);
 
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(

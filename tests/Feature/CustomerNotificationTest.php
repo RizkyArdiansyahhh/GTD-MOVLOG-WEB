@@ -75,6 +75,8 @@ class CustomerNotificationTest extends TestCase
 
     public function test_checkpoint_status_change_creates_database_notification_for_customer(): void
     {
+        config(['notifications.pipeline' => 'legacy']);
+
         $session = ShippingSession::create([
             'customer_id'    => $this->customerA->id,
             'created_by'     => $this->customerUserA->id,
@@ -163,6 +165,8 @@ class CustomerNotificationTest extends TestCase
 
     public function test_shipment_completion_creates_database_notification_for_customer(): void
     {
+        config(['notifications.pipeline' => 'legacy']);
+
         $session = ShippingSession::create([
             'customer_id'    => $this->customerA->id,
             'created_by'     => $this->customerUserA->id,

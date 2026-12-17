@@ -31,8 +31,11 @@ class ShippingSessionObserver
 
             broadcast(new ShipmentUpdated($session, (string) $session->customer_id, $message));
 
-            // Send notification to customer users when shipment is completed
-            if ($session->wasChanged('status') && in_array($statusUpper, ['COMPLETED', 'DELIVERED', 'TERKIRIM'], true)) {
+            // Send notification to customer users when shipment is completed (legacy pipeline only)
+            if (config('notifications.pipeline', 'legacy') === 'legacy'
+                && $session->wasChanged('status')
+                && in_array($statusUpper, ['COMPLETED', 'DELIVERED', 'TERKIRIM'], true)
+            ) {
                 if ($session->customer && $session->customer->users->isNotEmpty()) {
                     Notification::send($session->customer->users, new ShipmentCompleted($session));
                 }
