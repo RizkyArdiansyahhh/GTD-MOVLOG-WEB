@@ -31,11 +31,6 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
 
     const [movementName, setMovementName] = useState('');
     const [allocatedQuantity, setAllocatedQuantity] = useState<string>('');
-    const [parentMovementId, setParentMovementId] = useState(
-        stage.available_parents && stage.available_parents.length === 1
-            ? stage.available_parents[0].id
-            : ''
-    );
 
     // Master dropdown states
     const [barges, setBarges] = useState<MasterBarge[]>([]);
@@ -113,11 +108,6 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
             return;
         }
 
-        if (isStep3 && !parentMovementId) {
-            setErrorMessage('Armada truk wajib memilih armada Tongkang asal muatan.');
-            return;
-        }
-
         setIsSubmitting(true);
 
         router.post(
@@ -126,7 +116,7 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                 movement_name: movementName.trim(),
                 barge_id: isStep1 && selectedMasterId ? parseInt(selectedMasterId, 10) : null,
                 truck_id: isStep3 && selectedMasterId ? parseInt(selectedMasterId, 10) : null,
-                parent_movement_id: isStep3 ? parentMovementId : null,
+                parent_movement_id: null,
                 allocated_quantity: allocatedQuantity ? parseFloat(allocatedQuantity) : null,
             },
             {
@@ -263,33 +253,6 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all"
                         />
                     </div>
-
-                    {/* Step 3 Parent Tongkang Lineage */}
-                    {isStep3 && (
-                        <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                                Tongkang Asal Muatan <span className="text-rose-500">*</span>
-                            </label>
-                            {stage.available_parents && stage.available_parents.length > 0 ? (
-                                <select
-                                    value={parentMovementId}
-                                    onChange={(e) => setParentMovementId(e.target.value)}
-                                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all"
-                                >
-                                    <option value="">-- Pilih Tongkang Asal --</option>
-                                    {stage.available_parents.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.movement_name}
-                                        </option>
-                                    ))}
-                                </select>
-                            ) : (
-                                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
-                                    Belum ada armada Tongkang yang terdaftar pada Tahap 1. Daftarkan Tongkang di Tahap 1 terlebih dahulu.
-                                </div>
-                            )}
-                        </div>
-                    )}
 
                     {/* Action Buttons */}
                     <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">

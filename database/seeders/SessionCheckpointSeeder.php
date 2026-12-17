@@ -29,13 +29,13 @@ class SessionCheckpointSeeder extends Seeder
 
         // Define strict sequential checkpoint states for the 3 seeded sessions
         $sessionConfigs = [
-            // TRK-2024-001 - Excavator CAT 320 (Stage 3: Pelabuhan in progress)
+            // TRK-2024-001 - Excavator CAT 320 (Fresh from Stage 1: Kapal in progress)
             [
                 'session' => $session1,
                 'stages'  => [
-                    ['name' => 'Kapal',     'pic' => $budi, 'companions' => [$andi], 'status' => 'completed'],
-                    ['name' => 'Tongkang',  'pic' => $budi, 'companions' => [$dedi], 'status' => 'completed'],
-                    ['name' => 'Pelabuhan', 'pic' => $rudi, 'companions' => [$andi], 'status' => 'in_progress'],
+                    ['name' => 'Kapal',     'pic' => $budi, 'companions' => [$andi], 'status' => 'in_progress'],
+                    ['name' => 'Tongkang',  'pic' => $budi, 'companions' => [$dedi], 'status' => 'pending'],
+                    ['name' => 'Pelabuhan', 'pic' => $rudi, 'companions' => [$andi], 'status' => 'pending'],
                     ['name' => 'Site',      'pic' => $rudi, 'companions' => [],      'status' => 'pending'],
                 ],
             ],

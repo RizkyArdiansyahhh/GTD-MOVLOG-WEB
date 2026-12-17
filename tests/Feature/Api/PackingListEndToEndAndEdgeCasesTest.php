@@ -225,12 +225,13 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
         );
 
         // Step 1 reports (bongkar_mv): 4 Excavator (100%), 2 Bulldozer (100%), 100 MT Coal (100%)
+        $lastStep1Close = null;
         foreach ([
             [$excavator->id, 4, 'e2e-s1-exc'],
             [$dozer->id, 2, 'e2e-s1-doz'],
             [$coal->id, 100.0, 'e2e-s1-coal'],
         ] as [$itemId, $qty, $eventId]) {
-            $this->actingAs($this->worker, 'sanctum')
+            $dsId = $this->actingAs($this->worker, 'sanctum')
                 ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/discharge-sessions", [
                     'client_event_id' => $eventId,
                     'items'           => [[
@@ -238,8 +239,15 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
                         'quantity'             => $qty,
                     ]],
                 ])
-                ->assertCreated();
+                ->assertCreated()
+                ->json('data.id');
+            $lastStep1Close = $this->actingAs($this->worker, 'sanctum')
+                ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/movements/{$bargeId}/discharge-sessions/{$dsId}/close", [
+                    'base_version' => 1,
+                ])
+                ->assertOk();
         }
+        $lastStep1Close->assertJsonPath('bongkar_status', 'FINISHED');
         $p1 = $this->actingAs($this->worker, 'sanctum')
             ->getJson("/api/v1/sessions/{$session->id}/checkpoints/{$step1->id}/packing-list-progress")
             ->assertOk()
@@ -251,7 +259,7 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
             [$dozer->id, 1, 'e2e-s2-doz'],
             [$coal->id, 99.6, 'e2e-s2-coal'],
         ] as [$itemId, $qty, $eventId]) {
-            $this->actingAs($this->worker, 'sanctum')
+            $dsId = $this->actingAs($this->worker, 'sanctum')
                 ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step2->id}/movements/{$bargeId}/discharge-sessions", [
                     'client_event_id' => $eventId,
                     'items'           => [[
@@ -259,7 +267,13 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
                         'quantity'             => $qty,
                     ]],
                 ])
-                ->assertCreated();
+                ->assertCreated()
+                ->json('data.id');
+            $this->actingAs($this->worker, 'sanctum')
+                ->postJson("/api/v1/sessions/{$session->id}/checkpoints/{$step2->id}/movements/{$bargeId}/discharge-sessions/{$dsId}/close", [
+                    'base_version' => 1,
+                ])
+                ->assertOk();
         }
         $p2 = $this->actingAs($this->worker, 'sanctum')
             ->getJson("/api/v1/sessions/{$session->id}/checkpoints/{$step2->id}/packing-list-progress")
@@ -360,8 +374,10 @@ class PackingListEndToEndAndEdgeCasesTest extends TestCase
         $this->assertEquals(99.6, $p3['movements'][0]['parent_trucks_reported_quantity']);
         $this->assertEquals(99.6, $p3['movements'][0]['parent_progress_percent']);
         $this->assertTrue($p4BeforeVoid['items'][2]['is_over_100']);
-        $this->assertTrue($p4BeforeVoid['movements'][0]['exceeds_allocated_quantity']);
+        $this->assertEquals(102.0, $p4BeforeVoid['movements'][0]['parent_progress_percent']);
+        $this->assertFalse($p4BeforeVoid['movements'][0]['exceeds_allocated_quantity']);
         $this->assertTrue($p4AfterVoid['items'][2]['is_within_tolerance']);
+        $this->assertEquals(99.6, $p4AfterVoid['movements'][0]['parent_progress_percent']);
         $this->assertFalse($p4AfterVoid['movements'][0]['exceeds_allocated_quantity']);
         $this->assertEquals(99.87, $p4AfterVoid['overall']['percentage']); // (100 + 100 + 99.6) / 3 = 99.87%
 

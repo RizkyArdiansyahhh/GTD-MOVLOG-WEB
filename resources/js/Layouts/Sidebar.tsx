@@ -14,6 +14,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Headphones,
+    Ship,
 } from 'lucide-react';
 import type { PageProps } from '@/types';
 
@@ -68,6 +69,14 @@ const menuSections: MenuSection[] = [
         title: 'System',
         items: [
             { label: 'Account Management', href: '/kelola-akun', routeName: 'kelola-akun', icon: Users, roles: ['super-admin'] },
+            {
+                label: 'Master Armada',
+                href: '/master-armada',
+                routeName: 'master-armada.index',
+                activeMatchPrefixes: ['/master-armada'],
+                icon: Ship,
+                roles: ['super-admin', 'staff'],
+            },
             { label: 'Help Center', href: '/pusat-bantuan', routeName: 'pusat-bantuan', icon: LifeBuoy },
             { label: 'System Guide', href: '/panduan', routeName: 'panduan', icon: BookOpen },
         ],

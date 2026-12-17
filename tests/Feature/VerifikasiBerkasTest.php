@@ -363,4 +363,54 @@ class VerifikasiBerkasTest extends TestCase
         $this->assertEquals(DocumentStatus::PENDING, $docINV->status);
         $this->assertNull($docINV->remarks);
     }
+
+    public function test_verification_still_succeeds_and_creates_session_when_notification_dispatch_fails(): void
+    {
+        $asg = 'ASG-REDIS-DOWN-' . uniqid();
+
+        $docTypes = \App\Models\DocumentType::all();
+        $lastDoc = null;
+        foreach ($docTypes as $index => $dt) {
+            $isLast = ($index === $docTypes->count() - 1);
+            $doc = Document::create([
+                'assignment_no_ref' => $asg,
+                'customer_id'       => $this->customer->id,
+                'document_type_id'  => $dt->id,
+                'document_data'     => [
+                    'documentDetail' => ['number' => 'DOC-' . $dt->id],
+                    'cargoDetail'    => [
+                        ['descriptionOfGoods' => 'Excavator CAT 320', 'quantityOfGoods' => 2, 'goodsUnitMeasurement' => 'UNIT'],
+                    ],
+                    'totalQuantity'  => ['totalGoods' => 2, 'totalGoodsUnit' => 'UNIT'],
+                ],
+                'file_name'         => "doc_{$dt->id}.pdf",
+                'file_path'         => "documents/{$asg}/doc_{$dt->id}.pdf",
+                'status'            => $isLast ? DocumentStatus::PENDING : DocumentStatus::VERIFIED,
+                'uploaded_by'       => $this->customerUser->id,
+                'verified_by'       => $isLast ? null : $this->supervisorUser->id,
+                'verified_at'       => $isLast ? null : now(),
+            ]);
+            if ($isLast) {
+                $lastDoc = $doc;
+            }
+        }
+
+        // Simulate queue/Redis failure when SessionCreated is dispatched
+        \Illuminate\Support\Facades\Event::listen(\App\Events\ShippingSession\SessionCreated::class, function () {
+            throw new \RuntimeException('Simulated Redis connection refused');
+        });
+
+        $response = $this->actingAs($this->supervisorUser)
+            ->post("/verifikasi-berkas/{$lastDoc->id}/verify", [
+                'notes' => 'Verified despite notification queue outage.',
+            ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('success');
+
+        $this->assertDatabaseHas('shipping_sessions', [
+            'assignment_no' => $asg,
+            'customer_id'   => $this->customer->id,
+        ]);
+    }
 }

@@ -18,6 +18,7 @@ use App\Models\ReportPhoto;
 use App\Models\ReportTemplate;
 use App\Models\ReportValue;
 use App\Models\SessionCheckpoint;
+use App\Models\SessionUnit;
 use App\Models\ShippingSession;
 use App\Models\TemplateField;
 use App\Models\User;
@@ -51,8 +52,21 @@ class DischargeSessionService
             $hasOpen = $activeSessions->contains(fn ($s) => $s->status === DischargeSession::STATUS_OPEN);
             $hasClosed = $activeSessions->contains(fn ($s) => $s->status === DischargeSession::STATUS_CLOSED);
 
-            if ($statusVal === 'FINISHED' && $hasClosed && !$hasOpen) {
-                return 'FINISHED';
+            if ($hasClosed && !$hasOpen) {
+                if ($statusVal === 'FINISHED') {
+                    return 'FINISHED';
+                }
+
+                // If not explicitly reopened to IN_PROGRESS, treat as FINISHED when
+                // the checkpoint's active Packing List is already 100% fulfilled.
+                if ($statusVal !== 'IN_PROGRESS') {
+                    $report->loadMissing('sessionCheckpoint.shippingSession');
+                    $sc = $report->sessionCheckpoint;
+                    $ss = $sc?->shippingSession;
+                    if ($sc && $ss && $this->isCheckpointPackingListFulfilled($ss, $sc)) {
+                        return 'FINISHED';
+                    }
+                }
             }
 
             return 'IN_PROGRESS';
@@ -221,6 +235,24 @@ class DischargeSessionService
                 throw new BusinessException('Laporan armada yang sudah berstatus COMPLETED tidak dapat ditambah sesi baru.', 422, 'REPORT_ALREADY_COMPLETED');
             }
 
+            // Prevent creating duplicate empty OPEN sessions when user taps "Buka Sesi Bongkar Baru"
+            if (empty($items)) {
+                $existingEmptyOpen = DischargeSession::where('report_id', $lockedReport->id)
+                    ->whereNull('voided_at')
+                    ->where('status', DischargeSession::STATUS_OPEN)
+                    ->whereDoesntHave('quantityLogs', fn ($q) => $q->whereNull('voided_at'))
+                    ->whereDoesntHave('photos')
+                    ->exists();
+
+                if ($existingEmptyOpen) {
+                    throw new BusinessException(
+                        'Masih ada sesi kosong yang sedang berjalan. Lengkapi atau batalkan sesi tersebut terlebih dulu.',
+                        422,
+                        'EMPTY_OPEN_SESSION_EXISTS'
+                    );
+                }
+            }
+
             $maxNumber = (int) DischargeSession::where('report_id', $lockedReport->id)->max('session_number');
             $nextNumber = $maxNumber + 1;
 
@@ -367,6 +399,14 @@ class DischargeSessionService
                     'notes'    => $rep['notes'] ?? $oldLog->notes,
                 ];
 
+                // Void old log before inserting replacement so cumulative COUNT validation
+                // does not double-count the old log within this transaction.
+                $oldLog->update([
+                    'voided_at'   => Carbon::now(),
+                    'voided_by'   => $userId,
+                    'void_reason' => 'diubah',
+                ]);
+
                 $inserted = $this->insertSessionItems(
                     $session,
                     $checkpoint,
@@ -382,9 +422,6 @@ class DischargeSessionService
                 $newLog = $inserted['logs'][0];
 
                 $oldLog->update([
-                    'voided_at'          => Carbon::now(),
-                    'voided_by'          => $userId,
-                    'void_reason'        => 'diubah',
                     'replaced_by_log_id' => $newLog->id,
                 ]);
             }
@@ -468,6 +505,7 @@ class DischargeSessionService
         $sequence = (int) ($checkpoint->checkpoint?->sequence ?? 1);
 
         return DB::transaction(function () use (
+            $session,
             $checkpoint,
             $validMovement,
             $sequence,
@@ -519,6 +557,43 @@ class DischargeSessionService
             }
 
             $lockedReport = Report::find($ds->report_id);
+
+            // Auto-finish bongkar/discharge when the checkpoint's active Packing List items
+            // are 100% fulfilled (within tolerance, no COUNT over-100). If any remaining OPEN
+            // sessions on this movement are completely empty (0 active items & 0 photos), auto-void them first.
+            if ($lockedReport && $lockedReport->status !== ReportStatus::COMPLETED) {
+                if ($this->isCheckpointPackingListFulfilled($session, $checkpoint)) {
+                    $emptyOpenSessions = DischargeSession::where('report_id', $lockedReport->id)
+                        ->whereNull('voided_at')
+                        ->where('status', DischargeSession::STATUS_OPEN)
+                        ->whereDoesntHave('quantityLogs', fn ($q) => $q->whereNull('voided_at'))
+                        ->whereDoesntHave('photos')
+                        ->lockForUpdate()
+                        ->get();
+
+                    foreach ($emptyOpenSessions as $emptyOpen) {
+                        $emptyOpen->update([
+                            'voided_at'   => Carbon::now(),
+                            'voided_by'   => $userId,
+                            'void_reason' => 'Sesi kosong dibatalkan otomatis karena muatan telah 100%.',
+                            'updated_by'  => $userId,
+                            'version'     => (int) $emptyOpen->version + 1,
+                        ]);
+                    }
+
+                    $hasOpenSessions = DischargeSession::where('report_id', $lockedReport->id)
+                        ->whereNull('voided_at')
+                        ->where('status', DischargeSession::STATUS_OPEN)
+                        ->exists();
+
+                    if (!$hasOpenSessions) {
+                        $targetKey = $sequence === 2 ? 'status_discharge' : 'status_bongkar';
+                        $this->upsertReportStatusValue($lockedReport, $checkpoint, $targetKey, 'FINISHED');
+                        $lockedReport->update(['version' => (int) $lockedReport->version + 1]);
+                    }
+                }
+            }
+
             $ds->load([
                 'quantityLogs.packingListItem',
                 'quantityLogs.reporter:id,name',
@@ -908,7 +983,14 @@ class DischargeSessionService
             if ($pliId !== null) {
                 $resolvedItem = $activeItems->firstWhere('id', $pliId);
                 if (!$resolvedItem) {
-                    throw new BusinessException('Item packing list tidak ditemukan atau tidak aktif pada sesi ini.', 422);
+                    $fallbackHandled = false;
+                    $resolvedItem = $this->resolveFallbackPackingListItem($session, $pliId, $activeItems->isEmpty(), $fallbackHandled);
+                    if (!$fallbackHandled) {
+                        throw new BusinessException('Item packing list tidak ditemukan atau tidak aktif pada sesi ini.', 422);
+                    }
+                    if ($resolvedItem) {
+                        $activeItems->push($resolvedItem);
+                    }
                 }
             }
 
@@ -1137,6 +1219,82 @@ class DischargeSessionService
     /**
      * @return array<string, mixed>
      */
+    /**
+     * Check whether all active Packing List items for a checkpoint are 100% fulfilled
+     * (or within configured tolerance) with no COUNT item exceeding 100%.
+     */
+    private function isCheckpointPackingListFulfilled(
+        ShippingSession $session,
+        SessionCheckpoint $checkpoint,
+    ): bool {
+        $plProgress = $this->packingListProgressService->getCheckpointProgress($session, $checkpoint);
+        $activePlItems = collect($plProgress['items'] ?? [])
+            ->filter(fn (array $item) => !empty($item['is_active']));
+
+        return $activePlItems->isNotEmpty()
+            && $activePlItems->every(function (array $item): bool {
+                $isInvalidOver = strtoupper((string) ($item['measure_type'] ?? '')) === PackingListItem::MEASURE_COUNT
+                    && !empty($item['is_over_100']);
+                return !$isInvalidOver
+                    && (((float) ($item['percentage'] ?? 0)) >= 100.0 || !empty($item['is_within_tolerance']));
+            });
+    }
+
+    /**
+     * Resolve fallback packing list identifiers returned by
+     * MovementService::getPackingListItemsForSession() when packing_list_items
+     * has not yet been populated (e.g. SessionUnit IDs, DOC-PL-*, CARGO-MAIN).
+     */
+    private function resolveFallbackPackingListItem(
+        ShippingSession $session,
+        string $pliId,
+        bool $hasNoActiveItems,
+        bool &$handled,
+    ): ?PackingListItem {
+        $handled = false;
+
+        $sessionUnit = SessionUnit::where('shipping_session_id', $session->id)
+            ->where('id', $pliId)
+            ->first();
+
+        if ($sessionUnit) {
+            $handled = true;
+            $unit = trim((string) ($session->unit ?? 'UNIT')) ?: 'UNIT';
+            $bulkUnits = ['TON', 'MT', 'KG', 'KGS', 'M3', 'CBM'];
+            $measureType = in_array(strtoupper($unit), $bulkUnits, true)
+                ? PackingListItem::MEASURE_BULK
+                : PackingListItem::MEASURE_COUNT;
+
+            $existing = PackingListItem::where('shipping_session_id', $session->id)
+                ->where('item_name', $sessionUnit->unit_name)
+                ->first();
+            if ($existing) {
+                if (!$existing->is_active) {
+                    $existing->update(['is_active' => true]);
+                }
+                return $existing;
+            }
+
+            $nextLineNo = ((int) PackingListItem::where('shipping_session_id', $session->id)->max('line_no')) + 1;
+            return PackingListItem::create([
+                'shipping_session_id' => $session->id,
+                'line_no'             => $nextLineNo,
+                'item_name'           => $sessionUnit->unit_name,
+                'total_quantity'      => max(0.0, (float) $sessionUnit->quantity),
+                'unit'                => $unit,
+                'measure_type'        => $measureType,
+                'is_active'           => true,
+            ]);
+        }
+
+        if ($hasNoActiveItems && ($pliId === 'CARGO-MAIN' || str_starts_with($pliId, 'DOC-PL-'))) {
+            $handled = true;
+            return null;
+        }
+
+        return null;
+    }
+
     private function formatSession(DischargeSession $ds): array
     {
         $activeLogs = $ds->quantityLogs->whereNull('voided_at');

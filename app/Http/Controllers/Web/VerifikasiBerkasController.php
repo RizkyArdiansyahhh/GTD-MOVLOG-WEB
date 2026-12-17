@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Checkpoint;
 use App\Models\Document;
 use App\Models\ShippingSession;
+use App\Services\Notifications\SessionNotificationDispatcher;
 use App\Services\SessionCheckpointService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -281,7 +282,7 @@ class VerifikasiBerkasController extends Controller
 
         $firstCheckpoint = Checkpoint::query()->orderBy('sequence', 'asc')->first();
 
-        DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument) {
+        $shippingSession = DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument) {
             $shippingSession = ShippingSession::create([
                 'customer_id'           => $customerId,
                 'created_by'            => auth()->id(),
@@ -331,7 +332,14 @@ class VerifikasiBerkasController extends Controller
 
             // Inisialisasi 4 Checkpoints + template snapshot
             $this->sessionCheckpointService->createCheckpointsForSession($shippingSession);
+
+            return $shippingSession;
         });
+
+        app(SessionNotificationDispatcher::class)->dispatchCreated(
+            $shippingSession,
+            auth()->id() !== null ? (string) auth()->id() : null,
+        );
     }
 
     /**

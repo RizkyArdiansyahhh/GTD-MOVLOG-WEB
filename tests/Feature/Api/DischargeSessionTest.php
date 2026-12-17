@@ -785,4 +785,235 @@ class DischargeSessionTest extends TestCase
 
         $this->assertSame(0, QuantityLog::where('movement_id', $this->tongkang1->id)->count());
     }
+
+    public function test_complete_checkpoint_blocked_422_when_active_packing_list_incomplete_and_succeeds_at_100_percent(): void
+    {
+        config(['packing_list.completion_gate_enabled' => true]);
+
+        // Keep only countItem (total_quantity = 10) active for deterministic 100% check
+        $this->countItem->update(['total_quantity' => 10]);
+        $this->bulkItem->update(['is_active' => false]);
+
+        // Clear CIQP + satisfy general report & movement report requirements on Step 1
+        CiqpRecord::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+            'status'                => 'CLEARED',
+        ]);
+        \App\Models\Lashing::create([
+            'movement_id'         => $this->tongkang1->id,
+            'checkpoint_sequence' => 1,
+            'status'              => 'DONE',
+        ]);
+        $this->step1->update([
+            'template_snapshot' => [
+                'fields'      => [],
+                'photo_slots' => [],
+                'actions'     => [],
+            ],
+        ]);
+
+        // Tongkang 1 unloads only 4 of 10 -> finish bongkar allowed (multi-barge), report completed
+        $url1 = $this->baseUrl($this->step1, $this->tongkang1);
+        $s1 = $this->actingAs($this->picA, 'sanctum')->postJson($url1, [
+            'client_event_id' => 'pl-gate-s1',
+            'items'           => [
+                ['packing_list_item_id' => $this->countItem->id, 'quantity' => 4, 'unit' => 'UNIT'],
+            ],
+        ])->assertStatus(201)->json('data.id');
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url1}/{$s1}/close", ['base_version' => 1])->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url1}/finish-bongkar")->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
+            ['latitude' => -1.25, 'longitude' => 116.83, 'event_at' => now()->toIso8601String()]
+        )->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/complete"
+        )->assertStatus(200);
+
+        // Complete Checkpoint MUST BE BLOCKED 422 PACKING_LIST_INCOMPLETE (4 / 10)
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete"
+        )->assertStatus(422)
+            ->assertJsonPath('error_code', 'PACKING_LIST_INCOMPLETE');
+
+        // Tongkang 2 unloads remaining 6 of 10 -> total 10/10 (100%) -> Complete Checkpoint SUCCEEDS
+        $tongkang2 = Movement::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_type'         => MovementType::TRANSFER,
+            'movement_name'         => 'BG Gate 02',
+            'allocated_quantity'    => 10,
+            'allocated_unit'        => 'UNIT',
+            'status'                => MovementStatus::IN_PROGRESS,
+            'created_by'            => $this->picA->id,
+        ]);
+        \App\Models\Lashing::create([
+            'movement_id'         => $tongkang2->id,
+            'checkpoint_sequence' => 1,
+            'status'              => 'DONE',
+        ]);
+        $url2 = $this->baseUrl($this->step1, $tongkang2);
+        $s2 = $this->actingAs($this->picA, 'sanctum')->postJson($url2, [
+            'client_event_id' => 'pl-gate-s2',
+            'items'           => [
+                ['packing_list_item_id' => $this->countItem->id, 'quantity' => 6, 'unit' => 'UNIT'],
+            ],
+        ])->assertStatus(201)->json('data.id');
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url2}/{$s2}/close", ['base_version' => 1])->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url2}/finish-bongkar")->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang2->id}/report",
+            ['latitude' => -1.25, 'longitude' => 116.83, 'event_at' => now()->toIso8601String()]
+        )->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$tongkang2->id}/report/complete"
+        )->assertStatus(200);
+
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete"
+        )->assertStatus(200);
+    }
+
+    public function test_bongkar_exceeding_packing_list_returns_201_with_warning_not_422(): void
+    {
+        $bulkItem = PackingListItem::create([
+            'shipping_session_id' => $this->session->id,
+            'line_no'             => 10,
+            'item_name'           => 'Batu Bara Toleransi',
+            'total_quantity'      => 100.0,
+            'unit'                => 'MT',
+            'measure_type'        => PackingListItem::MEASURE_BULK,
+            'is_active'           => true,
+        ]);
+
+        $url = $this->baseUrl($this->step1, $this->tongkang1);
+
+        // Bongkar 100.4 MT dari total 100 MT -> harus 201 dengan warning exceeds_remaining, BUKAN 422
+        $resp = $this->actingAs($this->picA, 'sanctum')->postJson($url, [
+            'client_event_id' => 'over-100-4-mt',
+            'items'           => [
+                ['packing_list_item_id' => $bulkItem->id, 'quantity' => 100.4, 'unit' => 'MT'],
+            ],
+        ]);
+
+        $resp->assertStatus(201);
+        $warningCodes = collect($resp->json('warnings'))->pluck('code')->all();
+        $this->assertContains('exceeds_remaining', $warningCodes);
+    }
+
+    public function test_completion_gate_default_disabled_allows_completing_below_100_percent(): void
+    {
+        $this->assertFalse((bool) config('packing_list.completion_gate_enabled'));
+
+        $this->countItem->update(['total_quantity' => 10]);
+        $this->bulkItem->update(['is_active' => false]);
+
+        CiqpRecord::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+            'status'                => 'CLEARED',
+        ]);
+        \App\Models\Lashing::create([
+            'movement_id'         => $this->tongkang1->id,
+            'checkpoint_sequence' => 1,
+            'status'              => 'DONE',
+        ]);
+        $this->step1->update([
+            'template_snapshot' => ['fields' => [], 'photo_slots' => [], 'actions' => []],
+        ]);
+
+        // Unload only 4 of 10 (40%) -> gate disabled (default false) must allow 200 OK
+        $url = $this->baseUrl($this->step1, $this->tongkang1);
+        $s1 = $this->actingAs($this->picA, 'sanctum')->postJson($url, [
+            'client_event_id' => 'gate-off-s1',
+            'items'           => [['packing_list_item_id' => $this->countItem->id, 'quantity' => 4, 'unit' => 'UNIT']],
+        ])->assertStatus(201)->json('data.id');
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url}/{$s1}/close", ['base_version' => 1])->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url}/finish-bongkar")->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
+            ['latitude' => -1.25, 'longitude' => 116.83, 'event_at' => now()->toIso8601String()]
+        )->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/complete"
+        )->assertStatus(200);
+
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete"
+        )->assertStatus(200);
+    }
+
+    public function test_completion_gate_enabled_respects_tolerance_and_allows_supervisor_force_complete_with_reason(): void
+    {
+        config(['packing_list.completion_gate_enabled' => true]);
+        config(['packing_list.quantity_tolerance_percent' => 0.5]);
+
+        $this->countItem->update(['is_active' => false]);
+        $this->bulkItem->update(['total_quantity' => 100.0, 'is_active' => true]);
+
+        CiqpRecord::create([
+            'session_checkpoint_id' => $this->step1->id,
+            'movement_id'           => $this->tongkang1->id,
+            'status'                => 'CLEARED',
+        ]);
+        \App\Models\Lashing::create([
+            'movement_id'         => $this->tongkang1->id,
+            'checkpoint_sequence' => 1,
+            'status'              => 'DONE',
+        ]);
+        $this->step1->update([
+            'template_snapshot' => ['fields' => [], 'photo_slots' => [], 'actions' => []],
+        ]);
+
+        // Unload 99.0 MT out of 100 MT (below 99.5% tolerance)
+        $url = $this->baseUrl($this->step1, $this->tongkang1);
+        $s1 = $this->actingAs($this->picA, 'sanctum')->postJson($url, [
+            'client_event_id' => 'gate-on-below-tol',
+            'items'           => [['packing_list_item_id' => $this->bulkItem->id, 'quantity' => 99.0, 'unit' => 'MT']],
+        ])->assertStatus(201)->json('data.id');
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url}/{$s1}/close", ['base_version' => 1])->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson("{$url}/finish-bongkar")->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report",
+            ['latitude' => -1.25, 'longitude' => 116.83, 'event_at' => now()->toIso8601String()]
+        )->assertStatus(200);
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report/complete"
+        )->assertStatus(200);
+
+        // 1. Normal complete blocked 422 PACKING_LIST_INCOMPLETE
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete"
+        )->assertStatus(422)
+            ->assertJsonPath('error_code', 'PACKING_LIST_INCOMPLETE');
+
+        // 2. Field-worker cannot force_complete -> 403
+        $this->actingAs($this->picA, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete",
+            ['force_complete' => true, 'reason' => 'Susut muatan']
+        )->assertStatus(403);
+
+        // 3. Supervisor force_complete without reason -> 422 FORCE_COMPLETE_REASON_REQUIRED
+        $supervisor = User::factory()->create();
+        $supervisor->assignRole('supervisor');
+
+        $this->actingAs($supervisor, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete",
+            ['force_complete' => true, 'reason' => '   ']
+        )->assertStatus(422)
+            ->assertJsonPath('error_code', 'FORCE_COMPLETE_REASON_REQUIRED');
+
+        // 4. Supervisor force_complete WITH reason -> 200 OK & logged in activity_log
+        $this->actingAs($supervisor, 'sanctum')->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/complete",
+            ['force_complete' => true, 'reason' => 'Susut timbang 1 MT disetujui supervisor']
+        )->assertStatus(200);
+
+        $this->assertDatabaseHas('activity_log', [
+            'log_name'     => 'checkpoint',
+            'event'        => 'force_completed',
+            'subject_id'   => (string) $this->step1->id,
+            'causer_id'    => (string) $supervisor->id,
+        ]);
+    }
 }

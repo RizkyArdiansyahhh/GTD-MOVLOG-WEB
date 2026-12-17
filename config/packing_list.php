@@ -14,6 +14,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Packing List Completion Gate
+    |--------------------------------------------------------------------------
+    | When false (default), completing a checkpoint does NOT block on packing
+    | list percentage. When true, active packing list items must meet
+    | (100 - quantity_tolerance_percent)% unless manually force-completed
+    | with a mandatory reason by super-admin or supervisor.
+    */
+    'completion_gate_enabled' => filter_var(env('PACKING_LIST_COMPLETION_GATE_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+
+    /*
+    |--------------------------------------------------------------------------
     | Quantity Source Field Mapping per Checkpoint Sequence
     |--------------------------------------------------------------------------
     | Defines the default action_key and quantity field_key per step (1-4).

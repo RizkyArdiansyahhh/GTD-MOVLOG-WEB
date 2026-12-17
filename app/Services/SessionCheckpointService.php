@@ -15,6 +15,7 @@ use App\Models\SessionCheckpointPic;
 use App\Models\ShippingSession;
 use App\Models\User;
 use App\Enums\UserStatus;
+use App\Services\Notifications\SessionNotificationDispatcher;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -41,7 +42,7 @@ class SessionCheckpointService extends BaseService
     ): void {
         DB::transaction(function () use ($session, $initialAssignment) {
             $now = Carbon::now();
-            $checkpoints = Checkpoint::with(['reportTemplates.templateFields'])->orderBy('sequence', 'asc')->get();
+            $checkpoints = Checkpoint::with(['reportTemplates.templateFields', 'reportTemplates.checkpoint'])->orderBy('sequence', 'asc')->get();
 
             $firstCheckpoint = null;
 
@@ -330,9 +331,13 @@ class SessionCheckpointService extends BaseService
      *
      * @throws BusinessException
      */
-    public function completeCheckpoint(SessionCheckpoint $sessionCheckpoint): void
-    {
-        DB::transaction(function () use ($sessionCheckpoint) {
+    public function completeCheckpoint(
+        SessionCheckpoint $sessionCheckpoint,
+        ?\App\Models\User $actor = null,
+        bool $forceComplete = false,
+        ?string $forceReason = null,
+    ): void {
+        DB::transaction(function () use ($sessionCheckpoint, $actor, $forceComplete, $forceReason) {
             $lockedCheckpoint = SessionCheckpoint::where('id', $sessionCheckpoint->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -470,12 +475,84 @@ class SessionCheckpointService extends BaseService
                 }
             }
 
+            // 7. Validasi Kelengkapan Packing List (opsional via config packing_list.completion_gate_enabled, default false)
+            $gateEnabled = (bool) config('packing_list.completion_gate_enabled', false);
+            $trimmedForceReason = $forceReason !== null ? trim($forceReason) : '';
+
+            if ($forceComplete) {
+                $canForce = $actor !== null && (
+                    $actor->hasRole('super-admin')
+                    || $actor->hasRole('supervisor')
+                );
+                if (!$canForce) {
+                    throw new BusinessException(
+                        'Hanya super-admin atau supervisor yang dapat menutup tahap secara manual dengan alasan.',
+                        403,
+                        'FORBIDDEN_FORCE_COMPLETE'
+                    );
+                }
+                if ($trimmedForceReason === '') {
+                    throw new BusinessException(
+                        'Alasan wajib diisi untuk menutup tahap secara manual.',
+                        422,
+                        'FORCE_COMPLETE_REASON_REQUIRED'
+                    );
+                }
+            }
+
+            if ($gateEnabled && !$forceComplete) {
+                $hasActivePackingList = \App\Models\PackingListItem::where('shipping_session_id', $session->id)
+                    ->where('is_active', true)
+                    ->exists();
+
+                if ($hasActivePackingList) {
+                    $plProgress = app(\App\Services\PackingListProgressService::class)
+                        ->getCheckpointProgress($session, $lockedCheckpoint);
+
+                    $tolerance = (float) config('packing_list.quantity_tolerance_percent', 0.5);
+                    $minPct = max(0.0, 100.0 - $tolerance);
+
+                    $incompleteItems = collect($plProgress['items'] ?? [])
+                        ->filter(fn (array $item) => !empty($item['is_active']))
+                        ->filter(fn (array $item) => ((float) ($item['percentage'] ?? 0)) < $minPct && empty($item['is_within_tolerance']))
+                        ->values();
+
+                    if ($incompleteItems->isNotEmpty()) {
+                        $first = $incompleteItems->first();
+                        throw new BusinessException(
+                            sprintf(
+                                'Tidak bisa menyelesaikan tahap ini karena Packing List belum memenuhi batas toleransi (%s: %s dari %s %s).',
+                                $first['item_name'] ?? 'Item',
+                                $first['done_quantity'] ?? 0,
+                                $first['total_quantity'] ?? 0,
+                                $first['unit'] ?? ''
+                            ),
+                            422,
+                            'PACKING_LIST_INCOMPLETE'
+                        );
+                    }
+                }
+            }
+
             $now = Carbon::now();
 
             $lockedCheckpoint->update([
                 'status'        => SessionCheckpointStatus::COMPLETED,
                 'actual_finish' => $now,
             ]);
+
+            if ($forceComplete) {
+                activity('checkpoint')
+                    ->performedOn($lockedCheckpoint)
+                    ->causedBy($actor)
+                    ->event('force_completed')
+                    ->withProperties([
+                        'shipping_session_id' => (string) $session->id,
+                        'checkpoint_sequence' => $currentSeq,
+                        'force_reason'        => $trimmedForceReason,
+                    ])
+                    ->log("Tahap {$currentSeq} ditutup secara manual dengan alasan: {$trimmedForceReason}");
+            }
 
             // Find next checkpoint
             $nextSessionCheckpoint = SessionCheckpoint::where('shipping_session_id', $session->id)
@@ -496,6 +573,13 @@ class SessionCheckpointService extends BaseService
                 $session->update([
                     'current_checkpoint_id' => $nextSessionCheckpoint->checkpoint_id,
                 ]);
+
+                app(SessionNotificationDispatcher::class)->dispatchUpdated(
+                    $session->fresh(),
+                    $lockedCheckpoint->fresh(),
+                    $nextSessionCheckpoint->fresh(),
+                    auth()->id() !== null ? (string) auth()->id() : null,
+                );
             } else {
                 // All checkpoints finished
                 $session->update([
@@ -512,6 +596,12 @@ class SessionCheckpointService extends BaseService
                 } catch (\Throwable $e) {
                     // Log or preserve exception without blocking delivery if already processed
                 }
+
+                app(SessionNotificationDispatcher::class)->dispatchCompleted(
+                    $session->fresh(),
+                    $lockedCheckpoint->fresh(),
+                    auth()->id() !== null ? (string) auth()->id() : null,
+                );
             }
         });
     }
