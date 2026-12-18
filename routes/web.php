@@ -257,6 +257,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('laporan.index');
         Route::get('laporan/export', [LaporanController::class, 'export'])
             ->name('laporan.export');
+        Route::get('laporan/history', [LaporanController::class, 'history'])
+            ->name('laporan.history');
+        Route::get('laporan/history/{reportExport}/download', [LaporanController::class, 'downloadHistory'])
+            ->name('laporan.history.download');
         Route::get('reports', [LaporanController::class, 'index'])
             ->name('reports.index');
         Route::get('report', [LaporanController::class, 'index'])

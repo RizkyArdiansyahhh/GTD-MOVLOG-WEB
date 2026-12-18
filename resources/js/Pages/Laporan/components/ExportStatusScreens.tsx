@@ -164,9 +164,15 @@ interface ExportSuccessProps {
     result: ExportResult;
     periodLabel: string;
     onReset: () => void;
+    onViewHistory: () => void;
 }
 
-export const ExportSuccess: React.FC<ExportSuccessProps> = ({ result, periodLabel, onReset }) => {
+export const ExportSuccess: React.FC<ExportSuccessProps> = ({
+    result,
+    periodLabel,
+    onReset,
+    onViewHistory,
+}) => {
     const isPdf = result.fileName.toLowerCase().endsWith('.pdf');
 
     const FileIcon = isPdf ? (
@@ -280,6 +286,7 @@ export const ExportSuccess: React.FC<ExportSuccessProps> = ({ result, periodLabe
                 {/* Footer Actions */}
                 <div style={{ display: 'flex', justifyContent: 'center', gap: 24 }}>
                     <button
+                        type="button"
                         onClick={onReset}
                         style={{
                             background: 'none',
@@ -294,6 +301,8 @@ export const ExportSuccess: React.FC<ExportSuccessProps> = ({ result, periodLabe
                         Back to Dashboard
                     </button>
                     <button
+                        type="button"
+                        onClick={onViewHistory}
                         style={{
                             background: 'none',
                             border: 'none',

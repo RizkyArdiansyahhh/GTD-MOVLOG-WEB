@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Head } from '@inertiajs/react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
@@ -7,8 +7,15 @@ import { DateRangeCard, FileFormatCard } from './components/ExportOptionsCards';
 import { DownloadHistoryTable } from './components/DownloadHistoryTable';
 import { ExportSummary } from './components/ExportSummary';
 import { ExportProcessing, ExportSuccess } from './components/ExportStatusScreens';
+import type { DownloadHistoryItem } from './types/laporan';
 
-export default function Laporan() {
+interface LaporanProps {
+    initialHistory?: DownloadHistoryItem[];
+}
+
+export default function Laporan({ initialHistory = [] }: LaporanProps) {
+    const historyRef = useRef<HTMLDivElement | null>(null);
+
     const {
         selectedPreset,
         dateRange,
@@ -16,6 +23,10 @@ export default function Laporan() {
         exportStatus,
         progress,
         exportResult,
+        errorMessage,
+        history,
+        showAllHistory,
+        isLoadingHistory,
         periodLabel,
         formatLabel,
         handlePresetChange,
@@ -23,8 +34,16 @@ export default function Laporan() {
         handleExport,
         handleCancel,
         handleReset,
+        handleToggleShowAllHistory,
         setSelectedFormat,
-    } = useLaporan();
+    } = useLaporan(initialHistory);
+
+    const handleViewHistory = () => {
+        handleReset();
+        setTimeout(() => {
+            historyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+    };
 
     /* ── Processing State ─────────────────────────────── */
     if (exportStatus === 'processing') {
@@ -54,6 +73,7 @@ export default function Laporan() {
                         result={exportResult}
                         periodLabel={periodLabel}
                         onReset={handleReset}
+                        onViewHistory={handleViewHistory}
                     />
                 </div>
             </DashboardLayout>
@@ -69,8 +89,17 @@ export default function Laporan() {
                 {/* Page Header */}
                 <PageHeader
                     title="Laporan & Rekapitulasi"
-                    subtitle="Ekspor dan unduh rekapitulasi pengiriman logistik dalam format Excel atau PDF."
+                    subtitle="Ekspor dan unduh rekapitulasi pengiriman logistik dalam format Excel (.xlsx) atau PDF."
                 />
+
+                {errorMessage && (
+                    <div
+                        role="alert"
+                        className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                    >
+                        {errorMessage}
+                    </div>
+                )}
 
                 {/* 2-Column Responsive Layout */}
                 <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
@@ -88,7 +117,14 @@ export default function Laporan() {
                             onFormatChange={setSelectedFormat}
                         />
 
-                        <DownloadHistoryTable />
+                        <div ref={historyRef}>
+                            <DownloadHistoryTable
+                                items={history}
+                                showAll={showAllHistory}
+                                isLoading={isLoadingHistory}
+                                onToggleShowAll={handleToggleShowAllHistory}
+                            />
+                        </div>
                     </div>
 
                     {/* Right Column */}

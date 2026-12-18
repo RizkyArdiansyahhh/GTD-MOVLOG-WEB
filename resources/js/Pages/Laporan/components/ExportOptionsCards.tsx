@@ -166,7 +166,7 @@ const FORMAT_OPTIONS: FormatOption[] = [
     },
     {
         key: 'excel',
-        label: 'Excel / CSV',
+        label: 'Excel (.xlsx)',
         description: 'Suitable for raw data processing.',
         icon: EXCEL_ICON,
     },
