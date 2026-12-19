@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useState, type FormEventHandler } from 'react';
 import Toast from '@/Components/Toast';
@@ -11,7 +11,6 @@ export default function Login() {
     });
 
     const [showPassword, setShowPassword] = useState(false);
-    const [showForgotHint, setShowForgotHint] = useState(false);
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
@@ -166,20 +165,13 @@ export default function Login() {
                                     <span>Remember Me</span>
                                 </label>
 
-                                <button
-                                    type="button"
-                                    onClick={() => setShowForgotHint((v) => !v)}
-                                    className="text-xs text-zinc-400 hover:text-[#0F172A] transition-colors cursor-pointer"
+                                <Link
+                                    href="/forgot-password"
+                                    className="text-xs text-zinc-400 hover:text-[#0F172A] transition-colors"
                                 >
                                     Forgot Password?
-                                </button>
+                                </Link>
                             </div>
-
-                            {showForgotHint && (
-                                <div className="rounded-xl bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 text-xs text-zinc-600">
-                                    Hubungi Super Admin untuk reset kata sandi akun Anda.
-                                </div>
-                            )}
 
                             {/* Login Button */}
                             <div className="pt-2">
