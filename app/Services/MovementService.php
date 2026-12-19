@@ -1365,6 +1365,9 @@ class MovementService extends BaseService
             if ($isTongkangBongkarStage && in_array($key, $deprecatedBongkarKeys, true)) {
                 continue;
             }
+            if ($isTongkangBongkarStage && in_array($key, ['nama_tongkang', 'kapasitas_tongkang'], true)) {
+                continue;
+            }
             if ($key === 'ciqp_status' || $key === 'status_ciqp') {
                 $ciqpStatus = $report->movement?->ciqpRecord?->status;
                 if (empty($ciqpStatus) || $ciqpStatus === 'PENDING') {

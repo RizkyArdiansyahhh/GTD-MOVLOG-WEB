@@ -67,6 +67,10 @@ class ReportResource extends JsonResource
         $photosList = [];
         if ($this->relationLoaded('photos')) {
             foreach ($this->photos as $photo) {
+                // Exclude discharge session photos so they never leak into movement/action report photo lists
+                if ($photo->discharge_session_id !== null) {
+                    continue;
+                }
                 $fKey = $photo->field_key ?? $photo->templateField?->field_key;
                 $aKey = $photo->action_key ?? $photo->templateField?->action_key ?? 'operational';
                 $photoItem = [
