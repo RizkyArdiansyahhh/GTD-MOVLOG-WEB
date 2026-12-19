@@ -205,7 +205,7 @@ export function CertificateOfOriginStep() {
         setIsSaving(true);
         try {
             const formData = new FormData();
-      formData.append('assignment_no_ref', assignmentNoRef);
+      if (assignmentNoRef) formData.append('assignment_no_ref', assignmentNoRef);
       formData.append('customer_id', String(selectedCustomer?.id));
       formData.append('document_type_id', '4');
       formData.append('document_data', JSON.stringify(data));

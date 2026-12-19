@@ -61,8 +61,9 @@ const menuSections: MenuSection[] = [
                 href: '/monitoring-checkpoint',
                 activeMatchPrefixes: ['/monitoring-checkpoint', '/monitoring-barang'],
                 icon: MapPin,
+                roles: ['super-admin', 'staff', 'supervisor'],
             },
-            { label: 'Reports', href: '/laporan', icon: BarChart3, activeMatchPrefixes: ['/reports', '/report'] },
+            { label: 'Reports', href: '/laporan', icon: BarChart3, activeMatchPrefixes: ['/reports', '/report'], roles: ['super-admin', 'staff', 'supervisor'] },
         ],
     },
     {

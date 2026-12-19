@@ -128,16 +128,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('kelola-akun.store');
         Route::patch('kelola-akun/{user}/status', [KelolaAkunController::class, 'toggleStatus'])
             ->name('kelola-akun.toggle-status');
+
+        // Master Template Laporan (Read-Only SOP Catalog — locked to preserve mobile & historical integrity)
+        Route::get('template-laporan', [ReportTemplateController::class, 'index'])
+            ->name('template-laporan.index');
     });
 
     // --- Kelola Sesi Pekerja (Super Admin & Staff) --------------------
     Route::middleware('role:super-admin|staff')->group(function () {
         Route::get('sesi-pekerja', [SesiPekerjaController::class, 'index'])
             ->name('sesi-pekerja');
-
-        // Master Template Laporan (Read-Only SOP Catalog — locked to preserve mobile & historical integrity)
-        Route::get('template-laporan', [ReportTemplateController::class, 'index'])
-            ->name('template-laporan.index');
 
         // Aliases for kelola-sesi
         Route::get('kelola-sesi', [SesiPekerjaController::class, 'index'])
@@ -257,6 +257,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('laporan.index');
         Route::get('laporan/export', [LaporanController::class, 'export'])
             ->name('laporan.export');
+        Route::get('laporan/history', [LaporanController::class, 'history'])
+            ->name('laporan.history');
+        Route::get('laporan/history/{reportExport}/download', [LaporanController::class, 'downloadHistory'])
+            ->name('laporan.history.download');
         Route::get('reports', [LaporanController::class, 'index'])
             ->name('reports.index');
         Route::get('report', [LaporanController::class, 'index'])

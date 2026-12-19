@@ -74,6 +74,7 @@ export default function Index({ users, filters }: UsersIndexProps) {
 
             {/* Table */}
             <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                     <thead>
                         <tr className="border-b border-slate-800">
@@ -141,6 +142,7 @@ export default function Index({ users, filters }: UsersIndexProps) {
                         )}
                     </tbody>
                 </table>
+                </div>
 
                 {/* Pagination */}
                 {users.meta.last_page > 1 && (

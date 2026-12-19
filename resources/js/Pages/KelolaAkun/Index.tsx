@@ -65,12 +65,12 @@ export default function Index() {
         return roles.includes('super-admin') || roles.includes('Super Admin');
     }, [auth]);
 
-    // Determine if server data is present and non-empty
-    const hasServerData = users && Array.isArray(users.data) && users.data.length > 0;
+    // Determine if server data is present (even when filtered result is empty)
+    const hasServerData = Boolean(users && Array.isArray(users.data));
 
     // Base user list: server data if available, otherwise exact AdminUserSeeder data
     const [localUsers, setLocalUsers] = useState<KelolaAkunUser[]>(seederUsers);
-    const baseUsers: KelolaAkunUser[] = hasServerData ? users.data : localUsers;
+    const baseUsers: KelolaAkunUser[] = hasServerData ? users!.data : localUsers;
 
     const [search, setSearch] = useState(filters?.search ?? '');
     const [roleFilter, setRoleFilter] = useState(filters?.role ?? 'All Roles');
@@ -277,9 +277,9 @@ export default function Index() {
     };
 
     // Pagination bounds
-    const totalPages = hasServerData ? (users.last_page ?? 1) : Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
+    const totalPages = hasServerData ? (users?.last_page ?? 1) : Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
     const paginatedUsers = hasServerData ? filteredUsers : filteredUsers.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
-    const totalItems = hasServerData ? (users.total ?? filteredUsers.length) : filteredUsers.length;
+    const totalItems = hasServerData ? (users?.total ?? filteredUsers.length) : filteredUsers.length;
 
     return (
         <DashboardLayout>

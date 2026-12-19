@@ -4,17 +4,7 @@ export type ExportStatus = 'idle' | 'processing' | 'done';
 
 export type DateRangePreset = '7days' | 'thisMonth' | 'lastQuarter' | 'custom';
 
-export type QuickFilterType = '7_hari' | 'bulan_ini' | 'kuartal_terakhir' | 'custom';
-
-export type DownloadStatus = 'ready' | 'expired' | 'processing' | 'Siap Unduh' | 'Kedaluwarsa';
-
-export interface FileFormatOption {
-    id: ExportFormat;
-    name: string;
-    subLabel: string;
-    description: string;
-    iconType: 'pdf' | 'excel';
-}
+export type DownloadStatus = 'ready' | 'expired' | 'processing' | 'failed';
 
 export interface DateRange {
     from: string;
@@ -28,13 +18,7 @@ export interface DownloadHistoryItem {
     createdAt: string;
     fileSize: string;
     status: DownloadStatus;
-    downloadUrl?: string;
-}
-
-export interface ExportSummaryData {
-    reportType: string;
-    period: string;
-    format: string;
+    downloadUrl?: string | null;
 }
 
 export interface ExportResult {

@@ -128,7 +128,7 @@ export default function InsurancePreview({ document }: InsurancePreviewProps) {
                 <h4 className="font-bold text-[#06283A] uppercase tracking-wide mb-1 text-[10px]">
                     5. Cargo Detail (List)
                 </h4>
-                <div className="overflow-hidden border border-gray-200 rounded">
+                <div className="overflow-x-auto border border-gray-200 rounded">
                     <table className="w-full text-left border-collapse text-[10px]">
                         <thead>
                             <tr className="bg-[#06283A] text-white font-semibold">

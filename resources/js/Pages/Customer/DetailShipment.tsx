@@ -264,7 +264,7 @@ export default function DetailShipment({
                         <h3 className="font-bold text-xs uppercase tracking-wider text-slate-400 pb-2 border-b border-slate-100">
                             Route &amp; Schedule Information
                         </h3>
-                        <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                             <div>
                                 <span className="text-[10px] text-slate-400 block font-semibold uppercase">Origin:</span>
                                 <span className="font-semibold text-slate-900">{shipment.origin}</span>
@@ -389,7 +389,7 @@ export default function DetailShipment({
                                                     )}
                                                 </div>
 
-                                                <div className="grid grid-cols-2 gap-2 mt-3 pt-2.5 border-t border-slate-200 text-xs">
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3 pt-2.5 border-t border-slate-200 text-xs">
                                                     <div>
                                                         <span className="text-[10px] text-slate-400 block font-semibold uppercase">Start Time:</span>
                                                         <span className="font-medium text-slate-800">{node.actual_start || '-'}</span>

@@ -448,7 +448,7 @@ export default function CustomerLayout({ children }: CustomerLayoutProps) {
                 </header>
 
                 {/* Mobile Navigation Tabs */}
-                <div className="md:hidden flex items-center justify-around bg-white rounded-xl border border-slate-200 mt-2 py-2 px-3 shadow-xs">
+                <div className="md:hidden flex items-center justify-around bg-white rounded-xl border border-slate-200 mt-2 py-2 px-1.5 gap-1 shadow-xs overflow-x-auto">
                     {navLinks.map((item) => {
                         const active = isActive(item.href);
                         const Icon = item.icon;
@@ -456,7 +456,7 @@ export default function CustomerLayout({ children }: CustomerLayoutProps) {
                             <Link
                                 key={item.href}
                                 href={item.href}
-                                className={`flex items-center gap-1.5 py-1.5 px-4 rounded-lg text-xs font-bold transition-all ${
+                                className={`flex items-center justify-center gap-1 py-1.5 px-2.5 sm:px-4 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                                     active
                                         ? 'text-slate-900 shadow-xs'
                                         : 'text-slate-500 hover:text-slate-800'
