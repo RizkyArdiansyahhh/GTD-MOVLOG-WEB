@@ -1,8 +1,10 @@
 export type ShippingStatus =
   | 'Menunggu'
     | 'Pending'
+    | 'Pending Verification'
     | 'In Transit'
     | 'Delivered'
+    | 'Delayed'
     | 'Cancelled'
   | 'Dalam Perjalanan'
   | 'Sampai Checkpoint'

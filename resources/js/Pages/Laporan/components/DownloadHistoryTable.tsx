@@ -1,6 +1,5 @@
 import React from 'react';
-import type { DownloadHistoryItem, DownloadStatus, ExportFormat } from '../types/laporan';
-import { MOCK_DOWNLOAD_HISTORY } from '../constants/laporan';
+import type { DownloadHistoryItem, ExportFormat } from '../types/laporan';
 
 /* ─── Badge helpers ─────────────────────────────────────── */
 const FORMAT_BADGE: Record<ExportFormat, { bg: string; text: string; label: string }> = {
@@ -10,10 +9,9 @@ const FORMAT_BADGE: Record<ExportFormat, { bg: string; text: string; label: stri
 
 const STATUS_BADGE: Record<string, { bg: string; text: string; label: string }> = {
     ready: { bg: '#DCFCE7', text: '#15803D', label: 'Ready' },
-    'Siap Unduh': { bg: '#DCFCE7', text: '#15803D', label: 'Ready' },
     expired: { bg: '#F3F4F6', text: '#6B7280', label: 'Expired' },
-    'Kedaluwarsa': { bg: '#F3F4F6', text: '#6B7280', label: 'Expired' },
     processing: { bg: '#FFF4D6', text: '#B7791F', label: 'Processing' },
+    failed: { bg: '#FEE2E2', text: '#DC2626', label: 'Failed' },
 };
 
 interface RowProps {
@@ -21,8 +19,8 @@ interface RowProps {
 }
 
 const HistoryRow: React.FC<RowProps> = ({ item }) => {
-    const fmtBadge = FORMAT_BADGE[item.format];
-    const stBadge = STATUS_BADGE[item.status];
+    const fmtBadge = FORMAT_BADGE[item.format] ?? FORMAT_BADGE.excel;
+    const stBadge = STATUS_BADGE[item.status] ?? STATUS_BADGE.expired;
 
     const [hovered, setHovered] = React.useState(false);
 
@@ -101,8 +99,19 @@ const HistoryRow: React.FC<RowProps> = ({ item }) => {
     );
 };
 
-/* ─── Main Component ─────────────────────────────────────── */
-export const DownloadHistoryTable: React.FC = () => {
+interface DownloadHistoryTableProps {
+    items: DownloadHistoryItem[];
+    showAll: boolean;
+    isLoading?: boolean;
+    onToggleShowAll: () => void;
+}
+
+export const DownloadHistoryTable: React.FC<DownloadHistoryTableProps> = ({
+    items,
+    showAll,
+    isLoading = false,
+    onToggleShowAll,
+}) => {
     return (
         <div
             style={{
@@ -133,17 +142,23 @@ export const DownloadHistoryTable: React.FC = () => {
                         Report Download History
                     </span>
                 </div>
-                <button style={{
-                    padding: '6px 14px',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: 8,
-                    background: '#fff',
-                    color: '#B7791F',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                }}>
-                    View All
+                <button
+                    type="button"
+                    onClick={onToggleShowAll}
+                    disabled={isLoading}
+                    style={{
+                        padding: '6px 14px',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: 8,
+                        background: '#fff',
+                        color: '#B7791F',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: isLoading ? 'wait' : 'pointer',
+                        opacity: isLoading ? 0.6 : 1,
+                    }}
+                >
+                    {showAll ? 'Show Latest' : 'View All'}
                 </button>
             </div>
 
@@ -178,9 +193,23 @@ export const DownloadHistoryTable: React.FC = () => {
                         </tr>
                     </thead>
                     <tbody>
-                        {MOCK_DOWNLOAD_HISTORY.map((item) => (
-                            <HistoryRow key={item.id} item={item} />
-                        ))}
+                        {items.length === 0 ? (
+                            <tr>
+                                <td
+                                    colSpan={6}
+                                    style={{
+                                        padding: '28px 16px',
+                                        textAlign: 'center',
+                                        fontSize: 13,
+                                        color: '#6B7280',
+                                    }}
+                                >
+                                    Belum ada riwayat unduhan laporan. Klik &ldquo;EXPORT REPORT NOW&rdquo; untuk membuat laporan baru.
+                                </td>
+                            </tr>
+                        ) : (
+                            items.map((item) => <HistoryRow key={item.id} item={item} />)
+                        )}
                     </tbody>
                 </table>
             </div>

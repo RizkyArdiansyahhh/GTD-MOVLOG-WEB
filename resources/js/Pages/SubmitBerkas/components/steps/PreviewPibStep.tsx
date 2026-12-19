@@ -629,7 +629,7 @@ export function PreviewPibStep({ onFinished }: PreviewPibStepProps) {
                             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: '#06283A' }}>
                                 Item {index + 1}: {item.descriptionOfGoods || '—'}
                             </p>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 16px', fontSize: 12 }}>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
                                 <span style={rowLabelStyle}>Type</span>
                                 <span style={{ ...rowValueStyle, textAlign: 'left' }}>{item.type || '—'}</span>
 

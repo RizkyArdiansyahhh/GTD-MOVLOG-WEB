@@ -4,6 +4,7 @@ import { Check, ChevronDown, Search, X } from "lucide-react";
 import DashboardLayout from "@/Layouts/DashboardLayout";
 import PageHeader from "@/Components/PageHeader";
 import type { WorkSession, FieldWorker, SessionStage } from "./types";
+import { STAGE_LABELS } from "./types";
 import { mockWorkSessions, mockFieldWorkers } from "./mockData";
 import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 
