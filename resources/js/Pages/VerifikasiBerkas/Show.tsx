@@ -229,7 +229,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                 {/* ──────── MASTER-DETAIL LAYOUT ──────── */}
                 <div className="flex flex-col lg:flex-row gap-6 items-stretch">
                 {/* ── LEFT PANEL: Documents List ── */}
-                <div className="w-full lg:w-[58%] md:w-[45%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between">
+                <div className="w-full lg:w-[58%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between">
                     <div>
                         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
                             <div className="flex items-center gap-2">
@@ -281,7 +281,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                 </div>
 
                 {/* ── RIGHT PANEL: PDF Preview & Verification ── */}
-                <div className="w-full lg:w-[42%] md:w-[55%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between gap-4">
+                <div className="w-full lg:w-[42%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between gap-4">
                     <div>
                         <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-3">
                             <div>
