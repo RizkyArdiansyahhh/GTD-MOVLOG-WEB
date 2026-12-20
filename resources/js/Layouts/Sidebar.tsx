@@ -13,7 +13,6 @@ import {
     X,
     ChevronLeft,
     ChevronRight,
-    Headphones,
     Ship,
 } from 'lucide-react';
 import type { PageProps } from '@/types';
@@ -293,25 +292,6 @@ export default function Sidebar({
                     );
                 })}
             </nav>
-
-            {/* -- Bottom Sidebar Card: Support GTD -- */}
-            <div className={`p-3 border-t border-gray-100 shrink-0 bg-gray-50/50 ${collapsed ? 'px-2' : 'px-3'}`}>
-                {!collapsed ? (
-                    <div className="p-3 rounded-2xl bg-slate-100/80 border border-slate-200/60 flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                            <Headphones size={16} strokeWidth={2} />
-                        </div>
-                        <div className="flex flex-col min-w-0 flex-1 leading-tight">
-                            <span className="text-xs font-bold text-gray-900 truncate">GTD Support</span>
-                            <span className="text-[10px] text-gray-500 truncate">24/7 Assistance</span>
-                        </div>
-                    </div>
-                ) : (
-                    <div className="flex justify-center py-1 text-gray-400" title="GTD Support 24/7">
-                        <Headphones size={18} strokeWidth={1.8} />
-                    </div>
-                )}
-            </div>
         </div>
     );
 
