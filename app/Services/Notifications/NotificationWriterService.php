@@ -51,26 +51,28 @@ class NotificationWriterService
                 ->where('dedupe_key', $dedupeKey)
                 ->value('id');
 
-            // Only create delivery rows if the user has registered active push devices
-            $activeDevices = UserDevice::where('user_id', (string) $recipient->id)
-                ->where('is_active', true)
-                ->get(['id']);
-
+            // Only create delivery rows if the notification row was actually inserted and user has active push devices
             $deliveriesCreated = 0;
-            if ($activeDevices->isNotEmpty() && $notificationId !== '') {
-                $rows = $activeDevices->map(fn ($device) => [
-                    'id'              => strtolower((string) Str::ulid()),
-                    'notification_id' => $notificationId,
-                    'user_id'         => (string) $recipient->id,
-                    'user_device_id'  => (string) $device->id,
-                    'channel'         => 'fcm',
-                    'status'          => NotificationDelivery::STATUS_PENDING,
-                    'attempts'        => 0,
-                    'created_at'      => $now,
-                    'updated_at'      => $now,
-                ])->all();
+            if ($insertedCount > 0 && $notificationId !== '') {
+                $activeDevices = UserDevice::where('user_id', (string) $recipient->id)
+                    ->where('is_active', true)
+                    ->get(['id']);
 
-                $deliveriesCreated = DB::table('notification_deliveries')->insertOrIgnore($rows);
+                if ($activeDevices->isNotEmpty()) {
+                    $rows = $activeDevices->map(fn ($device) => [
+                        'id'              => strtolower((string) Str::ulid()),
+                        'notification_id' => $notificationId,
+                        'user_id'         => (string) $recipient->id,
+                        'user_device_id'  => (string) $device->id,
+                        'channel'         => 'fcm',
+                        'status'          => NotificationDelivery::STATUS_PENDING,
+                        'attempts'        => 0,
+                        'created_at'      => $now,
+                        'updated_at'      => $now,
+                    ])->all();
+
+                    $deliveriesCreated = DB::table('notification_deliveries')->insertOrIgnore($rows);
+                }
             }
 
             return [

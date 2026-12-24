@@ -200,9 +200,12 @@ class Phase1SessionNotificationsTest extends TestCase
         $internalIds = $groups['internal']->pluck('id')->map(fn ($id) => (string) $id)->all();
         $customerIds = $groups['customer']->pluck('id')->map(fn ($id) => (string) $id)->all();
 
-        $this->assertSame([(string) $this->picUser2->id], $internalIds);
-        $this->assertNotContains((string) $this->superAdmin->id, $internalIds);
-        $this->assertNotContains((string) $this->supervisor->id, $internalIds);
+        $this->assertNotContains((string) $this->picUser1->id, $internalIds, 'Actor must be excluded');
+        $this->assertContains((string) $this->picUser2->id, $internalIds);
+        $this->assertContains((string) $this->superAdmin->id, $internalIds);
+        $this->assertContains((string) $this->supervisor->id, $internalIds);
+        $this->assertContains((string) $this->staffUser->id, $internalIds);
+        $this->assertNotContains((string) $this->fieldWorker->id, $internalIds);
 
         $this->assertSame([(string) $this->customerUserA->id], $customerIds);
         $this->assertNotContains((string) $this->customerUserB->id, $customerIds);
@@ -219,6 +222,7 @@ class Phase1SessionNotificationsTest extends TestCase
 
         $this->assertNotContains((string) $this->superAdmin->id, $internalIds);
         $this->assertContains((string) $this->supervisor->id, $internalIds);
+        $this->assertContains((string) $this->staffUser->id, $internalIds);
         $this->assertContains((string) $this->fieldWorker->id, $internalIds);
 
         $this->assertSame([(string) $this->customerUserA->id], $customerIds);
@@ -561,5 +565,157 @@ class Phase1SessionNotificationsTest extends TestCase
             1,
             $this->supervisor->notifications()->where('shipping_session_id', $session->id)->where('event_code', 'SESSION_CREATED')->count()
         );
+    }
+
+    public function test_dispatcher_in_explicit_transaction_swallows_redis_failure_after_commit_and_preserves_business_commit(): void
+    {
+        config(['notifications.pipeline' => 'new']);
+        config(['database.redis.broken_tx_test' => [
+            'host'     => '127.0.0.1',
+            'port'     => 6399,
+            'database' => 0,
+            'timeout'  => 0.1,
+        ]]);
+        config(['queue.connections.broken_tx_redis' => [
+            'driver'     => 'redis',
+            'connection' => 'broken_tx_test',
+            'queue'      => 'notifications',
+        ]]);
+        config(['notifications.queue_connection' => 'broken_tx_redis']);
+
+        $session = DB::transaction(function (): ShippingSession {
+            $created = $this->makeSession('TXRED1');
+            app(SessionNotificationDispatcher::class)->dispatchCreated($created, (string) $this->superAdmin->id);
+
+            return $created;
+        });
+
+        $this->assertDatabaseHas('shipping_sessions', [
+            'id'            => $session->id,
+            'assignment_no' => $session->assignment_no,
+        ]);
+    }
+
+    public function test_recipient_resolver_for_session_created_includes_user_with_permission_via_custom_role(): void
+    {
+        $assignPerm = Permission::firstOrCreate(['name' => 'shipping_sessions.update', 'guard_name' => 'web']);
+        $customRole = Role::firstOrCreate(['name' => 'custom-dispatcher', 'guard_name' => 'web']);
+        $customRole->givePermissionTo($assignPerm);
+
+        $customUser = $this->makeUser('custom_disp_' . Str::lower(Str::random(5)) . '@example.com', 'custom-dispatcher');
+
+        $session = $this->makeSession('CUSTROLE1', $this->superAdmin);
+        $recipients = app(SessionNotificationRecipientResolver::class)->forSessionCreated($session, (string) $this->superAdmin->id);
+        $ids = $recipients->pluck('id')->map(fn ($id) => (string) $id)->all();
+
+        $this->assertContains((string) $customUser->id, $ids);
+    }
+
+    public function test_pic_assigner_roles_matches_legacy_authorize_super_admin_role_set(): void
+    {
+        $expectedLegacySet = ['super-admin', 'Super Admin', 'Super-Admin', 'staff', 'Staff'];
+        $actualSet = array_values(array_unique(UserRole::picAssignerRoles()));
+
+        sort($expectedLegacySet);
+        sort($actualSet);
+
+        $this->assertSame($expectedLegacySet, $actualSet);
+    }
+
+    public function test_internal_recipient_parity_new_is_superset_of_legacy_excluding_actor(): void
+    {
+        $session = $this->makeSession('PARINT1', $this->fieldWorker);
+        $cp2 = Checkpoint::firstOrCreate(['sequence' => 2], ['name' => 'Step 2']);
+        $nextStage = SessionCheckpoint::create([
+            'shipping_session_id' => $session->id,
+            'checkpoint_id'       => $cp2->id,
+            'pic_user_id'         => $this->picUser1->id,
+            'status'              => SessionCheckpointStatus::IN_PROGRESS,
+        ]);
+        SessionCheckpointPic::create([
+            'session_checkpoint_id' => $nextStage->id,
+            'user_id'               => $this->picUser2->id,
+            'action_key'            => 'ALL',
+            'is_primary'            => false,
+        ]);
+
+        $actorId = (string) $this->superAdmin->id;
+        $legacySvc = app(\App\Services\InternalNotificationService::class);
+        $resolver = app(SessionNotificationRecipientResolver::class);
+
+        // 1. SESSION_CREATED: new ⊇ (legacy sessionOwners \ {actor})
+        $legacyCreated = $legacySvc->sessionOwners()->pluck('id')->map(fn ($id) => (string) $id)->reject(fn ($id) => $id === $actorId)->all();
+        $newCreated = $resolver->forSessionCreated($session, $actorId)->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->assertSame([], array_values(array_diff($legacyCreated, $newCreated)), 'SESSION_CREATED new must be superset of legacy sessionOwners minus actor');
+
+        // 2. SESSION_UPDATED: new ⊇ (legacy monitors + next PICs \ {actor})
+        $legacyMonitors = $legacySvc->monitors()->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $legacyUpdated = array_values(array_diff(
+            array_unique(array_merge($legacyMonitors, [(string) $this->picUser1->id, (string) $this->picUser2->id])),
+            [$actorId]
+        ));
+        $newUpdated = $resolver->forSessionUpdated($session, $nextStage, $actorId)['internal']->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->assertSame([], array_values(array_diff($legacyUpdated, $newUpdated)), 'SESSION_UPDATED new must be superset of legacy monitors + next PICs minus actor');
+
+        // 3. SESSION_COMPLETED: new ⊇ (legacy monitors \ {actor})
+        $legacyCompleted = array_values(array_diff($legacyMonitors, [$actorId]));
+        $newCompleted = $resolver->forSessionCompleted($session, $actorId)['internal']->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->assertSame([], array_values(array_diff($legacyCompleted, $newCompleted)), 'SESSION_COMPLETED new must be superset of legacy monitors minus actor');
+        $this->assertContains((string) $this->fieldWorker->id, $newCompleted, 'SESSION_COMPLETED new also includes created_by');
+    }
+
+    public function test_internal_notification_urls_and_destination_text_match_legacy_conventions(): void
+    {
+        $session = ShippingSession::create([
+            'customer_id'    => $this->customerA->id,
+            'created_by'     => $this->supervisor->id,
+            'assignment_no'  => 'LTR/2026 09',
+            'cargo_name'     => 'Excavator',
+            'total_quantity' => 5,
+            'unit'           => 'Unit',
+            'origin'         => 'Jakarta',
+            'destination'    => 'Site Batubara, Balikpapan',
+            'status'         => ShippingSessionStatus::IN_TRANSIT,
+        ]);
+
+        $cp1 = Checkpoint::firstOrCreate(['sequence' => 1], ['name' => 'Step 1']);
+        $cp2 = Checkpoint::firstOrCreate(['sequence' => 2], ['name' => 'Step 2']);
+        $stage1 = SessionCheckpoint::create([
+            'shipping_session_id' => $session->id,
+            'checkpoint_id'       => $cp1->id,
+            'pic_user_id'         => $this->picUser1->id,
+            'status'              => SessionCheckpointStatus::COMPLETED,
+        ]);
+        $stage2 = SessionCheckpoint::create([
+            'shipping_session_id' => $session->id,
+            'checkpoint_id'       => $cp2->id,
+            'pic_user_id'         => $this->picUser2->id,
+            'status'              => SessionCheckpointStatus::IN_PROGRESS,
+        ]);
+
+        $listener = app(DispatchSessionNotifications::class);
+        $listener->handle(new SessionCreated($session, (string) $this->superAdmin->id, 'new'));
+        $listener->handle(new SessionAssigned($session, (string) Str::ulid(), [(string) $this->picUser2->id], [], (string) $this->superAdmin->id, 'new'));
+        $listener->handle(new SessionUpdated($session, $stage1, $stage2, (string) $this->superAdmin->id, 'new'));
+        $listener->handle(new SessionCompleted($session, $stage2, (string) $this->superAdmin->id, 'new'));
+
+        $expectedEncodedMonitoringUrl = '/monitoring-checkpoint/' . rawurlencode('LTR/2026 09');
+
+        $createdNotif = $this->supervisor->notifications()->where('shipping_session_id', $session->id)->where('event_code', 'SESSION_CREATED')->first();
+        $assignedNotif = $this->picUser2->notifications()->where('shipping_session_id', $session->id)->where('event_code', 'SESSION_ASSIGNED')->first();
+        $updatedNotif = $this->supervisor->notifications()->where('shipping_session_id', $session->id)->where('event_code', 'SESSION_UPDATED')->first();
+        $completedInternalNotif = $this->supervisor->notifications()->where('shipping_session_id', $session->id)->where('event_code', 'SESSION_COMPLETED')->first();
+        $completedCustomerNotif = $this->customerUserA->notifications()->where('shipping_session_id', $session->id)->where('event_code', 'SESSION_COMPLETED')->first();
+
+        $this->assertSame("/sesi-pekerja/{$session->id}", $createdNotif->data['url']);
+        $this->assertSame("/sesi-pekerja/{$session->id}", $assignedNotif->data['url']);
+        $this->assertSame($expectedEncodedMonitoringUrl, $updatedNotif->data['url']);
+        $this->assertSame($expectedEncodedMonitoringUrl, $completedInternalNotif->data['url']);
+
+        // Verify human-readable destination in SESSION_COMPLETED (both internal and customer)
+        $this->assertSame('Site Batubara, Balikpapan', $completedInternalNotif->data['destination']);
+        $this->assertSame('Sesi #LTR/2026 09 telah selesai dan diterima di Site Batubara, Balikpapan.', $completedInternalNotif->data['title']);
+        $this->assertSame('Site Batubara, Balikpapan', $completedCustomerNotif->data['destination']);
+        $this->assertSame('Shipment #LTR/2026 09 has been completed and received at Site Batubara, Balikpapan.', $completedCustomerNotif->data['title']);
     }
 }

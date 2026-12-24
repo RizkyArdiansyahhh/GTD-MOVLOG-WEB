@@ -57,4 +57,34 @@ enum UserRole: string
             'Staff',
         ];
     }
+
+    /**
+     * Canonical list of admin/supervisor role names (shared across notification resolvers).
+     *
+     * @return list<string>
+     */
+    public static function adminRoles(): array
+    {
+        return [
+            self::SuperAdmin->value,
+            'super-admin',
+            'Super Admin',
+            'Super-Admin',
+            self::Supervisor->value,
+        ];
+    }
+
+    /**
+     * Canonical list of operational monitor roles (supervisor + staff + super-admin),
+     * matching InternalNotificationService::monitors().
+     *
+     * @return list<string>
+     */
+    public static function monitorRoles(): array
+    {
+        return array_values(array_unique(array_merge(
+            self::adminRoles(),
+            self::picAssignerRoles(),
+        )));
+    }
 }

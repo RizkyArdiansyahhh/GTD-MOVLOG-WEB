@@ -12,4 +12,9 @@ return [
         'session_updated_only' => 'Kargo #:assignment_no selesai di :checkpoint_name.',
         'session_completed' => 'Pengiriman #:assignment_no telah selesai dan diterima di :destination.',
     ],
+    'fallback' => [
+        'transit_checkpoint' => 'Pos Transit',
+        'next_stage' => 'Tahap Berikutnya',
+        'destination' => 'tujuan',
+    ],
 ];

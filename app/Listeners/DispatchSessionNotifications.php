@@ -77,7 +77,7 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                     'title'         => __('notifications.internal.session_created', ['assignment_no' => $session->assignment_no], 'id'),
                     'shipment_id'   => (string) $session->id,
                     'assignment_no' => (string) $session->assignment_no,
-                    'url'           => "/kelola-sesi/{$session->id}",
+                    'url'           => "/sesi-pekerja/{$session->id}",
                 ],
             );
         }
@@ -100,7 +100,7 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                     'title'         => __('notifications.internal.session_assigned', ['assignment_no' => $session->assignment_no], 'id'),
                     'shipment_id'   => (string) $session->id,
                     'assignment_no' => (string) $session->assignment_no,
-                    'url'           => "/kelola-sesi/{$session->id}",
+                    'url'           => "/sesi-pekerja/{$session->id}",
                 ],
             );
         }
@@ -111,13 +111,18 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
         $session = $event->session;
         $completedCp = $event->completedCheckpoint;
         $completedCp->loadMissing('checkpoint');
+        $event->nextCheckpoint?->loadMissing('checkpoint');
+
         $seq = (int) ($completedCp->checkpoint?->sequence ?? 0);
-        $checkpointName = $completedCp->checkpoint?->name ?? 'Pos Transit';
+        $checkpointNameEn = $completedCp->checkpoint?->name ?? __('notifications.fallback.transit_checkpoint', [], 'en');
+        $nextStageName = $event->nextCheckpoint?->checkpoint?->name;
+        $internalNextName = $nextStageName ?? __('notifications.fallback.next_stage', [], 'id');
 
         $groups = $this->resolver->forSessionUpdated($session, $event->nextCheckpoint, $event->actorId);
 
+        $monitoringUrl = '/monitoring-checkpoint/' . rawurlencode((string) $session->assignment_no);
+
         foreach ($groups['internal'] as $user) {
-            $nextName = $event->nextCheckpoint?->checkpoint?->name ?? 'Tahap Berikutnya';
             $this->writer->writeOnce(
                 recipient: $user,
                 eventCode: 'SESSION_UPDATED',
@@ -128,27 +133,25 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                     'event_code'    => 'SESSION_UPDATED',
                     'title'         => __('notifications.internal.session_updated', [
                         'assignment_no' => $session->assignment_no,
-                        'next_stage'    => $nextName,
+                        'next_stage'    => $internalNextName,
                     ], 'id'),
                     'shipment_id'   => (string) $session->id,
                     'assignment_no' => (string) $session->assignment_no,
-                    'url'           => "/kelola-sesi/{$session->id}",
+                    'url'           => $monitoringUrl,
                 ],
             );
         }
 
         // Customer: single combined English message matching legacy ShipmentStageUpdated language
-        $event->nextCheckpoint?->loadMissing('checkpoint');
-        $nextStageName = $event->nextCheckpoint?->checkpoint?->name;
         $customerTitle = $nextStageName
             ? __('notifications.customer.session_updated_with_next', [
                 'assignment_no'        => $session->assignment_no,
-                'checkpoint_name'      => $checkpointName,
+                'checkpoint_name'      => $checkpointNameEn,
                 'next_checkpoint_name' => $nextStageName,
             ], 'en')
             : __('notifications.customer.session_updated_only', [
                 'assignment_no'   => $session->assignment_no,
-                'checkpoint_name' => $checkpointName,
+                'checkpoint_name' => $checkpointNameEn,
             ], 'en');
 
         foreach ($groups['customer'] as $customerUser) {
@@ -163,7 +166,7 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                     'title'                => $customerTitle,
                     'shipment_id'          => (string) $session->id,
                     'assignment_no'        => (string) $session->assignment_no,
-                    'checkpoint_name'      => (string) $checkpointName,
+                    'checkpoint_name'      => (string) $checkpointNameEn,
                     'next_checkpoint_name' => $nextStageName !== null ? (string) $nextStageName : null,
                     'checkpoint_status'    => 'COMPLETED',
                     'url'                  => "/customer/monitoring-barang/{$session->id}",
@@ -175,8 +178,11 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
     private function handleCompleted(SessionCompleted $event): void
     {
         $session = $event->session;
-        $destination = $session->destination ?: 'destination';
+        $destinationEn = $session->destination ?: __('notifications.fallback.destination', [], 'en');
+        $destinationId = $session->destination ?: __('notifications.fallback.destination', [], 'id');
         $groups = $this->resolver->forSessionCompleted($session, $event->actorId);
+
+        $monitoringUrl = '/monitoring-checkpoint/' . rawurlencode((string) $session->assignment_no);
 
         foreach ($groups['internal'] as $user) {
             $this->writer->writeOnce(
@@ -189,12 +195,12 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                     'event_code'    => 'SESSION_COMPLETED',
                     'title'         => __('notifications.internal.session_completed', [
                         'assignment_no' => $session->assignment_no,
-                        'destination'   => $destination,
+                        'destination'   => $destinationId,
                     ], 'id'),
                     'shipment_id'   => (string) $session->id,
                     'assignment_no' => (string) $session->assignment_no,
-                    'destination'   => (string) $destination,
-                    'url'           => "/kelola-sesi/{$session->id}",
+                    'destination'   => (string) $destinationId,
+                    'url'           => $monitoringUrl,
                 ],
             );
         }
@@ -211,11 +217,11 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                     'event_code'    => 'SESSION_COMPLETED',
                     'title'         => __('notifications.customer.session_completed', [
                         'assignment_no' => $session->assignment_no,
-                        'destination'   => $destination,
+                        'destination'   => $destinationEn,
                     ], 'en'),
                     'shipment_id'   => (string) $session->id,
                     'assignment_no' => (string) $session->assignment_no,
-                    'destination'   => (string) $destination,
+                    'destination'   => (string) $destinationEn,
                     'url'           => "/customer/monitoring-barang/{$session->id}",
                 ],
             );

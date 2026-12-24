@@ -11,6 +11,7 @@ use App\Models\SessionCheckpointPic;
 use App\Models\ShippingSession;
 use App\Models\User;
 use Illuminate\Support\Collection;
+use Spatie\Permission\Models\Permission;
 
 class SessionNotificationRecipientResolver
 {
@@ -25,16 +26,20 @@ class SessionNotificationRecipientResolver
     {
         $assignerRoles = array_values(array_unique(array_merge(
             UserRole::picAssignerRoles(),
-            [UserRole::Supervisor->value]
+            UserRole::adminRoles(),
         )));
+
+        $hasAssignPermission = Permission::where('name', 'shipping_sessions.update')->exists();
 
         $users = User::query()
             ->select('users.*')
             ->distinct()
             ->where('status', UserStatus::Active->value)
-            ->where(function ($q) use ($assignerRoles) {
-                $q->whereHas('roles', fn ($r) => $r->whereIn('name', $assignerRoles))
-                    ->orWhereHas('permissions', fn ($p) => $p->where('name', 'shipping_sessions.update'));
+            ->where(function ($q) use ($assignerRoles, $hasAssignPermission) {
+                $q->whereHas('roles', fn ($r) => $r->whereIn('name', $assignerRoles));
+                if ($hasAssignPermission) {
+                    $q->orWhere(fn ($sub) => $sub->permission('shipping_sessions.update'));
+                }
             })
             ->get();
 
@@ -63,8 +68,8 @@ class SessionNotificationRecipientResolver
     }
 
     /**
-     * SESSION_UPDATED: active PICs on next checkpoint + Customer isolated by session.customer_id.
-     * Supervisor/admin are NOT included in MVP.
+     * SESSION_UPDATED: active monitors (supervisor, staff, super-admin) + active PICs on next checkpoint
+     * + Customer isolated by session.customer_id, excluding actor.
      *
      * @return array{internal: Collection<int, User>, customer: Collection<int, User>}
      */
@@ -73,7 +78,7 @@ class SessionNotificationRecipientResolver
         ?SessionCheckpoint $nextCheckpoint = null,
         ?string $actorId = null,
     ): array {
-        $internal = collect();
+        $picIds = [];
         if ($nextCheckpoint) {
             $picIds = SessionCheckpointPic::where('session_checkpoint_id', $nextCheckpoint->id)
                 ->pluck('user_id')
@@ -82,35 +87,40 @@ class SessionNotificationRecipientResolver
                 $picIds[] = (string) $nextCheckpoint->pic_user_id;
             }
             $picIds = array_values(array_unique(array_filter(array_map('strval', $picIds))));
-
-            if (!empty($picIds)) {
-                $internal = $this->excludeActor(
-                    User::where('status', UserStatus::Active->value)->whereIn('id', $picIds)->get(),
-                    $actorId
-                );
-            }
         }
 
+        $internal = User::query()
+            ->select('users.*')
+            ->distinct()
+            ->where('status', UserStatus::Active->value)
+            ->where(function ($q) use ($picIds) {
+                $q->whereHas('roles', fn ($r) => $r->whereIn('name', UserRole::monitorRoles()));
+                if (!empty($picIds)) {
+                    $q->orWhereIn('id', $picIds);
+                }
+            })
+            ->get();
+
         return [
-            'internal' => $internal,
+            'internal' => $this->excludeActor($internal, $actorId),
             'customer' => $this->resolveCustomerRecipients($session, $actorId),
         ];
     }
 
     /**
-     * SESSION_COMPLETED: created_by + super-admin/supervisor + Customer isolated by session.customer_id.
+     * SESSION_COMPLETED: active monitors (supervisor, staff, super-admin) + created_by
+     * + Customer isolated by session.customer_id, excluding actor.
      *
      * @return array{internal: Collection<int, User>, customer: Collection<int, User>}
      */
     public function forSessionCompleted(ShippingSession $session, ?string $actorId = null): array
     {
         $internal = User::query()
+            ->select('users.*')
+            ->distinct()
             ->where('status', UserStatus::Active->value)
             ->where(function ($q) use ($session) {
-                $q->whereHas('roles', fn ($r) => $r->whereIn('name', [
-                    UserRole::SuperAdmin->value,
-                    UserRole::Supervisor->value,
-                ]));
+                $q->whereHas('roles', fn ($r) => $r->whereIn('name', UserRole::monitorRoles()));
                 if (!empty($session->created_by)) {
                     $q->orWhere('id', (string) $session->created_by);
                 }

@@ -10,6 +10,7 @@ use App\Events\ShippingSession\SessionCreated;
 use App\Events\ShippingSession\SessionUpdated;
 use App\Models\SessionCheckpoint;
 use App\Models\ShippingSession;
+use Illuminate\Support\Facades\DB;
 
 class SessionNotificationDispatcher
 {
@@ -78,10 +79,12 @@ class SessionNotificationDispatcher
 
     private function safeDispatch(callable $callback): void
     {
-        try {
-            $callback();
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        DB::afterCommit(function () use ($callback): void {
+            try {
+                $callback();
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
     }
 }

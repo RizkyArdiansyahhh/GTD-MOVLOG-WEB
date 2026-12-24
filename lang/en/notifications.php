@@ -12,4 +12,9 @@ return [
         'session_updated_only' => 'Cargo #:assignment_no has completed processing at :checkpoint_name.',
         'session_completed' => 'Shipment #:assignment_no has been completed and received at :destination.',
     ],
+    'fallback' => [
+        'transit_checkpoint' => 'Transit Checkpoint',
+        'next_stage' => 'Next Stage',
+        'destination' => 'destination',
+    ],
 ];
