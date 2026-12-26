@@ -1,6 +1,7 @@
 import React from "react";
 import { router } from "@inertiajs/react";
 import { ArrowLeft } from "lucide-react";
+import { Button } from "@/Components/ui/button";
 
 interface CheckpointDetailHeaderProps {
     assignmentNo: string;
@@ -22,14 +23,15 @@ export default function CheckpointDetailHeader({
     return (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
             {/* Back button */}
-            <button
-                type="button"
+            <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => router.visit("/monitoring-checkpoint")}
-                className="group inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 transition hover:text-[#06283A] cursor-pointer"
+                className="group text-slate-600 hover:text-[#06283A]"
             >
-                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                <ArrowLeft className="transition-transform group-hover:-translate-x-0.5" />
                 Kembali ke Monitoring
-            </button>
+            </Button>
 
             {/* Ultra-compact session number card */}
             <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 shadow-2xs">

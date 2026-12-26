@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 interface StepNavigationProps {
   onBack: () => void;
@@ -30,51 +31,26 @@ export function StepNavigation({
       }}
     >
       {showBack && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="lg"
           onClick={onBack}
           disabled={isSaving}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '10px 20px',
-            borderRadius: 8,
-            border: '1px solid #E2E8F0',
-            background: '#fff',
-            color: '#374151',
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: isSaving ? 'not-allowed' : 'pointer',
-          }}
         >
           <ArrowLeft size={15} />
           Kembali
-        </button>
+        </Button>
       )}
 
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size="lg"
         onClick={onSaveContinue}
-        disabled={isSaving}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '10px 24px',
-          borderRadius: 8,
-          border: 'none',
-          background: '#06283A',
-          color: '#fff',
-          fontSize: 13,
-          fontWeight: 600,
-          cursor: isSaving ? 'not-allowed' : 'pointer',
-          opacity: isSaving ? 0.75 : 1,
-        }}
+        loading={isSaving}
       >
         {isSaving ? 'Menyimpan...' : displayLabel}
         {!isSaving && <ArrowRight size={15} />}
-      </button>
+      </Button>
     </div>
   );
 }

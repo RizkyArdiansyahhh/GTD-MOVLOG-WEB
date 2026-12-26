@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { ChevronDown, Download, X } from "lucide-react";
+import { Button } from "@/Components/ui/button";
 import type { CheckpointStepView, CheckpointLatestReport, CheckpointReportPhoto } from "../types/MonitoringCheckpoint";
 
 interface CheckpointAccordionProps {
@@ -304,21 +305,23 @@ function PanelContent({ step }: PanelContentProps) {
                                 {lightbox.caption ?? "Foto Dokumentasi"}
                             </p>
                             <div className="flex items-center gap-2">
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => handleDownload(lightbox.url, lightbox.caption)}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                                 >
-                                    <Download className="h-3.5 w-3.5" />
+                                    <Download />
                                     Unduh
-                                </button>
-                                <button
-                                    type="button"
+                                </Button>
+                                <Button
+                                    variant="icon"
+                                    size="icon-sm"
                                     onClick={() => setLightbox(null)}
-                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 transition cursor-pointer"
+                                    aria-label="Tutup foto"
+                                    title="Tutup"
                                 >
-                                    <X className="h-4 w-4" />
-                                </button>
+                                    <X />
+                                </Button>
                             </div>
                         </div>
                         <div className="flex max-h-[65vh] items-center justify-center bg-slate-950 p-3">

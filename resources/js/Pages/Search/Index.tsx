@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
+import { Button } from '@/Components/ui/button';
 import type { FullSearchData, SearchResultItem, SearchCategoryType } from '@/Components/GlobalSearch/types';
 import type { PageProps } from '@/types';
 
@@ -158,21 +159,24 @@ export default function SearchIndex({ searchData, filters }: SearchPageProps) {
                             className="w-full bg-transparent text-sm text-gray-900 placeholder-gray-400 outline-none"
                         />
                         {searchQuery && (
-                            <button
-                                type="button"
+                            <Button
+                                variant="icon"
+                                size="icon-sm"
                                 onClick={() => setSearchQuery('')}
-                                className="text-gray-400 hover:text-gray-600 p-1"
+                                aria-label="Clear search"
+                                title="Clear search"
                             >
-                                <X size={16} />
-                            </button>
+                                <X />
+                            </Button>
                         )}
                     </div>
-                    <button
+                    <Button
                         type="submit"
-                        className="px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 font-bold text-gray-900 text-sm transition-colors shrink-0 shadow-sm"
+                        variant="primary"
+                        className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50 shrink-0"
                     >
                         Cari
-                    </button>
+                    </Button>
                 </form>
 
                 {/* ── Category Filters Pills ── */}
@@ -287,17 +291,18 @@ export default function SearchIndex({ searchData, filters }: SearchPageProps) {
                     <div className="inline-flex flex-wrap items-center justify-center gap-2 max-w-lg mx-auto text-xs text-gray-500">
                         <span className="font-semibold text-gray-700">Search examples:</span>
                         {['Excavator CAT 320', 'TRK-2024-001', 'SES-2048', 'INV-2026-014', 'Pelabuhan'].map((term) => (
-                            <button
+                            <Button
                                 key={term}
-                                type="button"
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => {
                                     setSearchQuery(term);
                                     router.get('/search', { q: term });
                                 }}
-                                className="px-2.5 py-1 bg-gray-100 hover:bg-yellow-100 hover:text-yellow-900 rounded-lg transition-colors font-medium"
+                                className="hover:bg-amber-100 hover:text-[#06283A]"
                             >
                                 {term}
-                            </button>
+                            </Button>
                         ))}
                     </div>
                 </div>

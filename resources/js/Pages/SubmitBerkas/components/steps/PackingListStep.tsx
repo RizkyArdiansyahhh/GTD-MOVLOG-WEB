@@ -5,14 +5,38 @@ import { FormSection, FieldGroup, Field } from '../FormSection';
 import { ChangedDataModal } from '../ChangedDataModal';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
+import { GoodsQuantitiesTable } from '../GoodsQuantitiesTable';
+import { CargoCsvImportModal, type CargoCsvConfirmPayload } from '../CargoCsvImportModal';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
 import { MOCK_PL_DATA, MOCK_PL_BULK_DATA, MOCK_PL_PDF } from '../../constants/mockData';
-import type { PackingListData, PlCargoItem, PdfFile, TermOfShipment } from '../../types/SubmitBerkas';
+import {
+    getPlMeasurementValue,
+    hydratePlCargoItem,
+    mapRowsToPlItems,
+    sumNumericStrings,
+    syncPlLegacyMirrors,
+} from '../../utils/cargoCsvMapping';
+import type { GoodsQuantityItem, PackingListData, PlCargoItem, PdfFile, TermOfShipment } from '../../types/SubmitBerkas';
 
 const CURRENCIES = ['USD', 'IDR', 'EUR', 'CNY', 'SGD'];
 const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
-const GOODS_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter'];
+
+function makeEntryId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `gq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function hydratePlData(source: PackingListData): PackingListData {
+    return {
+        ...source,
+        cargoDetail: Array.isArray(source.cargoDetail)
+            ? source.cargoDetail.map(hydratePlCargoItem)
+            : [],
+    };
+}
 
 /** ID tipe dokumen untuk Packing List (PL) di database */
 const DOCUMENT_TYPE_ID_PL = "3";
@@ -59,14 +83,26 @@ function ChangeWarningAlert({ message }: { message: string }) {
 
 function createEmptyCargoItem(): PlCargoItem {
     return {
-        id: crypto.randomUUID(),
+        id: makeEntryId(),
         descriptionOfGoods: '',
         type: '',
         brand: '',
-        quantityOfGoods: '',
-        goodsUnitMeasurement: 'Unit',
+        marksNumber: '',
         quantityOfPackage: '',
-        packageUnitMeasurement: 'Unit',
+        packageUnitMeasurement: '',
+        packageType: '',
+        remark: '',
+        goodsQuantities: [
+            {
+                id: makeEntryId(),
+                measurementType: 'gross_weight',
+                measurementDescription: 'Gross Weight',
+                quantityOfGoods: '',
+                goodsUnitMeasurement: 'KGS',
+            },
+        ],
+        quantityOfGoods: '',
+        goodsUnitMeasurement: '',
         netWeight: '',
         grossWeight: '',
         volumeDimension: '',
@@ -102,7 +138,7 @@ export function PackingListStep() {
     const recommendationSource = ciData ? 'Commercial Invoice' : 'Bill of Lading';
 
     const [data, setData] = useState<PackingListData>(() => {
-        if (savedData) return savedData;
+        if (savedData) return hydratePlData(savedData);
         return createEmptyData();
     });
 
@@ -112,6 +148,33 @@ export function PackingListStep() {
     const [isSaving, setIsSaving] = useState(false);
     const [showChangedModal, setShowChangedModal] = useState(false);
     const [changedSections, setChangedSections] = useState<string[]>([]);
+    const [showCsvModal, setShowCsvModal] = useState(false);
+
+    const handleCsvConfirm = ({ rows, mode, defaultPackageUnit }: CargoCsvConfirmPayload) => {
+        const imported = mapRowsToPlItems(rows, defaultPackageUnit);
+        if (imported.length === 0) return;
+        setData((prev) => ({
+            ...prev,
+            cargoDetail: mode === 'append' ? [...prev.cargoDetail, ...imported] : imported,
+        }));
+    };
+
+    const plTotalPackages = sumNumericStrings(data.cargoDetail, (i) => i.quantityOfPackage);
+    const plTotalNetWeight = sumNumericStrings(data.cargoDetail, (i) =>
+        getPlMeasurementValue(i, 'net_weight', ['KGS', 'KG', 'TON', 'MT']),
+    );
+    const plTotalGrossWeight = sumNumericStrings(data.cargoDetail, (i) =>
+        getPlMeasurementValue(i, 'gross_weight', ['KGS', 'KG', 'TON', 'MT']),
+    );
+    const plTotalVolume = sumNumericStrings(data.cargoDetail, (i) =>
+        getPlMeasurementValue(i, 'volume', ['CBM', 'M3']),
+    );
+    const plTotalFreightTon = sumNumericStrings(data.cargoDetail, (i) =>
+        getPlMeasurementValue(i, 'freight_ton', ['FT']),
+    );
+    const hasPlSummary = Boolean(
+        plTotalPackages || plTotalNetWeight || plTotalGrossWeight || plTotalVolume || plTotalFreightTon,
+    );
 
     const update = <K extends keyof PackingListData>(key: K, value: PackingListData[K]) => {
         if (isReadOnly) return;
@@ -276,7 +339,7 @@ export function PackingListStep() {
                 <button
                     type="button"
                     onClick={() => {
-                        setData(MOCK_PL_DATA);
+                        setData(hydratePlData(MOCK_PL_DATA));
                         setPdf(MOCK_PL_PDF);
                     }}
                     style={{
@@ -299,7 +362,7 @@ export function PackingListStep() {
                 <button
                     type="button"
                     onClick={() => {
-                        setData(MOCK_PL_BULK_DATA);
+                        setData(hydratePlData(MOCK_PL_BULK_DATA));
                         setPdf(MOCK_PL_PDF);
                     }}
                     style={{
@@ -523,27 +586,71 @@ export function PackingListStep() {
                     items={data.cargoDetail}
                     onChange={(items) => update('cargoDetail', items)}
                     createEmptyItem={createEmptyCargoItem}
+                    onImportCsv={() => setShowCsvModal(true)}
+                    summarySlot={
+                        hasPlSummary ? (
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    gap: 16,
+                                    padding: '10px 14px',
+                                    borderRadius: 8,
+                                    background: '#F0F9FF',
+                                    border: '1px solid #BAE6FD',
+                                    fontSize: 12,
+                                    color: '#0C4A6E',
+                                }}
+                            >
+                                <span><strong>Total Packages:</strong> {plTotalPackages || '—'}</span>
+                                <span><strong>Total Net Weight:</strong> {plTotalNetWeight ? `${plTotalNetWeight} KGS` : '—'}</span>
+                                <span><strong>Total Gross Weight:</strong> {plTotalGrossWeight ? `${plTotalGrossWeight} KGS` : '—'}</span>
+                                <span><strong>Total Volume:</strong> {plTotalVolume ? `${plTotalVolume} CBM` : '—'}</span>
+                                {plTotalFreightTon && <span><strong>Total Freight Ton:</strong> {plTotalFreightTon} FT</span>}
+                            </div>
+                        ) : undefined
+                    }
                     renderItem={(item, index, updateItem) => {
                         const ciCargo = ciData?.cargoDetail?.[index];
                         const bolCargo = bolData?.cargoDetail?.[index];
+                        const measurements = item.goodsQuantities ?? [];
+
+                        const setMeasurements = (nextList: GoodsQuantityItem[]) => {
+                            const synced = syncPlLegacyMirrors({
+                                ...item,
+                                goodsQuantities: nextList,
+                            });
+                            updateItem({
+                                goodsQuantities: synced.goodsQuantities,
+                                quantityOfGoods: synced.quantityOfGoods,
+                                goodsUnitMeasurement: synced.goodsUnitMeasurement,
+                                netWeight: synced.netWeight,
+                                grossWeight: synced.grossWeight,
+                                volumeDimension: synced.volumeDimension,
+                            });
+                        };
+
                         return (
                             <>
                                 <FieldGroup>
                                     <Field
                                         label="Description of Goods"
                                         value={item.descriptionOfGoods}
+                                        readOnly={isReadOnly}
                                         placeholder={ciCargo?.descriptionOfGoods || bolCargo?.descriptionOfGoods || 'Description of Goods'}
                                         onChange={(v) => updateItem({ descriptionOfGoods: v })}
                                     />
                                     <Field
                                         label="Type"
                                         value={item.type}
+                                        readOnly={isReadOnly}
                                         placeholder={ciCargo?.type || 'Type'}
                                         onChange={(v) => updateItem({ type: v })}
                                     />
                                     <Field
                                         label="Brand"
                                         value={item.brand}
+                                        readOnly={isReadOnly}
                                         placeholder={ciCargo?.brand || 'Brand'}
                                         onChange={(v) => updateItem({ brand: v })}
                                     />
@@ -551,28 +658,9 @@ export function PackingListStep() {
 
                                 <FieldGroup>
                                     <Field
-                                        label="Quantity of Goods"
-                                        value={item.quantityOfGoods}
-                                        placeholder={ciCargo?.quantityOfGoods || '0'}
-                                        onChange={(v) => updateItem({ quantityOfGoods: v })}
-                                        numeric
-                                    />
-                                    <div style={{ flex: 1, minWidth: 200 }}>
-                                        <label style={fieldLabelStyle}>Goods Unit Measurement</label>
-                                        <select
-                                            value={item.goodsUnitMeasurement}
-                                            onChange={(e) => updateItem({ goodsUnitMeasurement: e.target.value })}
-                                            style={currencySelectStyle}
-                                        >
-                                            <option value="">Select Unit</option>
-                                            {GOODS_UNITS.map((u) => (
-                                                <option key={u} value={u}>{u}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <Field
                                         label="Quantity of Package"
                                         value={item.quantityOfPackage}
+                                        readOnly={isReadOnly}
                                         placeholder={ciCargo?.quantityOfPackage || bolCargo?.packages || '0'}
                                         onChange={(v) => updateItem({ quantityOfPackage: v })}
                                         numeric
@@ -581,8 +669,14 @@ export function PackingListStep() {
                                         <label style={fieldLabelStyle}>Package Unit Measurement</label>
                                         <select
                                             value={item.packageUnitMeasurement}
+                                            disabled={isReadOnly}
                                             onChange={(e) => updateItem({ packageUnitMeasurement: e.target.value })}
-                                            style={currencySelectStyle}
+                                            style={{
+                                                ...currencySelectStyle,
+                                                background: isReadOnly ? '#F8FAFB' : '#fff',
+                                                color: isReadOnly ? '#4B5563' : '#06283A',
+                                                cursor: isReadOnly ? 'default' : 'pointer',
+                                            }}
                                         >
                                             <option value="">Select Unit</option>
                                             {PACKAGE_UNITS.map((u) => (
@@ -590,30 +684,35 @@ export function PackingListStep() {
                                             ))}
                                         </select>
                                     </div>
+                                    <Field
+                                        label="Package Type (Optional)"
+                                        value={item.packageType ?? ''}
+                                        readOnly={isReadOnly}
+                                        placeholder="e.g. Wooden box, Framework"
+                                        onChange={(v) => updateItem({ packageType: v })}
+                                    />
                                 </FieldGroup>
 
                                 <FieldGroup>
                                     <Field
-                                        label="Net Weight"
-                                        value={item.netWeight}
-                                        onChange={(v) => updateItem({ netWeight: v })}
-                                        numeric
+                                        label="Marks Number (Optional)"
+                                        value={item.marksNumber ?? ''}
+                                        readOnly={isReadOnly}
+                                        onChange={(v) => updateItem({ marksNumber: v })}
                                     />
                                     <Field
-                                        label="Gross Weight"
-                                        value={item.grossWeight}
-                                        placeholder={bolCargo?.grossWeight || ''}
-                                        onChange={(v) => updateItem({ grossWeight: v })}
-                                        numeric
-                                    />
-                                    <Field
-                                        label="Volume / Dimension"
-                                        value={item.volumeDimension}
-                                        placeholder={bolCargo?.volume || ''}
-                                        onChange={(v) => updateItem({ volumeDimension: v })}
-                                        numeric
+                                        label="Remark (Optional)"
+                                        value={item.remark ?? ''}
+                                        readOnly={isReadOnly}
+                                        onChange={(v) => updateItem({ remark: v })}
                                     />
                                 </FieldGroup>
+
+                                <GoodsQuantitiesTable
+                                    entries={measurements}
+                                    readOnly={isReadOnly}
+                                    onChange={setMeasurements}
+                                />
 
                                 {changeWarnings[`cargoChanged_${index}`] && (
                                     <ChangeWarningAlert message={changeWarnings[`cargoChanged_${index}`]} />
@@ -627,6 +726,22 @@ export function PackingListStep() {
 
                 <StepNavigation onBack={goBack} onSaveContinue={handleSaveContinue} isSaving={isSaving} readOnly={isReadOnly} />
             </div>
+
+            <CargoCsvImportModal
+                open={showCsvModal}
+                docType="packingList"
+                existingItemCount={data.cargoDetail.length}
+                siblingRefs={[
+                    ...(bolData?.cargoDetail?.length
+                        ? [{ label: 'Bill of Lading', count: bolData.cargoDetail.length }]
+                        : []),
+                    ...(ciData?.cargoDetail?.length
+                        ? [{ label: 'Commercial Invoice', count: ciData.cargoDetail.length }]
+                        : []),
+                ]}
+                onClose={() => setShowCsvModal(false)}
+                onConfirm={handleCsvConfirm}
+            />
         </>
     );
 }

@@ -44,6 +44,7 @@ export interface BolCargoItem {
   grossWeight: string;
   packages: string;
   volume: string;
+  marksNumber?: string;
 }
 
 export interface BillOfLadingData {
@@ -66,6 +67,18 @@ export interface BillOfLadingData {
   };
 }
 
+export interface GoodsQuantityItem {
+  id: string;
+  /** Normalized slug for matching/derivation (e.g. 'length', 'gross_weight', or 'custom'). */
+  measurementType: string;
+  /** Human-readable measurement description (e.g. 'Length', 'Gross Weight', 'Diameter'). */
+  measurementDescription: string;
+  /** Normalized numeric value stored as string (dot decimal, e.g. '114.66'). */
+  quantityOfGoods: string;
+  /** Unit code (e.g. 'CM', 'CBM', 'KGS', 'TON', 'FT', 'Unit', 'Pcs', or custom). */
+  goodsUnitMeasurement: string;
+}
+
 /* ════════════════════════════════════════════════════════
     STEP 2 — COMMERCIAL INVOICE
    ════════════════════════════════════════════════════════ */
@@ -73,6 +86,9 @@ export interface BillOfLadingData {
 export interface CiCargoItem {
   id: string;
   descriptionOfGoods: string;
+  /** Canonical extensible list of Quantity of Goods + Goods Unit Measurement pairs. */
+  goodsQuantities?: GoodsQuantityItem[];
+  /** Backward-compatibility scalar mirrors derived automatically from goodsQuantities (primary row). */
   quantityOfGoods: string;
   goodsUnitMeasurement: string;
   quantityOfPackage: string;
@@ -117,12 +133,23 @@ export interface CommercialInvoiceData {
 export interface PlCargoItem {
   id: string;
   descriptionOfGoods: string;
-  quantityOfGoods: string;
-  goodsUnitMeasurement: string;
-  quantityOfPackage: string;
-  packageUnitMeasurement: string;
   type: string;
   brand: string;
+  marksNumber?: string;
+  quantityOfPackage: string;
+  packageUnitMeasurement: string;
+  packageType?: string;
+  remark?: string;
+
+  /** Canonical extensible list of Quantity of Goods + Goods Unit Measurement pairs. */
+  goodsQuantities?: GoodsQuantityItem[];
+
+  /**
+   * Backward-compatibility scalar mirrors derived automatically from goodsQuantities
+   * (or hydrated from legacy records). Not edited as separate duplicate inputs in Packing List UI.
+   */
+  quantityOfGoods: string;
+  goodsUnitMeasurement: string;
   netWeight: string;
   grossWeight: string;
   volumeDimension: string;
@@ -159,6 +186,8 @@ export interface CooCargoItem {
   netWeight: string;
   grossWeight: string;
   volume: string;
+  marksNumber?: string;
+  packageType?: string;
 }
 
 export interface CertificateOfOriginData {

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Head } from "@inertiajs/react";
 import DashboardLayout from "@/Layouts/DashboardLayout";
+import { Button } from "@/Components/ui/button";
 import CheckpointDetailHeader from "./components/CheckpointDetailHeader";
 import CheckpointHorizontalStepper from "./components/CheckpointHorizontalStepper";
 import CheckpointSelectedDetail from "./components/CheckpointSelectedDetail";
@@ -155,13 +156,14 @@ export default function CheckpointDetail({ shipment, canEditAllocation = false }
                                                     </span>
                                                 )}
                                             </span>
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
                                                 onClick={() => setShowPackingListDetail((prev) => !prev)}
-                                                className="font-semibold text-[#06283A] hover:underline cursor-pointer"
+                                                className="h-6 px-2 text-[11px] font-semibold text-[#06283A] hover:underline"
                                             >
                                                 {showPackingListDetail ? "Tutup Rincian" : "Lihat Rincian"}
-                                            </button>
+                                            </Button>
                                         </div>
                                     </>
                                 ) : (

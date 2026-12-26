@@ -5,6 +5,7 @@ import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
 import type { PageProps } from '@/types';
 import { showToast } from '@/Components/Toast';
+import { Button, buttonVariants } from '@/Components/ui/button';
 
 // ─────────────────────────────────────────────
 // Props interface
@@ -378,14 +379,18 @@ export default function TambahAkun() {
                                             }`}
                                             style={{ height: 44, backgroundColor: '#F8FAFC' }}
                                         />
-                                        <button
+                                        <Button
                                             type="button"
+                                            variant="icon"
+                                            size="icon-sm"
                                             onClick={() => setShowPassword(!showPassword)}
-                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                                             tabIndex={-1}
+                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                            title={showPassword ? 'Hide password' : 'Show password'}
                                         >
-                                            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                                        </button>
+                                            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                        </Button>
                                     </div>
                                     {serverErrors.password && (
                                         <p className="text-xs text-red-500 mt-1">{serverErrors.password}</p>
@@ -415,14 +420,18 @@ export default function TambahAkun() {
                                             }`}
                                             style={{ height: 44, backgroundColor: '#F8FAFC' }}
                                         />
-                                        <button
+                                        <Button
                                             type="button"
+                                            variant="icon"
+                                            size="icon-sm"
                                             onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                                             tabIndex={-1}
+                                            aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                                            title={showConfirmPassword ? 'Hide password' : 'Show password'}
                                         >
-                                            {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                                        </button>
+                                            {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                        </Button>
                                     </div>
                                     {serverErrors.password_confirmation && (
                                         <p className="text-xs text-red-500 mt-1">{serverErrors.password_confirmation}</p>
@@ -437,27 +446,23 @@ export default function TambahAkun() {
                                 {/* Cancel */}
                                 <Link
                                     href="/kelola-akun"
-                                    className="flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-800 transition-all duration-200 active:scale-[0.98]"
-                                    style={{ height: 44 }}
+                                    className={buttonVariants({ variant: 'outline', size: 'lg' })}
                                 >
-                                    <X size={16} strokeWidth={2.2} />
+                                    <X size={15} />
                                     Cancel
                                 </Link>
 
                                 {/* Save User */}
-                                <button
+                                <Button
                                     type="submit"
-                                    disabled={isSubmitting}
-                                    className="flex items-center justify-center gap-2 rounded-xl px-6 text-sm font-semibold shadow-lg transition-all duration-200 hover:shadow-xl hover:brightness-110 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                                    style={{
-                                        height: 44,
-                                        backgroundColor: '#F5B800',
-                                        color: '#06283A',
-                                    }}
+                                    variant="primary"
+                                    size="lg"
+                                    loading={isSubmitting}
+                                    className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
                                 >
-                                    <Save size={16} strokeWidth={2.2} />
+                                    {!isSubmitting && <Save size={15} />}
                                     {isSubmitting ? 'Saving...' : 'Save User'}
-                                </button>
+                                </Button>
                             </div>
                         </div>
                     </div>

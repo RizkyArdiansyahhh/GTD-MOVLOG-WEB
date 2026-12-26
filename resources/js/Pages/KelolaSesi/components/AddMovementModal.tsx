@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { X, Ship, Truck, AlertCircle, Plus, Loader2 } from 'lucide-react';
 import { router } from '@inertiajs/react';
+import { Button } from '@/Components/ui/button';
 import type { SessionStage } from '../types';
 
 interface AddMovementModalProps {
@@ -154,13 +155,15 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                             </p>
                         </div>
                     </div>
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon"
                         onClick={onClose}
-                        className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                        aria-label="Tutup modal"
+                        title="Tutup"
                     >
-                        <X size={18} />
-                    </button>
+                        <X />
+                    </Button>
                 </div>
 
                 {/* Form */}
@@ -256,21 +259,19 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
 
                     {/* Action Buttons */}
                     <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
-                        >
+                        <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
                             Batal
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                             type="submit"
-                            disabled={isSubmitting || !movementName}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-900 bg-[#F5B800] hover:bg-[#E5AC00] rounded-xl shadow-sm hover:shadow transition-all disabled:opacity-50"
+                            variant="primary"
+                            loading={isSubmitting}
+                            disabled={!movementName}
+                            className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
                         >
-                            <Plus size={14} />
+                            {!isSubmitting && <Plus />}
                             {isSubmitting ? 'Mendaftarkan...' : 'Daftarkan Armada'}
-                        </button>
+                        </Button>
                     </div>
                 </form>
             </div>

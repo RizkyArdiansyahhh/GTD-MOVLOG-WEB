@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { Pencil, Plus, Search, Ship, Truck as TruckIcon, X } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import { Button } from '@/Components/ui/button';
 import {
     Table,
     TableBody,
@@ -257,14 +258,10 @@ export default function Index() {
                             Kelola daftar Tongkang dan Truk aktif untuk pilihan armada di web dan mobile.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={openCreateModal}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#06283A] px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#093852] cursor-pointer"
-                    >
-                        <Plus className="h-3.5 w-3.5" />
+                    <Button variant="primary" onClick={openCreateModal}>
+                        <Plus />
                         Tambah {activeTab === 'barges' ? 'Tongkang' : 'Truk'}
-                    </button>
+                    </Button>
                 </div>
 
                 {/* Flash Feedback */}
@@ -396,30 +393,31 @@ export default function Index() {
                                                 </TableCell>
                                                 <TableCell className="text-right">
                                                     <div className="inline-flex items-center gap-1.5">
-                                                        <button
-                                                            type="button"
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
                                                             onClick={() => openEditBargeModal(barge)}
-                                                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer"
                                                         >
-                                                            <Pencil className="h-3 w-3" />
+                                                            <Pencil />
                                                             Edit
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            disabled={isToggling}
+                                                        </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            loading={isToggling}
                                                             onClick={() =>
                                                                 handleToggleStatus('barges', barge.id)
                                                             }
-                                                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
+                                                            className={
                                                                 barge.status === 'active'
-                                                                    ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                                                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                                            }`}
+                                                                    ? 'text-slate-600'
+                                                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100'
+                                                            }
                                                         >
                                                             {barge.status === 'active'
                                                                 ? 'Nonaktifkan'
                                                                 : 'Aktifkan'}
-                                                        </button>
+                                                        </Button>
                                                     </div>
                                                 </TableCell>
                                             </TableRow>
@@ -478,30 +476,31 @@ export default function Index() {
                                                 </TableCell>
                                                 <TableCell className="text-right">
                                                     <div className="inline-flex items-center gap-1.5">
-                                                        <button
-                                                            type="button"
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
                                                             onClick={() => openEditTruckModal(truck)}
-                                                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer"
                                                         >
-                                                            <Pencil className="h-3 w-3" />
+                                                            <Pencil />
                                                             Edit
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            disabled={isToggling}
+                                                        </Button>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            loading={isToggling}
                                                             onClick={() =>
                                                                 handleToggleStatus('trucks', truck.id)
                                                             }
-                                                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
+                                                            className={
                                                                 truck.status === 'active'
-                                                                    ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                                                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                                            }`}
+                                                                    ? 'text-slate-600'
+                                                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100'
+                                                            }
                                                         >
                                                             {truck.status === 'active'
                                                                 ? 'Nonaktifkan'
                                                                 : 'Aktifkan'}
-                                                        </button>
+                                                        </Button>
                                                     </div>
                                                 </TableCell>
                                             </TableRow>
@@ -529,13 +528,16 @@ export default function Index() {
                                 {isEditing ? 'Edit' : 'Tambah'}{' '}
                                 {modalType === 'barges' ? 'Tongkang' : 'Truk'}
                             </h2>
-                            <button
-                                type="button"
+                            <Button
+                                variant="icon"
+                                size="icon-sm"
                                 onClick={closeModal}
-                                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                                disabled={isProcessing}
+                                aria-label="Tutup modal"
+                                title="Tutup"
                             >
-                                <X className="h-4 w-4" />
-                            </button>
+                                <X />
+                            </Button>
                         </div>
 
                         {modalType === 'barges' ? (
@@ -628,21 +630,20 @@ export default function Index() {
                                 </div>
 
                                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="outline"
                                         onClick={closeModal}
                                         disabled={bargeForm.processing}
-                                        className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer"
                                     >
                                         Batal
-                                    </button>
-                                    <button
+                                    </Button>
+                                    <Button
                                         type="submit"
-                                        disabled={bargeForm.processing}
-                                        className="rounded-lg bg-[#06283A] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-[#093852] disabled:opacity-50 cursor-pointer"
+                                        variant="primary"
+                                        loading={bargeForm.processing}
                                     >
                                         {bargeForm.processing ? 'Menyimpan...' : 'Simpan'}
-                                    </button>
+                                    </Button>
                                 </div>
                             </form>
                         ) : (
@@ -761,21 +762,20 @@ export default function Index() {
                                 </div>
 
                                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="outline"
                                         onClick={closeModal}
                                         disabled={truckForm.processing}
-                                        className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer"
                                     >
                                         Batal
-                                    </button>
-                                    <button
+                                    </Button>
+                                    <Button
                                         type="submit"
-                                        disabled={truckForm.processing}
-                                        className="rounded-lg bg-[#06283A] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-[#093852] disabled:opacity-50 cursor-pointer"
+                                        variant="primary"
+                                        loading={truckForm.processing}
                                     >
                                         {truckForm.processing ? 'Menyimpan...' : 'Simpan'}
-                                    </button>
+                                    </Button>
                                 </div>
                             </form>
                         )}

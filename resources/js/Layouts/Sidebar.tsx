@@ -16,6 +16,7 @@ import {
     Ship,
 } from 'lucide-react';
 import type { PageProps } from '@/types';
+import { Button } from '@/Components/ui/button';
 
 // ---------------------------------------------
 // Menu definition & Types (English Labels)
@@ -175,28 +176,30 @@ export default function Sidebar({
 
                 {/* Collapse / Expand Toggle Button */}
                 {onToggleCollapse && (
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon-sm"
                         onClick={onToggleCollapse}
-                        className={`hidden lg:flex items-center justify-center w-7 h-7 rounded-lg text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors ${collapsed ? 'mx-auto mt-1' : ''
-                            }`}
+                        className={`hidden lg:flex text-gray-400 hover:text-gray-800 ${collapsed ? 'mx-auto mt-1' : ''}`}
                         title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
                         aria-label={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
                     >
-                        {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
-                    </button>
+                        {collapsed ? <ChevronRight /> : <ChevronLeft />}
+                    </Button>
                 )}
 
                 {/* Mobile Close Button */}
                 {onClose && (
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon"
                         onClick={onClose}
-                        className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                        className="lg:hidden text-gray-400 hover:text-gray-700"
                         aria-label="Close Menu"
+                        title="Close Menu"
                     >
-                        <X size={18} />
-                    </button>
+                        <X />
+                    </Button>
                 )}
             </div>
 

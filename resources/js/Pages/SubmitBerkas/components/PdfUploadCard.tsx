@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { FileText, Upload, X, Eye } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { PdfFile } from '../types/SubmitBerkas';
 
 interface PdfUploadCardProps {
@@ -72,23 +73,13 @@ export function PdfUploadCard({ file, onFileSelect, onRemove, error, readOnly = 
             <Upload size={26} color="#B7791F" />
             <p style={{ fontSize: 13, fontWeight: 600, color: '#06283A', margin: 0 }}>Upload PDF</p>
             <p style={{ fontSize: 12, color: '#94A3B8', margin: 0 }}>Drag & drop or select file</p>
-            <button
-              type="button"
+            <Button
+              variant="outline"
               onClick={() => inputRef.current?.click()}
-              style={{
-                marginTop: 6,
-                padding: '8px 18px',
-                borderRadius: 8,
-                border: '1px solid #E2E8F0',
-                background: '#fff',
-                color: '#06283A',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className="mt-1.5"
             >
               Pilih File
-            </button>
+            </Button>
             <p style={{ fontSize: 11, color: '#CBD5E0', margin: 0 }}>Format: PDF</p>
             <input
               ref={inputRef}
@@ -155,26 +146,15 @@ export function PdfUploadCard({ file, onFileSelect, onRemove, error, readOnly = 
             </a>
           )}
           {!readOnly && (
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={onRemove}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '6px 12px',
-                borderRadius: 7,
-                border: '1px solid #FCA5A5',
-                background: '#fff',
-                color: '#DC2626',
-                fontSize: 12,
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
+              className="border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300"
             >
               <X size={13} />
               Hapus
-            </button>
+            </Button>
           )}
         </div>
       )}

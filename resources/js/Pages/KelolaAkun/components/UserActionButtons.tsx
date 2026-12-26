@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { router } from '@inertiajs/react';
+import { Button } from '@/Components/ui/button';
 
 interface UserActionButtonsProps {
     userId: string;
@@ -23,28 +24,28 @@ export default function UserActionButtons({
     return (
         <div className="flex items-center gap-1">
             {/* Edit */}
-            <button
-                type="button"
+            <Button
+                variant="icon"
+                size="icon"
                 onClick={handleEdit}
-                className="flex items-center justify-center rounded-lg transition-all duration-150 hover:bg-amber-50 cursor-pointer"
-                style={{ width: 32, height: 32 }}
-                title="Edit"
+                className="text-gray-400 hover:bg-amber-50 hover:text-amber-600"
+                title="Edit user"
                 aria-label="Edit user"
             >
-                <Pencil size={16} className="text-gray-400 hover:text-amber-600" strokeWidth={1.8} />
-            </button>
+                <Pencil size={15} />
+            </Button>
 
             {/* Hapus */}
-            <button
-                type="button"
+            <Button
+                variant="icon"
+                size="icon"
                 onClick={() => onDelete?.(userId)}
-                className="flex items-center justify-center rounded-lg transition-all duration-150 hover:bg-red-50 cursor-pointer"
-                style={{ width: 32, height: 32 }}
-                title="Delete"
+                className="text-gray-400 hover:bg-red-50 hover:text-red-600"
+                title="Delete user"
                 aria-label="Delete user"
             >
-                <Trash2 size={16} className="text-gray-400 hover:text-red-600" strokeWidth={1.8} />
-            </button>
+                <Trash2 size={15} />
+            </Button>
         </div>
     );
 }

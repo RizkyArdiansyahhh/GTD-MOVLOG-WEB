@@ -13,6 +13,7 @@ import {
     ArrowRight,
     CornerDownLeft,
 } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { SearchResultItem, QuickSearchResponse, SearchCategoryType } from './types';
 
 const STORAGE_KEY = 'gtd_recent_searches';
@@ -333,13 +334,14 @@ export default function GlobalSearchBar() {
                                 <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
                                     Recent Searches
                                 </span>
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
                                     onClick={clearRecentSearches}
-                                    className="text-xs text-gray-400 hover:text-red-600 transition-colors"
+                                    className="h-6 px-2 text-xs font-normal text-gray-400 hover:text-red-600 hover:bg-red-50"
                                 >
                                     Hapus
-                                </button>
+                                </Button>
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                                 {recentSearches.map((item) => (
@@ -521,18 +523,20 @@ export default function GlobalSearchBar() {
                     className="flex-1 bg-transparent text-sm text-gray-800 placeholder-gray-400 outline-none"
                 />
                 {query ? (
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon-sm"
                         onClick={() => {
                             setQuery('');
                             setResults(null);
                             inputRef.current?.focus();
                         }}
-                        className="text-gray-400 hover:text-gray-600 transition-colors p-0.5"
+                        className="h-6 w-6 text-gray-400 hover:text-gray-600"
                         aria-label="Clear search"
+                        title="Clear search"
                     >
-                        <X size={14} />
-                    </button>
+                        <X />
+                    </Button>
                 ) : (
                     <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-gray-400 bg-white/80 rounded border border-gray-200 select-none shadow-2xs">
                         ⌘K
@@ -541,17 +545,19 @@ export default function GlobalSearchBar() {
             </div>
 
             {/* ── Mobile Search Trigger Button ── */}
-            <button
-                type="button"
+            <Button
+                variant="icon"
+                size="icon"
                 onClick={() => {
                     setIsMobileModalOpen(true);
                     setTimeout(() => mobileInputRef.current?.focus(), 100);
                 }}
-                className="flex md:hidden items-center justify-center w-9 h-9 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"
+                className="flex md:hidden h-9 w-9 text-gray-600"
                 aria-label="Open global search"
+                title="Search"
             >
-                <Search size={18} strokeWidth={1.8} />
-            </button>
+                <Search strokeWidth={1.8} />
+            </Button>
 
             {/* ── Desktop Unified Search Panel Dropdown ── */}
             {isOpen && (
@@ -565,14 +571,15 @@ export default function GlobalSearchBar() {
                     {/* Compact Integrated Keyboard Navigation Footer */}
                     <div className="px-4 py-2.5 bg-gray-50/90 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500 select-none">
                         {results && results.total_count > 0 ? (
-                            <button
-                                type="button"
+                            <Button
+                                variant="ghost"
+                                size="sm"
                                 onClick={() => handleViewAllResults()}
-                                className="font-semibold text-gray-700 hover:text-gray-950 flex items-center gap-1 transition-colors"
+                                className="h-7 px-2 text-xs font-semibold text-gray-700 hover:text-gray-950"
                             >
                                 <span>Lihat semua hasil ({results.total_count} item)</span>
-                                <ArrowRight size={12} />
-                            </button>
+                                <ArrowRight />
+                            </Button>
                         ) : (
                             <span className="text-[11px] text-gray-400">Global Search</span>
                         )}
@@ -624,22 +631,26 @@ export default function GlobalSearchBar() {
                                 className="flex-1 bg-transparent text-sm text-gray-900 placeholder-gray-400 outline-none"
                             />
                             {query && (
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="icon"
+                                    size="icon-sm"
                                     onClick={() => setQuery('')}
-                                    className="text-gray-400 hover:text-gray-600"
+                                    className="h-6 w-6 text-gray-400 hover:text-gray-600"
+                                    aria-label="Clear search"
+                                    title="Clear search"
                                 >
-                                    <X size={16} />
-                                </button>
+                                    <X />
+                                </Button>
                             )}
                         </div>
-                        <button
-                            type="button"
+                        <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={() => setIsMobileModalOpen(false)}
-                            className="px-2.5 py-2 text-xs font-semibold text-gray-600 hover:text-gray-900"
+                            className="text-gray-600 hover:text-gray-900"
                         >
                             Tutup
-                        </button>
+                        </Button>
                     </div>
 
                     <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
@@ -648,13 +659,13 @@ export default function GlobalSearchBar() {
 
                     {results && results.total_count > 0 && (
                         <div className="p-3 bg-gray-50 border-t border-gray-200">
-                            <button
-                                type="button"
+                            <Button
+                                variant="outline"
                                 onClick={() => handleViewAllResults()}
-                                className="w-full py-2 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-800 rounded-lg border border-gray-300 text-center transition-colors"
+                                className="w-full"
                             >
                                 Lihat semua {results.total_count} hasil →
-                            </button>
+                            </Button>
                         </div>
                     )}
                 </div>

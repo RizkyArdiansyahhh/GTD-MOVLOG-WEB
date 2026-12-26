@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 interface PaginationProps {
     currentPage: number;
@@ -52,60 +53,48 @@ export default function Pagination({
             {/* Page Controls */}
             <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1">
                 {/* Sebelumnya */}
-                <button
-                    type="button"
+                <Button
+                    variant="ghost"
+                    size="sm"
                     disabled={currentPage === 1}
                     onClick={() => onPageChange(currentPage - 1)}
-                    className="flex items-center gap-1 rounded-lg px-3 text-sm font-medium transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-100 text-gray-600"
-                    style={{ height: 36 }}
                 >
-                    <ChevronLeft size={16} strokeWidth={2} />
+                    <ChevronLeft size={15} />
                     Previous
-                </button>
+                </Button>
 
                 {/* Page Numbers */}
                 {getPageNumbers().map((page, idx) =>
                     page === '...' ? (
                         <span
                             key={`ellipsis-${idx}`}
-                            className="flex items-center justify-center text-sm text-gray-400"
-                            style={{ width: 36, height: 36 }}
+                            className="inline-flex h-8 w-8 items-center justify-center text-xs text-slate-400"
                         >
                             …
                         </span>
                     ) : (
-                        <button
+                        <Button
                             key={page}
-                            type="button"
+                            variant={currentPage === page ? 'primary' : 'ghost'}
+                            size="icon"
                             onClick={() => onPageChange(page)}
-                            className={[
-                                'flex items-center justify-center rounded-lg text-sm font-semibold transition-all duration-150',
-                                currentPage === page
-                                    ? 'text-gray-900 shadow-sm'
-                                    : 'text-gray-500 hover:bg-gray-100',
-                            ].join(' ')}
-                            style={{
-                                width: 36,
-                                height: 36,
-                                backgroundColor: currentPage === page ? '#F5B800' : undefined,
-                            }}
+                            aria-current={currentPage === page ? 'page' : undefined}
                         >
                             {page}
-                        </button>
+                        </Button>
                     ),
                 )}
 
                 {/* Berikutnya */}
-                <button
-                    type="button"
+                <Button
+                    variant="ghost"
+                    size="sm"
                     disabled={currentPage === totalPages}
                     onClick={() => onPageChange(currentPage + 1)}
-                    className="flex items-center gap-1 rounded-lg px-3 text-sm font-medium transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-100 text-gray-600"
-                    style={{ height: 36 }}
                 >
                     Next
-                    <ChevronRight size={16} strokeWidth={2} />
-                </button>
+                    <ChevronRight size={15} />
+                </Button>
             </div>
         </div>
     );

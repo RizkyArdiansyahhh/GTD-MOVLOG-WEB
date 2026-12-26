@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertCircle, X } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 export interface ChangedDataModalProps {
   sections: string[];
@@ -79,25 +80,15 @@ export function ChangedDataModal({
             </p>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="icon"
+            size="icon-sm"
             onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              padding: 4,
-              borderRadius: 6,
-              color: '#9CA3AF',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
             aria-label="Tutup"
+            title="Tutup"
           >
             <X size={18} />
-          </button>
+          </Button>
         </div>
 
         <div style={{ padding: '0 20px 20px' }}>
@@ -152,41 +143,21 @@ export function ChangedDataModal({
           </ul>
 
           <div style={{ display: 'flex', gap: 10 }}>
-            <button
-              type="button"
+            <Button
+              variant="outline"
               onClick={onClose}
-              style={{
-                flex: 1,
-                padding: '9px 12px',
-                borderRadius: 8,
-                border: '1px solid #D1D5DB',
-                background: '#FFFFFF',
-                color: '#374151',
-                fontSize: 13,
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
+              className="flex-1"
             >
               Perbaiki Data
-            </button>
+            </Button>
             {onConfirm && (
-              <button
-                type="button"
+              <Button
+                variant="destructive"
                 onClick={onConfirm}
-                style={{
-                  flex: 1.2,
-                  padding: '9px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #DC2626',
-                  background: '#DC2626',
-                  color: '#FFFFFF',
-                  fontSize: 13,
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                }}
+                className="flex-[1.2]"
               >
                 Save Anyway & Continue
-              </button>
+              </Button>
             )}
           </div>
         </div>

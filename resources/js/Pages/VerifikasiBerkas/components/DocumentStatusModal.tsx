@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, AlertCircle, CheckCircle2, XCircle } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { VerificationDocument, VerificationStatus } from '../types';
 
 interface DocumentStatusModalProps {
@@ -51,14 +52,17 @@ export default function DocumentStatusModal({
                 aria-modal="true"
             >
                 {/* Close Button */}
-                <button
-                    type="button"
+                <Button
+                    variant="icon"
+                    size="icon-sm"
                     onClick={onClose}
                     disabled={isSubmitting}
-                    className="absolute right-4 top-4 text-gray-400 hover:text-gray-600 rounded-lg p-1 transition-colors"
+                    aria-label="Close"
+                    title="Close"
+                    className="absolute right-4 top-4"
                 >
-                    <X size={20} />
-                </button>
+                    <X size={18} />
+                </Button>
 
                 {/* Header Icon & Title */}
                 <div className="flex items-center gap-3">
@@ -132,30 +136,26 @@ export default function DocumentStatusModal({
 
                     {/* Actions */}
                     <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-100">
-                        <button
-                            type="button"
+                        <Button
+                            variant="outline"
                             onClick={onClose}
                             disabled={isSubmitting}
-                            className="px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors"
                         >
                             Cancel
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                             type="submit"
-                            disabled={isSubmitting || (!isApproval && !notes.trim())}
-                            className={[
-                                'px-5 py-2 rounded-lg text-xs font-semibold text-white transition-all shadow-sm active:scale-[0.98] disabled:opacity-50',
-                                isApproval
-                                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                                    : 'bg-rose-600 hover:bg-rose-700',
-                            ].join(' ')}
+                            variant={isApproval ? 'primary' : 'destructive'}
+                            loading={isSubmitting}
+                            disabled={!isApproval && !notes.trim()}
+                            className={isApproval ? 'bg-emerald-600 hover:bg-emerald-700' : undefined}
                         >
                             {isSubmitting
                                 ? 'Processing...'
                                 : isApproval
                                 ? 'Yes, Verify Document'
                                 : 'Yes, Reject Document'}
-                        </button>
+                        </Button>
                     </div>
                 </form>
             </div>

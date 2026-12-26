@@ -3,26 +3,32 @@ import { Head, usePage, router } from '@inertiajs/react';
 import {
     ArrowLeft,
     Ship,
-    ArrowRight,
     CheckCircle2,
     Clock,
     XCircle,
     FileCheck2,
     AlertCircle,
+    FileText,
+    ClipboardList,
 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
+import { Button } from '@/Components/ui/button';
 import type { PageProps } from '@/types';
 import type { VerificationDocument, VerificationStatus } from './types';
 import { groupDocumentsByShipment, detectFieldMismatches } from './utils/shipmentUtils';
-import DocumentList from './components/DocumentList';
+import DocumentListItem from './components/DocumentListItem';
 import DocumentPagination from './components/DocumentPagination';
 import DocumentPreview from './components/DocumentPreview';
+import StructuredDocumentPreview from './components/StructuredDocumentPreview';
 import DocumentMetadata from './components/DocumentMetadata';
 import DocumentActions from './components/DocumentActions';
 import DocumentStatusModal from './components/DocumentStatusModal';
 import MismatchWarnings from './components/MismatchWarnings';
+
 const ITEMS_PER_PAGE = 5;
+
+type MobilePreviewTab = 'pdf' | 'data';
 
 interface ShowProps extends PageProps {
     contractNumber: string;
@@ -53,6 +59,9 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
         return pendingDoc?.id || shipmentDocuments[0]?.id || null;
     });
 
+    // ── Responsive Tab State (below lg) ──
+    const [mobileTab, setMobileTab] = useState<MobilePreviewTab>('pdf');
+
     // ── Pagination ──
     const [currentPage, setCurrentPage] = useState(1);
     const totalPages = Math.max(1, Math.ceil(shipmentDocuments.length / ITEMS_PER_PAGE));
@@ -65,10 +74,11 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
         return shipmentDocuments.find((d) => d.id === selectedDocId) || paginatedDocuments[0] || null;
     }, [shipmentDocuments, selectedDocId, paginatedDocuments]);
 
-    // ── Modal & Toast ──
+    // ── Modal ──
     const [modalDoc, setModalDoc] = useState<VerificationDocument | null>(null);
     const [targetStatus, setTargetStatus] = useState<VerificationStatus | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
     // ── Mismatch warnings for selected document ──
     const mismatchWarnings = useMemo(() => {
         if (!selectedDocument) return [];
@@ -177,14 +187,10 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                     <p className="text-sm text-gray-500 max-w-md mx-auto mb-4">
                         Contract / Assignment <strong>{contractNumber}</strong> could not be found in the system.
                     </p>
-                    <button
-                        type="button"
-                        onClick={handleBack}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.98] transition-all cursor-pointer"
-                    >
-                        <ArrowLeft size={16} />
+                    <Button variant="primary" onClick={handleBack}>
+                        <ArrowLeft />
                         Back to Queue
-                    </button>
+                    </Button>
                 </div>
             </DashboardLayout>
         );
@@ -197,7 +203,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
         <DashboardLayout>
             <Head title={`${contractNumber} — Document Verification`} />
 
-                        {/* Verification Status Confirmation Modal */}
+            {/* Verification Status Confirmation Modal */}
             <DocumentStatusModal
                 isOpen={modalDoc !== null}
                 document={modalDoc}
@@ -210,7 +216,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                 isSubmitting={isSubmitting}
             />
 
-            <div className="space-y-6">
+            <div className="space-y-5">
                 {/* ──────── HEADER ──────── */}
                 <PageHeader
                     title={contractNumber}
@@ -220,91 +226,181 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                         { label: contractNumber },
                     ]}
                     badge={
-                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${progressTextColor} bg-slate-100 border border-slate-200`}>
+                        <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${progressTextColor} bg-slate-100 border border-slate-200`}
+                        >
                             {approvedCount}/{totalCount} verified
                         </span>
                     }
                 />
 
-                {/* ──────── MASTER-DETAIL LAYOUT ──────── */}
-                <div className="flex flex-col lg:flex-row gap-6 items-stretch">
-                {/* ── LEFT PANEL: Documents List ── */}
-                <div className="w-full lg:w-[58%] md:w-[45%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between">
-                    <div>
-                        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
-                            <div className="flex items-center gap-2">
-                                <FileCheck2 size={18} className="text-slate-600" strokeWidth={2} />
-                                <h2 className="text-[16px] font-semibold text-[#06283A] leading-tight">
-                                    Shipment Documents
-                                </h2>
-                            </div>
-
-                            <div className="flex items-center gap-3.5 text-xs">
-                                {pendingCount > 0 && (
-                                    <span className="inline-flex items-center gap-1 text-slate-500">
-                                        <Clock size={12} className="text-amber-500" />
-                                        <span>{pendingCount} pending</span>
-                                    </span>
-                                )}
-                                {approvedCount > 0 && (
-                                    <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
-                                        <CheckCircle2 size={12} className="text-emerald-500" />
-                                        <span>{approvedCount} verified</span>
-                                    </span>
-                                )}
-                                {rejectedCount > 0 && (
-                                    <span className="inline-flex items-center gap-1 text-rose-600 font-medium">
-                                        <XCircle size={12} className="text-rose-500" />
-                                        <span>{rejectedCount} rejected</span>
-                                    </span>
-                                )}
-                            </div>
+                {/* ──────── SHIPMENT DOCUMENTS SELECTOR ──────── */}
+                <section className="bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2">
+                            <FileCheck2 size={16} className="text-slate-600" strokeWidth={2} />
+                            <h2 className="text-sm font-semibold text-[#06283A]">
+                                Shipment Documents
+                            </h2>
                         </div>
-                    </div>
 
-                    {/* Document List */}
-                    <div className="my-2 flex-1 min-h-[360px] flex flex-col justify-between">
-                        <DocumentList
-                            documents={paginatedDocuments}
-                            selectedDocument={selectedDocument}
-                            onSelectDocument={handleSelectDocument}
-                        />
-                    </div>
-
-                    {/* Pagination */}
-                    <DocumentPagination
-                        currentPage={currentPage}
-                        totalPages={totalPages}
-                        totalItems={shipmentDocuments.length}
-                        onPageChange={(p) => setCurrentPage(p)}
-                    />
-                </div>
-
-                {/* ── RIGHT PANEL: PDF Preview & Verification ── */}
-                <div className="w-full lg:w-[42%] md:w-[55%] bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-5 flex flex-col justify-between gap-4">
-                    <div>
-                        <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-3">
-                            <div>
-                                <span className="text-xs font-mono font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                                    {selectedDocument?.documentNumber || 'No Document Selected'}
+                        <div className="flex items-center gap-3.5 text-xs">
+                            {pendingCount > 0 && (
+                                <span className="inline-flex items-center gap-1 text-slate-500">
+                                    <Clock size={12} className="text-amber-500" />
+                                    <span>{pendingCount} pending</span>
                                 </span>
-                                <h3 className="text-base font-semibold text-[#06283A] mt-1.5 truncate max-w-[280px]">
-                                    {selectedDocument ? selectedDocument.title : 'Document Preview'}
-                                </h3>
-                            </div>
-                            {selectedDocument && (
-                                <span className="text-[11px] text-slate-500 font-medium">
-                                    {selectedDocument.documentType}
+                            )}
+                            {approvedCount > 0 && (
+                                <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
+                                    <CheckCircle2 size={12} className="text-emerald-500" />
+                                    <span>{approvedCount} verified</span>
+                                </span>
+                            )}
+                            {rejectedCount > 0 && (
+                                <span className="inline-flex items-center gap-1 text-rose-600 font-medium">
+                                    <XCircle size={12} className="text-rose-500" />
+                                    <span>{rejectedCount} rejected</span>
                                 </span>
                             )}
                         </div>
-
-                        {/* Embedded PDF Viewer */}
-                        <DocumentPreview document={selectedDocument} />
-
-                        {/* Mismatch Warnings */}
-                        <MismatchWarnings warnings={mismatchWarnings} />
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
+                        {paginatedDocuments.map((doc) => (
+                            <DocumentListItem
+                                key={doc.id}
+                                document={doc}
+                                isSelected={selectedDocument?.id === doc.id}
+                                onSelect={handleSelectDocument}
+                            />
+                        ))}
+                    </div>
+
+                    {totalPages > 1 && (
+                        <div className="mt-3">
+                            <DocumentPagination
+                                currentPage={currentPage}
+                                totalPages={totalPages}
+                                totalItems={shipmentDocuments.length}
+                                onPageChange={(p) => setCurrentPage(p)}
+                            />
+                        </div>
+                    )}
+                </section>
+
+                {/* ──────── SELECTED DOCUMENT DUAL PREVIEW WORKSPACE ──────── */}
+                <section className="bg-white rounded-[12px] border border-[#E2E8F0] shadow-sm p-4 sm:p-5 space-y-4">
+                    {/* Selected Document Header */}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-mono font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                    {selectedDocument?.documentNumber || 'No Document Selected'}
+                                </span>
+                                {selectedDocument && (
+                                    <span className="text-xs text-slate-500 font-medium">
+                                        {selectedDocument.documentType}
+                                    </span>
+                                )}
+                            </div>
+                            <h3 className="text-base font-semibold text-[#06283A] mt-1.5 truncate">
+                                {selectedDocument ? selectedDocument.title : 'Document Preview'}
+                            </h3>
+                        </div>
+
+                        {/* Mobile / Tablet Switcher Tabs (visible below lg) */}
+                        <div
+                            className="inline-flex lg:hidden rounded-lg border border-slate-200 bg-slate-50 p-1 self-start sm:self-auto"
+                            role="tablist"
+                            aria-label="Document preview view"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={mobileTab === 'pdf'}
+                                onClick={() => setMobileTab('pdf')}
+                                className={[
+                                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer',
+                                    mobileTab === 'pdf'
+                                        ? 'bg-white text-[#06283A] shadow-sm border border-slate-200'
+                                        : 'text-slate-500 hover:text-slate-800 border border-transparent',
+                                ].join(' ')}
+                            >
+                                <FileText size={13} />
+                                <span>Original PDF</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={mobileTab === 'data'}
+                                onClick={() => setMobileTab('data')}
+                                className={[
+                                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer',
+                                    mobileTab === 'data'
+                                        ? 'bg-white text-[#06283A] shadow-sm border border-slate-200'
+                                        : 'text-slate-500 hover:text-slate-800 border border-transparent',
+                                ].join(' ')}
+                            >
+                                <ClipboardList size={13} />
+                                <span>Submitted Data</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Side-by-Side Comparison Panels (stacked/tabbed below lg) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+                        {/* Left Panel: Original PDF */}
+                        <div
+                            className={[
+                                'min-w-0 flex flex-col rounded-xl border border-slate-200 bg-white overflow-hidden lg:h-[740px]',
+                                mobileTab === 'pdf' ? 'flex' : 'hidden lg:flex',
+                            ].join(' ')}
+                        >
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <FileText size={15} className="text-[#06283A] shrink-0" />
+                                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[#06283A] truncate">
+                                        Original PDF
+                                    </h4>
+                                </div>
+                                <span className="text-[11px] text-slate-500 shrink-0">
+                                    Uploaded file
+                                </span>
+                            </div>
+
+                            <div className="flex-1 min-h-0 p-3 flex flex-col overflow-y-auto">
+                                <DocumentPreview document={selectedDocument} fillHeight />
+                            </div>
+                        </div>
+
+                        {/* Right Panel: Submitted Data (Read-Only) */}
+                        <div
+                            className={[
+                                'min-w-0 flex flex-col rounded-xl border border-slate-200 bg-white overflow-hidden lg:h-[740px]',
+                                mobileTab === 'data' ? 'flex' : 'hidden lg:flex',
+                            ].join(' ')}
+                        >
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <ClipboardList size={15} className="text-[#06283A] shrink-0" />
+                                    <h4 className="text-xs font-semibold uppercase tracking-wider text-[#06283A] truncate">
+                                        Submitted Data
+                                    </h4>
+                                </div>
+                                <span className="text-[11px] text-slate-500 shrink-0">
+                                    Read-only
+                                </span>
+                            </div>
+
+                            <div className="flex-1 min-h-0 p-4 overflow-y-auto bg-slate-50/40">
+                                <StructuredDocumentPreview document={selectedDocument} />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Mismatch Warnings */}
+                    <MismatchWarnings warnings={mismatchWarnings} />
 
                     {/* Metadata Section */}
                     <DocumentMetadata document={selectedDocument} />
@@ -316,8 +412,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                         onReject={handleOpenRejectModal}
                         isSubmitting={isSubmitting}
                     />
-                </div>
-            </div>
+                </section>
             </div>
         </DashboardLayout>
     );

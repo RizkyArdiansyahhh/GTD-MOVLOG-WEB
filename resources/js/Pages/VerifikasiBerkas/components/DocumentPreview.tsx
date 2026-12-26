@@ -1,13 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { VerificationDocument } from '../types';
-import { FileText, ExternalLink, AlertTriangle } from 'lucide-react';
+import { FileText, ExternalLink, Download, AlertTriangle } from 'lucide-react';
 
 interface DocumentPreviewProps {
     document: VerificationDocument | null;
+    fillHeight?: boolean;
 }
 
-export default function DocumentPreview({ document }: DocumentPreviewProps) {
+export default function DocumentPreview({ document, fillHeight = false }: DocumentPreviewProps) {
     const [hasError, setHasError] = useState(false);
+
+    useEffect(() => {
+        setHasError(false);
+    }, [document?.id]);
 
     if (!document) {
         return (
@@ -57,23 +62,47 @@ export default function DocumentPreview({ document }: DocumentPreviewProps) {
     }
 
     return (
-        <div className="w-full flex flex-col bg-slate-100/80 p-2.5 rounded-xl border border-slate-200 shadow-inner">
-            <div className="flex items-center justify-between px-2 py-1.5 mb-2 bg-white rounded-lg border border-slate-200/80 text-xs">
-                <span className="text-slate-600 font-medium truncate max-w-[240px]" title={document.fileName || document.title}>
+        <div
+            className={[
+                'w-full flex flex-col bg-slate-100/80 p-2.5 rounded-xl border border-slate-200',
+                fillHeight ? 'flex-1 min-h-[480px] h-full' : 'shadow-inner',
+            ].join(' ')}
+        >
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 mb-2 bg-white rounded-lg border border-slate-200/80 text-xs shrink-0">
+                <span
+                    className="text-slate-600 font-medium truncate min-w-0"
+                    title={document.fileName || document.title}
+                >
                     {document.fileName || document.title}
                 </span>
-                <a
-                    href={previewUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 transition-colors"
-                >
-                    <ExternalLink size={12} />
-                    <span>Open in new tab</span>
-                </a>
+                <div className="flex items-center gap-3 shrink-0">
+                    <a
+                        href={previewUrl}
+                        download={document.fileName || undefined}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-colors"
+                    >
+                        <Download size={12} />
+                        <span>Download</span>
+                    </a>
+                    <a
+                        href={previewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 transition-colors"
+                    >
+                        <ExternalLink size={12} />
+                        <span>Open</span>
+                    </a>
+                </div>
             </div>
 
-            <div className="relative w-full rounded-lg overflow-hidden bg-white border border-slate-200" style={{ height: 480 }}>
+            <div
+                className={[
+                    'relative w-full rounded-lg overflow-hidden bg-white border border-slate-200',
+                    fillHeight ? 'flex-1 min-h-[420px]' : '',
+                ].join(' ')}
+                style={fillHeight ? undefined : { height: 480 }}
+            >
                 <iframe
                     key={document.id}
                     src={previewUrl}

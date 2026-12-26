@@ -6,6 +6,7 @@ import {
   Download,
   X,
 } from "lucide-react";
+import { Button } from "@/Components/ui/button";
 import type {
   CheckpointStepView,
   CheckpointLatestReport,
@@ -907,34 +908,26 @@ export default function CheckpointSelectedDetail({
 
         {/* Compact Prev / Next */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="sm"
             disabled={!hasPrev}
             onClick={onPrevStep}
             aria-label="Tahap sebelumnya"
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-              hasPrev
-                ? "border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer"
-                : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
-            }`}
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ChevronLeft />
             Sebelumnya
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             disabled={!hasNext}
             onClick={onNextStep}
             aria-label="Tahap berikutnya"
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-              hasNext
-                ? "border-slate-300 bg-white text-slate-800 hover:bg-slate-50 cursor-pointer"
-                : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
-            }`}
           >
             Berikutnya
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
+            <ChevronRight />
+          </Button>
         </div>
       </div>
 
@@ -1174,22 +1167,23 @@ export default function CheckpointSelectedDetail({
                 {lightbox.caption ?? "Foto Dokumentasi"}
               </p>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => handleDownload(lightbox.url, lightbox.caption)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Download />
                   Unduh
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="icon"
+                  size="icon-sm"
                   aria-label="Tutup pratinjau"
+                  title="Tutup"
                   onClick={() => setLightbox(null)}
-                  className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
                 >
-                  <X className="h-4 w-4" />
-                </button>
+                  <X />
+                </Button>
               </div>
             </div>
             <div className="flex max-h-[75vh] items-center justify-center bg-slate-950 p-4">

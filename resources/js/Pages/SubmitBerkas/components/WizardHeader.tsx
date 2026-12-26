@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 interface WizardHeaderProps {
   customerName?: string;
@@ -59,27 +60,10 @@ export function WizardHeader({ customerName, onCancelWizard }: WizardHeaderProps
       </div>
 
       {onCancelWizard && (
-        <button
-          type="button"
-          onClick={onCancelWizard}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '8px 14px',
-            borderRadius: 8,
-            border: '1px solid #E2E8F0',
-            background: '#FFFFFF',
-            color: '#475569',
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.2s'
-          }}
-        >
+        <Button variant="outline" onClick={onCancelWizard}>
           <ArrowLeft size={15} />
           Back to Documents Dashboard
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import { CheckCircle, XCircle, Info, ShieldCheck } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { VerificationDocument } from '../types';
 
 interface DocumentActionsProps {
@@ -52,31 +53,29 @@ export default function DocumentActions({
     return (
         <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-3 border-t border-gray-100 shrink-0">
             {/* Secondary Action: Reject */}
-            <button
-                type="button"
+            <Button
+                variant="outline"
+                size="lg"
                 onClick={() => onReject(document)}
                 disabled={isSubmitting}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold border border-[#EF4444] text-[#EF4444] hover:bg-rose-50 active:scale-[0.98] disabled:opacity-50 transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="w-full sm:w-auto border-red-300 text-red-600 hover:bg-red-50 hover:border-red-400 focus-visible:ring-red-400/40"
             >
-                <XCircle size={18} strokeWidth={2} />
+                <XCircle size={16} />
                 <span>Reject</span>
-            </button>
+            </Button>
 
             {/* Primary Action: Verify Document */}
-            <button
-                type="button"
+            <Button
+                variant="primary"
+                size="lg"
                 autoFocus
                 onClick={() => onApprove(document)}
-                disabled={isSubmitting}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg text-sm font-semibold shadow-md hover:shadow-lg active:scale-[0.98] disabled:opacity-50 transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                style={{
-                    backgroundColor: '#F5B800',
-                    color: '#06283A',
-                }}
+                loading={isSubmitting}
+                className="w-full sm:w-auto bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
             >
-                <CheckCircle size={18} strokeWidth={2.2} />
+                {!isSubmitting && <CheckCircle size={16} />}
                 <span>Verify Document</span>
-            </button>
+            </Button>
         </div>
     );
 }

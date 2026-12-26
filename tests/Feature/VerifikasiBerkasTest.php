@@ -171,6 +171,114 @@ class VerifikasiBerkasTest extends TestCase
                 ->has('documents', 1)
                 ->where('documents.0.documentNumber', 'BL-SHOW-001')
                 ->where('documents.0.status', 'Pending')
+                ->where('documents.0.documentData.documentDetail.number', 'BL-SHOW-001')
+                ->where('documents.0.documentData.shipper.name', 'PT Sumber Makmur')
+            );
+    }
+
+    public function test_show_page_exposes_document_data_for_all_five_types_and_legacy_records(): void
+    {
+        $asg = 'ASG-ALL5-' . uniqid();
+        $payloads = [
+            1 => [
+                'documentDetail' => ['number' => 'BL-001', 'date' => '2026-12-01'],
+                'shipper' => ['name' => 'Shipper A', 'address' => 'Addr A', 'taxId' => '111'],
+                'consignee' => ['name' => 'Consignee A', 'address' => 'Addr B', 'taxId' => '222'],
+                'notifyParty' => ['name' => 'Notify A', 'address' => 'Addr C', 'taxId' => '333'],
+                'transportDetail' => ['portOfLoading' => 'POL', 'portOfDischarge' => 'POD', 'shippName' => 'MV Star', 'voyage' => 'V1'],
+                'cargoDetail' => [['descriptionOfGoods' => 'Excavator', 'hsCodePol' => '8429.52.00', 'grossWeight' => '1000', 'packages' => '1', 'volume' => '10']],
+                'quantity' => ['totalGrossWeight' => '1000', 'totalGrossWeightUnit' => 'kg', 'totalPackages' => '1', 'totalPackagesUnit' => 'Unit', 'totalVolume' => '10', 'totalVolumeUnit' => 'm³'],
+            ],
+            2 => [
+                'documentDetail' => ['number' => 'CI-001', 'date' => '2026-12-01', 'shipmentContractNumber' => 'SC-1', 'termOfShipment' => 'FOB', 'oceanFreightCurrency' => 'USD', 'oceanFreight' => '500', 'insuranceCurrency' => 'USD', 'insurance' => '100'],
+                'shipper' => ['name' => 'Shipper A'],
+                'consignee' => ['name' => 'Consignee A'],
+                'cargoDetail' => [['descriptionOfGoods' => 'Excavator', 'quantityOfPackage' => '1', 'packageUnitMeasurement' => 'Unit', 'quantityOfGoods' => '1', 'goodsUnitMeasurement' => 'Unit', 'currency' => 'USD', 'priceOfGoods' => '50000']],
+                'totalQuantity' => ['totalPackages' => '1', 'totalPackagesUnit' => 'Unit', 'totalGoods' => '1', 'totalGoodsUnit' => 'Unit', 'totalPrice' => '50000', 'totalPriceCurrency' => 'USD'],
+            ],
+            3 => [
+                'documentDetail' => ['number' => 'PL-001', 'date' => '2026-12-01', 'shipmentContractNumber' => 'SC-1', 'termOfShipment' => 'FOB'],
+                'cargoDetail' => [[
+                    'descriptionOfGoods' => 'Excavator',
+                    'quantityOfPackage' => '1',
+                    'packageUnitMeasurement' => 'Unit',
+                    'goodsQuantities' => [
+                        ['id' => 'm1', 'measurementType' => 'gross_weight', 'measurementDescription' => 'Gross Weight', 'quantityOfGoods' => '1000', 'goodsUnitMeasurement' => 'KGS'],
+                    ],
+                ]],
+            ],
+            4 => [
+                'documentDetail' => ['number' => 'COO-001', 'date' => '2026-12-01'],
+                'commercialInvoiceRef' => ['number' => 'CI-001', 'date' => '2026-12-01'],
+                'cargoDetail' => [['descriptionOfGoods' => 'Excavator', 'quantityOfPackage' => '1', 'packageUnitMeasurement' => 'Unit', 'hsCodePol' => '8429.52.00', 'netWeight' => '900', 'grossWeight' => '1000', 'volume' => '10']],
+            ],
+            5 => [
+                'documentDetail' => ['number' => 'INS-001', 'date' => '2026-12-01'],
+                'documentReference' => ['commercialInvoiceNumber' => 'CI-001', 'billOfLadingNumber' => 'BL-001', 'shipmentContractNumber' => 'SC-1'],
+                'cargoDetail' => [['descriptionOfGoods' => 'Excavator', 'hsCodePol' => '8429.52.00']],
+                'quantity' => ['totalGrossWeight' => '1000', 'totalGrossWeightUnit' => 'kg', 'totalPackages' => '1', 'totalPackagesUnit' => 'Unit', 'totalVolume' => '10', 'totalVolumeUnit' => 'm³'],
+                'insurance' => ['amountInsured' => '55000'],
+            ],
+        ];
+
+        $createdIds = [];
+        foreach ($payloads as $typeId => $data) {
+            $doc = Document::create([
+                'assignment_no_ref' => $asg,
+                'customer_id'       => $this->customer->id,
+                'document_type_id'  => $typeId,
+                'document_data'     => $data,
+                'file_name'         => "doc_{$typeId}.pdf",
+                'file_path'         => "documents/{$asg}/doc_{$typeId}.pdf",
+                'status'            => DocumentStatus::PENDING,
+                'uploaded_by'       => $this->customerUser->id,
+            ]);
+            $createdIds[$typeId] = (string) $doc->id;
+        }
+
+        $response = $this->actingAs($this->supervisorUser)->get("/verifikasi-berkas/{$asg}");
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('VerifikasiBerkas/Show', false)
+                ->has('documents', 5)
+                ->where('documents', function ($docs) use ($createdIds, $payloads) {
+                    foreach ($payloads as $typeId => $expected) {
+                        $found = collect($docs)->firstWhere('id', $createdIds[$typeId]);
+                        if (!$found) return false;
+                        if (($found['documentData']['documentDetail']['number'] ?? null) !== $expected['documentDetail']['number']) {
+                            return false;
+                        }
+                    }
+                    return true;
+                })
+            );
+
+        $legacyAsg = 'TRK-LEGACY-' . uniqid();
+        Document::create([
+            'assignment_no_ref' => $legacyAsg,
+            'customer_id'       => $this->customer->id,
+            'document_type_id'  => $this->docTypeINV->id,
+            'document_data'     => [
+                'title'              => 'Legacy CI',
+                'shipper'            => 'Legacy Shipper',
+                'total_amount'       => 'USD 10,000',
+                'document_number'    => 'INV-LEGACY-1',
+                'shipment_reference' => $legacyAsg,
+            ],
+            'file_name'         => 'legacy.pdf',
+            'file_path'         => "documents/{$legacyAsg}/legacy.pdf",
+            'status'            => DocumentStatus::VERIFIED,
+            'uploaded_by'       => $this->customerUser->id,
+        ]);
+
+        $this->actingAs($this->supervisorUser)
+            ->get("/verifikasi-berkas/{$legacyAsg}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('VerifikasiBerkas/Show', false)
+                ->has('documents', 1)
+                ->where('documents.0.documentNumber', 'INV-LEGACY-1')
+                ->where('documents.0.documentData.total_amount', 'USD 10,000')
             );
     }
 

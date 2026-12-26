@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Button } from '@/Components/ui/button';
 import type { Customer } from '../types/SubmitBerkas';
 
 interface CustomerActionPanelProps {
@@ -39,13 +40,14 @@ export function CustomerActionPanel({
                     </p>
                 </div>
 
-                <button
-                    type="button"
+                <Button
+                    variant="outline"
+                    size="sm"
                     onClick={onOpenCreateModal}
-                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-[#06283A] transition-colors cursor-pointer"
+                    className="shrink-0"
                 >
                     + Customer Baru
-                </button>
+                </Button>
             </div>
 
             {/* Body: Search & Fixed-Height Customer List */}
@@ -63,13 +65,14 @@ export function CustomerActionPanel({
                     {filteredCustomers.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center text-center px-4 rounded-lg border border-dashed border-slate-200 bg-slate-50/40">
                             <p className="text-xs text-slate-400">Customer tidak ditemukan.</p>
-                            <button
-                                type="button"
+                            <Button
+                                variant="ghost"
+                                size="sm"
                                 onClick={onOpenCreateModal}
-                                className="mt-1.5 text-xs font-semibold text-[#06283A] underline underline-offset-2 cursor-pointer"
+                                className="mt-1 underline underline-offset-2"
                             >
                                 Tambah customer baru
-                            </button>
+                            </Button>
                         </div>
                     ) : (
                         filteredCustomers.map((cust) => {
@@ -127,18 +130,16 @@ export function CustomerActionPanel({
                     </span>
                 </div>
 
-                <button
-                    type="button"
+                <Button
+                    variant="primary"
+                    size="lg"
                     onClick={onStartWizard}
-                    disabled={!selectedCustomer || isLoading}
-                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all ${
-                        selectedCustomer && !isLoading
-                            ? 'bg-[#F5B800] hover:bg-[#E5AC00] text-[#06283A] shadow-xs cursor-pointer active:scale-[0.99]'
-                            : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
-                    }`}
+                    disabled={!selectedCustomer}
+                    loading={isLoading}
+                    className="w-full"
                 >
                     {isLoading ? 'Menyiapkan Penugasan...' : 'Mulai Pengisian Dokumen'}
-                </button>
+                </Button>
             </div>
         </div>
     );

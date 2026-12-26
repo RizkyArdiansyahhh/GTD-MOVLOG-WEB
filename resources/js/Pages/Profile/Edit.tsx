@@ -3,6 +3,7 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
 import AvatarCropModal from '@/Components/AvatarCropModal';
+import { Button } from '@/Components/ui/button';
 import {
     User,
     Mail,
@@ -236,14 +237,16 @@ export default function EditProfile({ profile }: EditProfileProps) {
                                             className="w-full h-full object-cover"
                                         />
                                     </div>
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="primary"
+                                        size="icon"
                                         onClick={() => fileInputRef.current?.click()}
-                                        className="absolute -bottom-1 -right-1 p-2.5 rounded-full bg-[#06283A] text-white hover:bg-yellow-400 hover:text-slate-900 transition-all shadow-md cursor-pointer group-hover:scale-105"
+                                        className="absolute -bottom-1 -right-1 rounded-full shadow-md hover:bg-[#F6C343] hover:text-[#06283A]"
                                         title="Change & Crop Profile Photo"
+                                        aria-label="Change profile photo"
                                     >
-                                        <Camera size={15} strokeWidth={2} />
-                                    </button>
+                                        <Camera size={14} />
+                                    </Button>
                                 </div>
 
                                 <input
@@ -271,24 +274,25 @@ export default function EditProfile({ profile }: EditProfileProps) {
 
                                 {/* Avatar Actions */}
                                 <div className="flex flex-wrap items-center justify-center gap-2 mt-5 pt-4 border-t border-slate-100 w-full">
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
                                         onClick={() => fileInputRef.current?.click()}
-                                        className="px-3.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer flex items-center gap-1.5"
                                     >
                                         <Camera size={14} className="text-slate-500" />
                                         <span>Choose Photo</span>
-                                    </button>
+                                    </Button>
 
                                     {(avatarPreview || profile.avatar) && !isDeletingAvatar && (
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
                                             onClick={handleRemoveAvatar}
-                                            className="px-3.5 py-1.5 rounded-lg border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer flex items-center gap-1.5"
+                                            className="border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300"
                                         >
                                             <Trash2 size={14} />
                                             <span>Remove Photo</span>
-                                        </button>
+                                        </Button>
                                     )}
                                 </div>
 
@@ -514,24 +518,16 @@ export default function EditProfile({ profile }: EditProfileProps) {
 
                                 {/* Save Button */}
                                 <div className="pt-2 flex justify-end">
-                                    <button
+                                    <Button
                                         type="submit"
-                                        disabled={profileProcessing}
-                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold text-[#06283A] transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.01] active:scale-[0.99]"
-                                        style={{ backgroundColor: '#F6C343' }}
+                                        variant="primary"
+                                        size="lg"
+                                        loading={profileProcessing}
+                                        className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
                                     >
-                                        {profileProcessing ? (
-                                            <>
-                                                <Loader2 size={15} className="animate-spin" />
-                                                <span>Saving...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <CheckCircle2 size={15} strokeWidth={2.2} />
-                                                <span>Save Profile Changes</span>
-                                            </>
-                                        )}
-                                    </button>
+                                        {!profileProcessing && <CheckCircle2 size={15} />}
+                                        <span>{profileProcessing ? 'Saving...' : 'Save Profile Changes'}</span>
+                                    </Button>
                                 </div>
                             </form>
                         </div>
@@ -575,13 +571,16 @@ export default function EditProfile({ profile }: EditProfileProps) {
                                             className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent transition-all font-medium"
                                             placeholder="Enter your current password"
                                         />
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="icon"
+                                            size="icon-sm"
                                             onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                                            aria-label={showCurrentPassword ? 'Hide password' : 'Show password'}
+                                            title={showCurrentPassword ? 'Hide password' : 'Show password'}
+                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                                         >
-                                            {showCurrentPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                                        </button>
+                                            {showCurrentPassword ? <EyeOff /> : <Eye />}
+                                        </Button>
                                     </div>
                                     {passwordErrors.current_password && (
                                         <p className="text-xs text-red-600 mt-1 font-medium flex items-center gap-1">
@@ -612,13 +611,16 @@ export default function EditProfile({ profile }: EditProfileProps) {
                                             className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent transition-all font-medium"
                                             placeholder="Minimal 8 karakter (huruf, angka, simbol)"
                                         />
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="icon"
+                                            size="icon-sm"
                                             onClick={() => setShowNewPassword(!showNewPassword)}
-                                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                                            aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                                            title={showNewPassword ? 'Hide password' : 'Show password'}
+                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                                         >
-                                            {showNewPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                                        </button>
+                                            {showNewPassword ? <EyeOff /> : <Eye />}
+                                        </Button>
                                     </div>
                                     {passwordErrors.password && (
                                         <p className="text-xs text-red-600 mt-1 font-medium flex items-center gap-1">
@@ -676,13 +678,16 @@ export default function EditProfile({ profile }: EditProfileProps) {
                                             className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent transition-all font-medium"
                                             placeholder="Repeat your new password"
                                         />
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="icon"
+                                            size="icon-sm"
                                             onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                                            aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                                            title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                                         >
-                                            {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                                        </button>
+                                            {showConfirmPassword ? <EyeOff /> : <Eye />}
+                                        </Button>
                                     </div>
                                     {passwordErrors.password_confirmation && (
                                         <p className="text-xs text-red-600 mt-1 font-medium flex items-center gap-1">
@@ -709,23 +714,15 @@ export default function EditProfile({ profile }: EditProfileProps) {
 
                                 {/* Update Password Button */}
                                 <div className="pt-2 flex justify-end">
-                                    <button
+                                    <Button
                                         type="submit"
-                                        disabled={passwordProcessing}
-                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-[#06283A] text-white hover:bg-slate-800 transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.01] active:scale-[0.99]"
+                                        variant="primary"
+                                        size="lg"
+                                        loading={passwordProcessing}
                                     >
-                                        {passwordProcessing ? (
-                                            <>
-                                                <Loader2 size={15} className="animate-spin" />
-                                                <span>Updating...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Lock size={15} strokeWidth={2.2} />
-                                                <span>Update Password</span>
-                                            </>
-                                        )}
-                                    </button>
+                                        {!passwordProcessing && <Lock size={15} />}
+                                        <span>{passwordProcessing ? 'Updating...' : 'Update Password'}</span>
+                                    </Button>
                                 </div>
                             </form>
                         </div>
