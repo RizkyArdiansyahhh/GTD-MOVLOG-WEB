@@ -13,10 +13,10 @@ import {
     X,
     ChevronLeft,
     ChevronRight,
-    Headphones,
     Ship,
 } from 'lucide-react';
 import type { PageProps } from '@/types';
+import { Button } from '@/Components/ui/button';
 
 // ---------------------------------------------
 // Menu definition & Types (English Labels)
@@ -176,28 +176,30 @@ export default function Sidebar({
 
                 {/* Collapse / Expand Toggle Button */}
                 {onToggleCollapse && (
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon-sm"
                         onClick={onToggleCollapse}
-                        className={`hidden lg:flex items-center justify-center w-7 h-7 rounded-lg text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors ${collapsed ? 'mx-auto mt-1' : ''
-                            }`}
+                        className={`hidden lg:flex text-gray-400 hover:text-gray-800 ${collapsed ? 'mx-auto mt-1' : ''}`}
                         title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
                         aria-label={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
                     >
-                        {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
-                    </button>
+                        {collapsed ? <ChevronRight /> : <ChevronLeft />}
+                    </Button>
                 )}
 
                 {/* Mobile Close Button */}
                 {onClose && (
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon"
                         onClick={onClose}
-                        className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                        className="lg:hidden text-gray-400 hover:text-gray-700"
                         aria-label="Close Menu"
+                        title="Close Menu"
                     >
-                        <X size={18} />
-                    </button>
+                        <X />
+                    </Button>
                 )}
             </div>
 
@@ -293,25 +295,6 @@ export default function Sidebar({
                     );
                 })}
             </nav>
-
-            {/* -- Bottom Sidebar Card: Support GTD -- */}
-            <div className={`p-3 border-t border-gray-100 shrink-0 bg-gray-50/50 ${collapsed ? 'px-2' : 'px-3'}`}>
-                {!collapsed ? (
-                    <div className="p-3 rounded-2xl bg-slate-100/80 border border-slate-200/60 flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                            <Headphones size={16} strokeWidth={2} />
-                        </div>
-                        <div className="flex flex-col min-w-0 flex-1 leading-tight">
-                            <span className="text-xs font-bold text-gray-900 truncate">GTD Support</span>
-                            <span className="text-[10px] text-gray-500 truncate">24/7 Assistance</span>
-                        </div>
-                    </div>
-                ) : (
-                    <div className="flex justify-center py-1 text-gray-400" title="GTD Support 24/7">
-                        <Headphones size={18} strokeWidth={1.8} />
-                    </div>
-                )}
-            </div>
         </div>
     );
 

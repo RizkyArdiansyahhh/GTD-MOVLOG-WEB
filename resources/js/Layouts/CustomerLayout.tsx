@@ -19,6 +19,7 @@ import {
     Truck,
 } from 'lucide-react';
 import Toast from '@/Components/Toast';
+import { Button } from '@/Components/ui/button';
 import type { PageProps, CustomerNotificationItem } from '@/types';
 
 interface CustomerLayoutProps {
@@ -291,14 +292,15 @@ export default function CustomerLayout({ children }: CustomerLayoutProps) {
                                         </div>
 
                                         {unreadCount > 0 && (
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
                                                 onClick={handleMarkAllAsRead}
-                                                className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1 hover:underline cursor-pointer transition-colors"
+                                                className="h-6 px-2 text-[11px] font-semibold text-slate-500 hover:text-slate-900"
                                             >
-                                                <CheckCheck size={13} strokeWidth={2} />
+                                                <CheckCheck strokeWidth={2} />
                                                 <span>Tandai semua dibaca</span>
-                                            </button>
+                                            </Button>
                                         )}
                                     </div>
 
@@ -481,12 +483,16 @@ export default function CustomerLayout({ children }: CustomerLayoutProps) {
                             <CheckCircle size={16} className="text-emerald-600 shrink-0" />
                             <span>{flash.success}</span>
                         </div>
-                        <button
+                        <Button
+                            variant="icon"
+                            size="icon-sm"
                             onClick={() => setShowFlash(false)}
-                            className="text-emerald-600 hover:text-emerald-900 p-1 cursor-pointer"
+                            className="text-emerald-600 hover:bg-emerald-100 hover:text-emerald-900"
+                            aria-label="Tutup pesan"
+                            title="Tutup"
                         >
-                            <X size={14} />
-                        </button>
+                            <X />
+                        </Button>
                     </div>
                 </div>
             )}
@@ -497,12 +503,16 @@ export default function CustomerLayout({ children }: CustomerLayoutProps) {
                             <AlertCircle size={16} className="text-red-600 shrink-0" />
                             <span>{flash.error}</span>
                         </div>
-                        <button
+                        <Button
+                            variant="icon"
+                            size="icon-sm"
                             onClick={() => setShowFlash(false)}
-                            className="text-red-600 hover:text-red-900 p-1 cursor-pointer"
+                            className="text-red-600 hover:bg-red-100 hover:text-red-900"
+                            aria-label="Tutup pesan"
+                            title="Tutup"
                         >
-                            <X size={14} />
-                        </button>
+                            <X />
+                        </Button>
                     </div>
                 </div>
             )}

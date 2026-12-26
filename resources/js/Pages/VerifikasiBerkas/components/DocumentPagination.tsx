@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 interface DocumentPaginationProps {
     currentPage: number;
@@ -23,24 +24,26 @@ export default function DocumentPagination({
             </span>
 
             <div className="flex items-center gap-1">
-                <button
-                    type="button"
+                <Button
+                    variant="outline"
+                    size="icon-sm"
                     onClick={() => onPageChange(currentPage - 1)}
                     disabled={currentPage <= 1}
-                    className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
                     title="Previous page"
+                    aria-label="Previous page"
                 >
                     <ChevronLeft size={14} />
-                </button>
-                <button
-                    type="button"
+                </Button>
+                <Button
+                    variant="outline"
+                    size="icon-sm"
                     onClick={() => onPageChange(currentPage + 1)}
                     disabled={currentPage >= totalPages}
-                    className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
                     title="Next page"
+                    aria-label="Next page"
                 >
                     <ChevronRight size={14} />
-                </button>
+                </Button>
             </div>
         </div>
     );

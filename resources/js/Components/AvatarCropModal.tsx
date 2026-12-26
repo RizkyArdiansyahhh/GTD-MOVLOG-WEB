@@ -1,7 +1,8 @@
 import { useState, useCallback } from 'react';
 import Cropper, { type Area, type Point } from 'react-easy-crop';
 import { getCroppedImg } from '@/Utils/cropImage';
-import { X, ZoomIn, ZoomOut, RotateCcw, Check, Loader2 } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, RotateCcw, Check } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 interface AvatarCropModalProps {
     isOpen: boolean;
@@ -73,14 +74,15 @@ export default function AvatarCropModal({
                             Drag and zoom photo to fit inside the avatar circle.
                         </p>
                     </div>
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon-sm"
                         onClick={onClose}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                         aria-label="Close"
+                        title="Close"
                     >
                         <X size={18} />
-                    </button>
+                    </Button>
                 </div>
 
                 {/* ── Cropper Canvas Area ── */}
@@ -109,27 +111,29 @@ export default function AvatarCropModal({
                             <span className="text-[11px] text-slate-400 font-mono">
                                 {Math.round(zoom * 100)}%
                             </span>
-                            <button
-                                type="button"
+                            <Button
+                                variant="ghost"
+                                size="sm"
                                 onClick={handleReset}
-                                className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1 hover:underline cursor-pointer"
+                                className="h-6 px-2 text-[11px]"
                                 title="Reset position & zoom"
                             >
                                 <RotateCcw size={11} />
                                 <span>Reset</span>
-                            </button>
+                            </Button>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-3">
-                        <button
-                            type="button"
+                        <Button
+                            variant="outline"
+                            size="icon-sm"
                             onClick={() => setZoom((z) => Math.max(1, z - 0.2))}
-                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                             aria-label="Zoom out"
+                            title="Zoom out"
                         >
                             <ZoomOut size={15} />
-                        </button>
+                        </Button>
 
                         <input
                             type="range"
@@ -142,47 +146,37 @@ export default function AvatarCropModal({
                             aria-label="Zoom slider"
                         />
 
-                        <button
-                            type="button"
+                        <Button
+                            variant="outline"
+                            size="icon-sm"
                             onClick={() => setZoom((z) => Math.min(3, z + 0.2))}
-                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                             aria-label="Zoom in"
+                            title="Zoom in"
                         >
                             <ZoomIn size={15} />
-                        </button>
+                        </Button>
                     </div>
                 </div>
 
                 {/* ── Modal Footer ── */}
                 <div className="px-5 py-3.5 bg-white border-t border-slate-100 flex items-center justify-end gap-2.5">
-                    <button
-                        type="button"
+                    <Button
+                        variant="outline"
                         onClick={onClose}
                         disabled={isProcessing}
-                        className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
                     >
                         Batal
-                    </button>
+                    </Button>
 
-                    <button
-                        type="button"
+                    <Button
+                        variant="primary"
+                        loading={isProcessing}
                         onClick={handleSave}
-                        disabled={isProcessing}
-                        className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-xs font-bold text-[#06283A] transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                        style={{ backgroundColor: '#F6C343' }}
+                        className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
                     >
-                        {isProcessing ? (
-                            <>
-                                <Loader2 size={14} className="animate-spin" />
-                                <span>Processing...</span>
-                            </>
-                        ) : (
-                            <>
-                                <Check size={14} strokeWidth={2.5} />
-                                <span>Apply Photo</span>
-                            </>
-                        )}
-                    </button>
+                        {!isProcessing && <Check size={14} strokeWidth={2.5} />}
+                        <span>{isProcessing ? 'Processing...' : 'Apply Photo'}</span>
+                    </Button>
                 </div>
             </div>
         </div>

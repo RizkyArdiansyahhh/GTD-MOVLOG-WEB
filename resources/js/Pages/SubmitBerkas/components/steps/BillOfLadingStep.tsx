@@ -6,8 +6,10 @@ import { FormSection, FieldGroup, Field, FieldWithUnit } from '../FormSection';
 import { MOCK_BOL_DATA, MOCK_BOL_BULK_DATA, MOCK_BOL_PDF } from '../../constants/mockData';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
+import { CargoCsvImportModal, type CargoCsvConfirmPayload } from '../CargoCsvImportModal';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
+import { mapRowsToBolItems, sumNumericStrings } from '../../utils/cargoCsvMapping';
 import type { BillOfLadingData, BolCargoItem, PdfFile } from '../../types/SubmitBerkas';
 
 const WEIGHT_UNITS = ['kg', 'ton'];
@@ -28,8 +30,7 @@ function createEmptyCargoItem(): BolCargoItem {
 }
 
 function sumField(items: BolCargoItem[], key: 'grossWeight' | 'packages' | 'volume'): string {
-  const total = items.reduce((acc, item) => acc + (parseFloat(item[key]) || 0), 0);
-  return total === 0 ? '' : String(total);
+  return sumNumericStrings(items, (item) => item[key]);
 }
 
 function createEmptyData(): BillOfLadingData {
@@ -60,6 +61,16 @@ export function BillOfLadingStep() {
   const [pdf, setPdf] = useState<PdfFile | null>(wizardData.billOfLading?.pdf ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [showCsvModal, setShowCsvModal] = useState(false);
+
+  const handleCsvConfirm = ({ rows, mode }: CargoCsvConfirmPayload) => {
+    const imported = mapRowsToBolItems(rows);
+    if (imported.length === 0) return;
+    setData((prev) => ({
+      ...prev,
+      cargoDetail: mode === 'append' ? [...prev.cargoDetail, ...imported] : imported,
+    }));
+  };
 
   const update = <K extends keyof BillOfLadingData>(key: K, value: BillOfLadingData[K]) => {
     if (isReadOnly) return;
@@ -330,6 +341,7 @@ export function BillOfLadingStep() {
         onChange={(items) => update('cargoDetail', items)}
         createEmptyItem={createEmptyCargoItem}
         readOnly={isReadOnly}
+        onImportCsv={() => setShowCsvModal(true)}
         renderItem={(item, _index, updateItem) => (
           <>
             <FieldGroup>
@@ -344,6 +356,12 @@ export function BillOfLadingStep() {
                 value={item.hsCodePol}
                 readOnly={isReadOnly}
                 onChange={(v) => updateItem({ hsCodePol: v })}
+              />
+              <Field
+                label="Marks Number (Optional)"
+                value={item.marksNumber ?? ''}
+                readOnly={isReadOnly}
+                onChange={(v) => updateItem({ marksNumber: v })}
               />
             </FieldGroup>
             <FieldGroup>
@@ -415,6 +433,14 @@ export function BillOfLadingStep() {
         onSaveContinue={handleSaveContinue}
         isSaving={isSaving}
         readOnly={isReadOnly}
+      />
+
+      <CargoCsvImportModal
+        open={showCsvModal}
+        docType="billOfLading"
+        existingItemCount={data.cargoDetail.length}
+        onClose={() => setShowCsvModal(false)}
+        onConfirm={handleCsvConfirm}
       />
     </div>
   );

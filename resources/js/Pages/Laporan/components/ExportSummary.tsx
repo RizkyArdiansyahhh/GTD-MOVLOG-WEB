@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from '@/Components/ui/button';
 
 interface ExportSummaryProps {
     reportType: string;
@@ -64,27 +65,14 @@ export const ExportSummary: React.FC<ExportSummaryProps> = ({
             <div style={{ height: 1, background: 'rgba(255,255,255,0.2)', margin: '20px 0' }} />
 
             {/* Export Button */}
-            <button
+            <Button
+                variant="primary"
+                size="lg"
                 onClick={onExport}
-                style={{
-                    width: '100%',
-                    height: 48,
-                    borderRadius: 10,
-                    border: 'none',
-                    background: '#06283A',
-                    color: '#fff',
-                    fontFamily: 'Poppins, sans-serif',
-                    fontWeight: 700,
-                    fontSize: 13,
-                    cursor: 'pointer',
-                    letterSpacing: '0.03em',
-                    transition: 'opacity 0.15s',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.88')}
-                onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+                className="w-full h-12 rounded-[10px] font-bold text-[13px] tracking-[0.03em]"
             >
                 EXPORT REPORT NOW
-            </button>
+            </Button>
 
             {/* Hint */}
             <p style={{ textAlign: 'center', fontSize: 11, color: 'rgba(255,255,255,0.6)', marginTop: 12, marginBottom: 0 }}>

@@ -296,6 +296,9 @@ Route::middleware(['auth', 'verified', 'role:customer'])->prefix('customer')->na
     Route::get('/shipment/{id}', [CustomerDashboardController::class, 'detail'])
         ->name('shipment.detail');
 
+    Route::get('/shipment/{session}/photos/{photo}', [CustomerDashboardController::class, 'servePhoto'])
+        ->name('shipment.photo');
+
     // Customer Profile Management
     Route::get('/profil', [CustomerProfileController::class, 'edit'])
         ->name('profile.edit');

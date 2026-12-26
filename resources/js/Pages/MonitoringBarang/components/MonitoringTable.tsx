@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import {
     Table,
     TableBody,
@@ -133,15 +134,16 @@ export function MonitoringTable({
 
                                     {/* 7. Aksi (Hanya ikon panah kanan atas untuk buka detail) */}
                                     <TableCell className="pr-4 text-right whitespace-nowrap">
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="icon"
+                                            size="icon-sm"
                                             onClick={() => onViewDetail(item)}
                                             title="Lihat detail kargo"
                                             aria-label={`Lihat detail ${item.contractId || item.id}`}
-                                            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-transparent text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 hover:border-zinc-200/80 transition-colors cursor-pointer"
+                                            className="text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
                                         >
-                                            <ArrowUpRight size={15} strokeWidth={2} />
-                                        </button>
+                                            <ArrowUpRight />
+                                        </Button>
                                     </TableCell>
                                 </TableRow>
                             );

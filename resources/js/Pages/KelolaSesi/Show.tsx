@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Button, buttonVariants } from "@/Components/ui/button";
+import { cn } from "@/lib/utils";
 import DashboardLayout from "@/Layouts/DashboardLayout";
 import PageHeader from "@/Components/PageHeader";
 import type { WorkSession, FieldWorker, SessionStage } from "./types";
@@ -323,13 +325,14 @@ function InlinePicSelect({
 
                     <div className="flex items-center gap-2 shrink-0">
                       {isSelected && !isPrimary && !lockedPrimaryId && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           onClick={(e) => promoteToPrimary(w.id, e)}
-                          className="text-[10px] font-medium text-slate-500 hover:text-[#06283A] px-1.5 py-0.5 rounded hover:bg-slate-200/60 transition-colors cursor-pointer"
+                          className="h-6 px-2 text-[10px] font-medium text-slate-500 hover:text-[#06283A]"
                         >
                           Jadikan Utama
-                        </button>
+                        </Button>
                       )}
 
                       <span
@@ -352,13 +355,14 @@ function InlinePicSelect({
 
           <div className="px-3 py-2 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-[11px] text-slate-400">
             <span>{selectedWorkers.length} petugas dipilih</span>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setIsOpen(false)}
-              className="font-medium text-slate-600 hover:text-[#06283A] cursor-pointer"
+              className="h-6 px-2 text-[11px] font-medium text-slate-600 hover:text-[#06283A]"
             >
               Selesai
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -466,12 +470,10 @@ export default function KelolaSesiShow({
             </p>
             <Link
               href="/sesi-pekerja"
-              className="inline-flex items-center justify-center rounded-xl px-5 text-sm font-semibold transition-all hover:brightness-105"
-              style={{
-                height: 42,
-                backgroundColor: "#F5B800",
-                color: "#06283A",
-              }}
+              className={cn(
+                buttonVariants({ variant: "primary", size: "lg" }),
+                "bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50",
+              )}
             >
               Kembali ke Worker Sessions
             </Link>
@@ -657,7 +659,7 @@ export default function KelolaSesiShow({
           actions={
             <Link
               href="/sesi-pekerja"
-              className="inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 transition-colors"
+              className={buttonVariants({ variant: "outline", size: "default" })}
             >
               &larr; Kembali
             </Link>
@@ -675,13 +677,16 @@ export default function KelolaSesiShow({
               />
               <span>{savedMessage || pageProps.flash?.success}</span>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="icon"
+              size="icon-sm"
               onClick={() => setSavedMessage(null)}
-              className="text-emerald-600 hover:text-emerald-800 cursor-pointer"
+              className="text-emerald-600 hover:bg-emerald-100 hover:text-emerald-800"
+              aria-label="Tutup pesan"
+              title="Tutup"
             >
-              <X size={14} />
-            </button>
+              <X />
+            </Button>
           </div>
         )}
 
@@ -924,21 +929,18 @@ export default function KelolaSesiShow({
                               Tidak dapat diubah
                             </span>
                           ) : !isEditing ? (
-                            <button
-                              type="button"
+                            <Button
+                              variant={hasWorkers ? "outline" : "primary"}
+                              size="sm"
                               onClick={() => startEdit(st)}
-                              className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer self-start sm:self-auto shrink-0 ${
-                                hasWorkers
-                                  ? "border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-                                  : "bg-[#06283A] hover:bg-[#093852] text-white"
-                              }`}
+                              className="self-start sm:self-auto shrink-0"
                             >
                               {hasWorkers
                                 ? isActive
                                   ? "Atur Pendamping"
                                   : "Ubah PIC"
                                 : "Tetapkan PIC"}
-                            </button>
+                            </Button>
                           ) : null}
                         </div>
 
@@ -1017,27 +1019,21 @@ export default function KelolaSesiShow({
                               />
 
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="outline"
                                   onClick={cancelEdit}
-                                  className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 cursor-pointer transition-colors"
                                 >
                                   Batal
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={
-                                    isSaving || draftWorkerIds.length === 0
-                                  }
+                                </Button>
+                                <Button
+                                  variant="primary"
+                                  loading={isSaving}
+                                  disabled={draftWorkerIds.length === 0}
                                   onClick={() => handleSaveStage(st, idx)}
-                                  className="h-9 px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-105 disabled:opacity-50 cursor-pointer"
-                                  style={{
-                                    backgroundColor: "#F5B800",
-                                    color: "#06283A",
-                                  }}
+                                  className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
                                 >
                                   {isSaving ? "Menyimpan..." : "Simpan"}
-                                </button>
+                                </Button>
                               </div>
                             </div>
 

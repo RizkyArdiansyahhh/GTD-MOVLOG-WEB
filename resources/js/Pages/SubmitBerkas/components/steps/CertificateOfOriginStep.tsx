@@ -5,9 +5,11 @@ import { FormSection, FieldGroup, Field } from '../FormSection';
 import { ChangedDataModal } from '../ChangedDataModal';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
+import { CargoCsvImportModal, type CargoCsvConfirmPayload } from '../CargoCsvImportModal';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
 import { MOCK_COO_DATA, MOCK_COO_BULK_DATA, MOCK_COO_PDF } from '../../constants/mockData';
+import { mapRowsToCooItems } from '../../utils/cargoCsvMapping';
 import type { CertificateOfOriginData, CooCargoItem, PdfFile } from '../../types/SubmitBerkas';
 
 const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
@@ -106,6 +108,16 @@ export function CertificateOfOriginStep() {
     const [isSaving, setIsSaving] = useState(false);
     const [showChangedModal, setShowChangedModal] = useState(false);
     const [changedSections, setChangedSections] = useState<string[]>([]);
+    const [showCsvModal, setShowCsvModal] = useState(false);
+
+    const handleCsvConfirm = ({ rows, mode, defaultPackageUnit }: CargoCsvConfirmPayload) => {
+        const imported = mapRowsToCooItems(rows, defaultPackageUnit);
+        if (imported.length === 0) return;
+        setData((prev) => ({
+            ...prev,
+            cargoDetail: mode === 'append' ? [...prev.cargoDetail, ...imported] : imported,
+        }));
+    };
 
     const update = <K extends keyof CertificateOfOriginData>(key: K, value: CertificateOfOriginData[K]) => {
         if (isReadOnly) return;
@@ -450,6 +462,7 @@ export function CertificateOfOriginStep() {
                     items={data.cargoDetail}
                     onChange={(items) => update('cargoDetail', items)}
                     createEmptyItem={createEmptyCargoItem}
+                    onImportCsv={() => setShowCsvModal(true)}
                     renderItem={(item, index, updateItem) => {
                         const ciCargo = ciData?.cargoDetail?.[index];
                         const bolCargo = bolData?.cargoDetail?.[index];
@@ -522,6 +535,22 @@ export function CertificateOfOriginStep() {
                                     />
                                 </FieldGroup>
 
+                                <FieldGroup>
+                                    <Field
+                                        label="Marks Number (Optional)"
+                                        value={item.marksNumber ?? ''}
+                                        readOnly={isReadOnly}
+                                        onChange={(v) => updateItem({ marksNumber: v })}
+                                    />
+                                    <Field
+                                        label="Package Type (Optional)"
+                                        value={item.packageType ?? ''}
+                                        readOnly={isReadOnly}
+                                        placeholder="e.g. Wooden box, Framework"
+                                        onChange={(v) => updateItem({ packageType: v })}
+                                    />
+                                </FieldGroup>
+
                                 {changeWarnings[`cargoChanged_${index}`] && (
                                     <ChangeWarningAlert message={changeWarnings[`cargoChanged_${index}`]} />
                                 )}
@@ -534,6 +563,22 @@ export function CertificateOfOriginStep() {
 
                 <StepNavigation onBack={goBack} onSaveContinue={handleSaveContinue} isSaving={isSaving} readOnly={isReadOnly} />
             </div>
+
+            <CargoCsvImportModal
+                open={showCsvModal}
+                docType="certificateOfOrigin"
+                existingItemCount={data.cargoDetail.length}
+                siblingRefs={[
+                    ...(bolData?.cargoDetail?.length
+                        ? [{ label: 'Bill of Lading', count: bolData.cargoDetail.length }]
+                        : []),
+                    ...(ciData?.cargoDetail?.length
+                        ? [{ label: 'Commercial Invoice', count: ciData.cargoDetail.length }]
+                        : []),
+                ]}
+                onClose={() => setShowCsvModal(false)}
+                onConfirm={handleCsvConfirm}
+            />
         </>
     );
 }

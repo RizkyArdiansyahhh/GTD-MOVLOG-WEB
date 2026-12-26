@@ -1,4 +1,5 @@
 import { Search, RotateCcw } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 const statusOptions = ['All Statuses', 'Active', 'Inactive'];
 
@@ -82,15 +83,15 @@ export default function UserFilters({
 
                 {/* Reset */}
                 {hasActiveFilters && (
-                    <button
-                        type="button"
+                    <Button
+                        variant="outline"
+                        size="lg"
                         onClick={onReset}
-                        className="w-full sm:w-auto justify-center flex items-center gap-1.5 rounded-xl px-3.5 text-sm font-medium text-gray-500 border border-gray-200 hover:bg-gray-50 hover:text-gray-700 transition-all duration-150"
-                        style={{ height: 42 }}
+                        className="w-full sm:w-auto"
                     >
-                        <RotateCcw size={14} strokeWidth={2} />
+                        <RotateCcw size={14} />
                         Reset
-                    </button>
+                    </Button>
                 )}
             </div>
         </div>

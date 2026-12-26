@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Head } from '@inertiajs/react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
-import { Search, ChevronDown, ChevronUp, Send, CheckCircle2 } from 'lucide-react';
+import { Search, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface FAQItem {
     id: string;
@@ -55,8 +55,6 @@ export default function HelpCenter() {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('All');
     const [expandedFaq, setExpandedFaq] = useState<string | null>('faq-1');
-    const [ticketSubmitted, setTicketSubmitted] = useState(false);
-    const [formData, setFormData] = useState({ subject: '', category: 'Cargo & Shipping', message: '' });
 
     const filteredFaqs = faqData.filter((faq) => {
         const matchesCategory = selectedCategory === 'All' || faq.category === selectedCategory;
@@ -65,15 +63,6 @@ export default function HelpCenter() {
             faq.answer.toLowerCase().includes(searchQuery.toLowerCase());
         return matchesCategory && matchesSearch;
     });
-
-    const handleSubmitTicket = (e: React.FormEvent) => {
-        e.preventDefault();
-        setTicketSubmitted(true);
-        setTimeout(() => {
-            setTicketSubmitted(false);
-            setFormData({ subject: '', category: 'Cargo & Shipping', message: '' });
-        }, 5000);
-    };
 
     return (
         <DashboardLayout title="Help Center - GTD Logistics">
@@ -167,107 +156,31 @@ export default function HelpCenter() {
                     )}
                 </div>
 
-                {/* -- Clean Support Contact & Ticket Section -- */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {/* Direct Contact Info */}
-                    <div className="md:col-span-1 bg-slate-900 text-white rounded-3xl p-6 sm:p-8 flex flex-col justify-between space-y-6">
-                        <div className="space-y-3">
-                            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                                24/7 Support Desk
-                            </span>
-                            <h3 className="text-xl font-bold tracking-tight">Contact Operations Team</h3>
-                            <p className="text-xs text-slate-300 leading-relaxed">
-                                If you require urgent assistance outside standard operating hours, the GTD support team is ready to help.
-                            </p>
-                        </div>
-
-                        <div className="space-y-3 border-t border-slate-800 pt-4 text-xs">
-                            <div>
-                                <p className="text-[10px] text-slate-400 font-semibold uppercase">Support Email</p>
-                                <p className="font-semibold text-slate-200 mt-0.5">support@gtd-logistics.com</p>
-                            </div>
-                            <div>
-                                <p className="text-[10px] text-slate-400 font-semibold uppercase">Operations Hotline</p>
-                                <p className="font-semibold text-slate-200 mt-0.5">+62 21 8000 9988</p>
-                            </div>
-                            <div>
-                                <p className="text-[10px] text-slate-400 font-semibold uppercase">Helpdesk Hours</p>
-                                <p className="font-semibold text-slate-200 mt-0.5">Monday - Sunday: 24 Hours Non-Stop</p>
-                            </div>
-                        </div>
+                {/* -- Clean Support Contact Section -- */}
+                <div className="bg-slate-900 text-white rounded-3xl p-6 sm:p-8 space-y-6">
+                    <div className="space-y-2 max-w-2xl">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
+                            24/7 Support Desk
+                        </span>
+                        <h3 className="text-xl font-bold tracking-tight">Contact Operations Team</h3>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                            If you require urgent assistance outside standard operating hours, the GTD support team is ready to help.
+                        </p>
                     </div>
 
-                    {/* Support Ticket Form */}
-                    <div className="md:col-span-2 bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs">
-                        <div className="mb-6">
-                            <h3 className="text-base font-bold text-slate-900">Submit a Support Ticket</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">Fill out the form below for operational issues requiring technical attention.</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 border-t border-slate-800 pt-5 text-xs">
+                        <div>
+                            <p className="text-[10px] text-slate-400 font-semibold uppercase">Support Email</p>
+                            <p className="font-semibold text-slate-200 mt-0.5">support@gtd-logistics.com</p>
                         </div>
-
-                        {ticketSubmitted ? (
-                            <div className="p-6 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-3">
-                                <CheckCircle2 className="text-emerald-600 shrink-0" size={24} />
-                                <div>
-                                    <p className="text-xs font-bold">Support Ticket Submitted Successfully</p>
-                                    <p className="text-[11px] text-emerald-700 mt-0.5">The GTD technical team will contact you within a maximum of 30 minutes.</p>
-                                </div>
-                            </div>
-                        ) : (
-                            <form onSubmit={handleSubmitTicket} className="space-y-4">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Issue Category
-                                        </label>
-                                        <select
-                                            value={formData.category}
-                                            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                                            className="w-full px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                                        >
-                                            <option value="Cargo & Shipping">Cargo & Shipping</option>
-                                            <option value="Documents & Verification">Documents & Verification</option>
-                                            <option value="Account & Access">Account & Access</option>
-                                            <option value="Other">Other</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                                            Subject
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={formData.subject}
-                                            onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                                            placeholder="Example: PIB Document Upload Failed"
-                                            className="w-full px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                                        Detailed Issue Description
-                                    </label>
-                                    <textarea
-                                        required
-                                        rows={4}
-                                        value={formData.message}
-                                        onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                                        placeholder="Describe the issue chronology, relevant document/session number, and error messages if any..."
-                                        className="w-full px-3 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 resize-none"
-                                    />
-                                </div>
-
-                                <button
-                                    type="submit"
-                                    className="px-6 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors flex items-center gap-2 cursor-pointer shadow-xs"
-                                >
-                                    <Send size={14} />
-                                    <span>Submit Ticket</span>
-                                </button>
-                            </form>
-                        )}
+                        <div>
+                            <p className="text-[10px] text-slate-400 font-semibold uppercase">Operations Hotline</p>
+                            <p className="font-semibold text-slate-200 mt-0.5">+62 21 8000 9988</p>
+                        </div>
+                        <div>
+                            <p className="text-[10px] text-slate-400 font-semibold uppercase">Helpdesk Hours</p>
+                            <p className="font-semibold text-slate-200 mt-0.5">Monday - Sunday: 24 Hours Non-Stop</p>
+                        </div>
                     </div>
                 </div>
             </div>

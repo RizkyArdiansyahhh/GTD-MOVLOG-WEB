@@ -178,7 +178,7 @@ class CustomerPortalTest extends TestCase
             );
     }
 
-    public function test_customer_shipment_detail_only_shows_verified_documents(): void
+    public function test_customer_shipment_detail_excludes_all_documents(): void
     {
         $session = ShippingSession::create([
             'customer_id'    => $this->customer->id,
@@ -205,7 +205,7 @@ class CustomerPortalTest extends TestCase
             'email_verified_at' => now(),
         ]);
 
-        // Verified Document (APPROVED / VERIFIED)
+        // Verified Document (MUST NOT appear on Customer Portal)
         Document::create([
             'assignment_no_ref'   => 'LTR-5501',
             'customer_id'         => $this->customer->id,
@@ -213,7 +213,7 @@ class CustomerPortalTest extends TestCase
             'document_type_id'    => $docType->id,
             'document_data'       => ['ref' => 'BL-001'],
             'file_name'           => 'BL_LTR5501_Verified.pdf',
-            'file_path'           => 'documents/BL_LTR5501_Verified.pdf',
+            'file_path'           => 'pdf_dokumen/LTR-5501/BL_LTR5501_Verified.pdf',
             'status'              => DocumentStatus::VERIFIED,
             'uploaded_by'         => $this->customerUser->id,
             'verified_by'         => $supervisor->id,
@@ -226,7 +226,7 @@ class CustomerPortalTest extends TestCase
             ['description' => 'Invoice Komersial']
         );
 
-        // Pending Document (should NOT appear)
+        // Pending Document (MUST NOT appear on Customer Portal)
         Document::create([
             'assignment_no_ref'   => 'LTR-5501',
             'customer_id'         => $this->customer->id,
@@ -234,7 +234,7 @@ class CustomerPortalTest extends TestCase
             'document_type_id'    => $docType2->id,
             'document_data'       => ['ref' => 'INV-001'],
             'file_name'           => 'INV_Pending.pdf',
-            'file_path'           => 'documents/INV_Pending.pdf',
+            'file_path'           => 'pdf_dokumen/LTR-5501/INV_Pending.pdf',
             'status'              => DocumentStatus::PENDING,
             'uploaded_by'         => $this->customerUser->id,
         ]);
@@ -249,9 +249,14 @@ class CustomerPortalTest extends TestCase
                     ->where('assignment_no', 'LTR-5501')
                     ->etc()
                 )
-                ->has('documents', 1)
-                ->where('documents.0.file_name', 'BL_LTR5501_Verified.pdf')
+                ->missing('documents')
+                ->has('operational_photos')
             );
+
+        $raw = (string) $response->getContent();
+        $this->assertStringNotContainsString('BL_LTR5501_Verified.pdf', $raw);
+        $this->assertStringNotContainsString('INV_Pending.pdf', $raw);
+        $this->assertStringNotContainsString('pdf_dokumen', $raw);
     }
 
     public function test_customer_cannot_view_other_customer_shipment_detail(): void

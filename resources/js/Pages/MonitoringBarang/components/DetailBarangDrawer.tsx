@@ -8,6 +8,8 @@ import {
     Loader,
     X,
 } from 'lucide-react';
+import { Button, buttonVariants } from '@/Components/ui/button';
+import { cn } from '@/lib/utils';
 import type { MonitoringItem, CiCargoDetail } from '../types/monitoringBarang';
 import { StatusBadge } from './StatusBadge';
 
@@ -137,14 +139,16 @@ export function DetailBarangDrawer({ item, onClose }: DetailBarangDrawerProps) {
                     </p>
                 </div>
 
-                <button
-                    type="button"
+                <Button
+                    variant="icon"
+                    size="icon-sm"
                     onClick={handleClose}
                     aria-label="Tutup detail kargo"
-                    className="w-7 h-7 rounded-md inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer shrink-0"
+                    title="Tutup"
+                    className="text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 shrink-0"
                 >
-                    <X size={15} />
-                </button>
+                    <X />
+                </Button>
             </div>
 
             {/* Scrollable Body */}
@@ -389,11 +393,14 @@ export function DetailBarangDrawer({ item, onClose }: DetailBarangDrawerProps) {
                                                 href={doc.fileUrl}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="w-7 h-7 rounded-md inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors"
+                                                className={cn(
+                                                    buttonVariants({ variant: 'icon', size: 'icon-sm' }),
+                                                    'text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100',
+                                                )}
                                                 title="Buka Dokumen PDF"
                                                 aria-label={`Buka dokumen ${doc.type}`}
                                             >
-                                                <ArrowUpRight size={14} />
+                                                <ArrowUpRight />
                                             </a>
                                         )}
                                     </div>

@@ -1,4 +1,7 @@
 import React from 'react';
+import { Download, X } from 'lucide-react';
+import { Button, buttonVariants } from '@/Components/ui/button';
+import { cn } from '@/lib/utils';
 import type { ExportResult } from '../types/laporan';
 
 /* ════════════════════════════════════════════════════════
@@ -129,27 +132,10 @@ export const ExportProcessing: React.FC<ExportProcessingProps> = ({
 
                 {/* Cancel Button */}
                 <div style={{ display: 'flex', justifyContent: 'center' }}>
-                    <button
-                        onClick={onCancel}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            padding: '8px 20px',
-                            borderRadius: 8,
-                            border: '1px solid #E2E8F0',
-                            background: '#fff',
-                            color: '#6B7280',
-                            fontSize: 13,
-                            fontWeight: 500,
-                            cursor: 'pointer',
-                        }}
-                    >
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
+                    <Button variant="outline" onClick={onCancel} className="text-slate-600">
+                        <X />
                         Cancel Export
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>
@@ -255,57 +241,30 @@ export const ExportSuccess: React.FC<ExportSuccessProps> = ({ result, periodLabe
                     <a
                         href={result.downloadUrl}
                         download={result.fileName}
-                        style={{
-                            marginTop: 4,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            padding: '9px 22px',
-                            borderRadius: 8,
-                            background: '#06283A',
-                            color: '#fff',
-                            fontWeight: 600,
-                            fontSize: 13,
-                            textDecoration: 'none',
-                            cursor: 'pointer',
-                        }}
+                        className={cn(buttonVariants({ variant: 'primary' }), 'mt-1 no-underline')}
                     >
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 4v11" />
-                        </svg>
+                        <Download />
                         Download Now
                     </a>
                 </div>
 
                 {/* Footer Actions */}
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 24 }}>
-                    <button
+                <div className="flex justify-center gap-4">
+                    <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={onReset}
-                        style={{
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            fontSize: 13,
-                            color: '#B7791F',
-                            fontWeight: 600,
-                            textDecoration: 'underline',
-                        }}
+                        className="text-[#B7791F] hover:text-[#975A16] hover:bg-amber-50 underline underline-offset-2"
                     >
                         Back to Dashboard
-                    </button>
-                    <button
-                        style={{
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            fontSize: 13,
-                            color: '#B7791F',
-                            fontWeight: 600,
-                            textDecoration: 'underline',
-                        }}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-[#B7791F] hover:text-[#975A16] hover:bg-amber-50 underline underline-offset-2"
                     >
                         View Report History
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

@@ -17,6 +17,7 @@ import {
 import type { CustomerNotificationItem, PageProps } from '@/types';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/Components/ui/badge';
+import { Button } from '@/Components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/Components/ui/popover';
 import { ScrollArea } from '@/Components/ui/scroll-area';
 import { Separator } from '@/Components/ui/separator';
@@ -339,15 +340,16 @@ export default function NotificationDropdown({
                     </div>
 
                     {unreadCount > 0 && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={handleMarkAllAsRead}
                             disabled={isMarkingAll}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                            className="h-7 px-2 text-[11px] font-medium text-slate-500 hover:text-slate-900 shrink-0"
                         >
-                            <CheckCheck className="w-3.5 h-3.5" strokeWidth={2} />
+                            <CheckCheck strokeWidth={2} />
                             <span>{markAllLabel}</span>
-                        </button>
+                        </Button>
                     )}
                 </div>
 
@@ -357,14 +359,15 @@ export default function NotificationDropdown({
                 {(actionError || (fetchError && notificationList.length > 0)) && (
                     <div className="px-4 py-2 bg-red-50/90 border-b border-red-100 flex items-center justify-between gap-2 text-[11px] text-red-700">
                         <span className="truncate">{actionError || fetchError}</span>
-                        <button
-                            type="button"
+                        <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={() => void fetchNotifications()}
-                            className="inline-flex items-center gap-1 font-semibold hover:underline shrink-0 cursor-pointer"
+                            className="h-6 px-2 text-[11px] font-semibold text-red-700 hover:bg-red-100 hover:text-red-800 shrink-0"
                         >
-                            <RefreshCw className="w-3 h-3" />
+                            <RefreshCw />
                             <span>Retry</span>
-                        </button>
+                        </Button>
                     </div>
                 )}
 
@@ -397,14 +400,15 @@ export default function NotificationDropdown({
                             <p className="text-[11px] text-slate-500 mt-1">
                                 {fetchError}
                             </p>
-                            <button
-                                type="button"
+                            <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => void fetchNotifications()}
-                                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+                                className="mt-3"
                             >
-                                <RefreshCw className="w-3.5 h-3.5" />
+                                <RefreshCw />
                                 <span>Try again</span>
-                            </button>
+                            </Button>
                         </div>
                     ) : notificationList.length === 0 ? (
                         <div className="px-6 py-10 text-center">

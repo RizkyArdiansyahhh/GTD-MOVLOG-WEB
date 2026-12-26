@@ -15,6 +15,7 @@ import {
     RefreshCw,
 } from 'lucide-react';
 import { router, usePage } from '@inertiajs/react';
+import { Button } from '@/Components/ui/button';
 import type { SessionStage, MovementItem, TemplateFieldOption, TemplatePhotoSlot } from '../types';
 
 interface MovementReportModalProps {
@@ -949,13 +950,15 @@ export default function MovementReportModal({
                             </p>
                         </div>
                     </div>
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon"
                         onClick={onClose}
-                        className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                        aria-label="Tutup modal"
+                        title="Tutup"
                     >
-                        <X size={18} />
-                    </button>
+                        <X />
+                    </Button>
                 </div>
 
                 {/* ── Progress Requirement Bar ── */}
@@ -1019,15 +1022,16 @@ export default function MovementReportModal({
                                     Input dan foto yang Anda ketik tetap dipertahankan.
                                 </p>
                                 <div className="pt-1 flex items-center gap-2">
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
                                         onClick={handleFetchLatestServerReport}
-                                        disabled={isRefreshingServer}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold text-xs transition-colors shadow-sm disabled:opacity-50"
+                                        loading={isRefreshingServer}
+                                        className="bg-amber-600 hover:bg-amber-700 text-white"
                                     >
-                                        <RefreshCw size={13} className={isRefreshingServer ? 'animate-spin' : ''} />
+                                        {!isRefreshingServer && <RefreshCw />}
                                         {isRefreshingServer ? 'Memuat Versi Server...' : 'Muat Versi Server Terbaru'}
-                                    </button>
+                                    </Button>
                                     <span className="text-[11px] text-slate-500">
                                         Periksa kembali data Anda sebelum menyimpan ulang.
                                     </span>
@@ -1150,15 +1154,16 @@ export default function MovementReportModal({
                                 Metadata Geotagging & Waktu
                             </h4>
                             {!isReadOnly && (
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
                                     onClick={fetchBrowserGps}
-                                    disabled={gpsStatus === 'fetching'}
-                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 transition-colors cursor-pointer"
+                                    loading={gpsStatus === 'fetching'}
+                                    className="h-7 px-2 text-[11px] font-semibold text-blue-600 hover:text-blue-800 hover:bg-blue-50"
                                 >
-                                    <Crosshair size={12} className={gpsStatus === 'fetching' ? 'animate-spin' : ''} />
+                                    {gpsStatus !== 'fetching' && <Crosshair />}
                                     {gpsStatus === 'fetching' ? 'Mencari GPS...' : 'Ambil GPS Terkini'}
-                                </button>
+                                </Button>
                             )}
                         </div>
 
@@ -1214,13 +1219,14 @@ export default function MovementReportModal({
                                         Waktu Kejadian <span className="text-rose-500">*</span>
                                     </label>
                                     {!isReadOnly && (
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
                                             onClick={handleSetCurrentTime}
-                                            className="text-[10px] text-blue-600 hover:underline font-medium cursor-pointer"
+                                            className="h-5 px-1.5 text-[10px] font-medium text-blue-600 hover:text-blue-800 hover:bg-blue-50"
                                         >
                                             Waktu Sekarang
-                                        </button>
+                                        </Button>
                                     )}
                                 </div>
                                 <div className="relative">
@@ -1314,13 +1320,9 @@ export default function MovementReportModal({
 
                 {/* ── Footer Actions ── */}
                 <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/70 shrink-0">
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
-                    >
+                    <Button variant="outline" onClick={onClose}>
                         Tutup
-                    </button>
+                    </Button>
 
 
                 </div>
@@ -1338,13 +1340,16 @@ export default function MovementReportModal({
                     >
                         <div className="flex items-center justify-between px-4 py-2 text-white border-b border-slate-800 shrink-0">
                             <span className="text-xs font-bold">{expandedPhoto.label}</span>
-                            <button
-                                type="button"
+                            <Button
+                                variant="icon"
+                                size="icon-sm"
                                 onClick={() => setExpandedPhoto(null)}
-                                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+                                className="text-slate-400 hover:text-white hover:bg-slate-800"
+                                aria-label="Tutup foto"
+                                title="Tutup"
                             >
-                                <X size={18} />
-                            </button>
+                                <X />
+                            </Button>
                         </div>
                         <div className="p-3 flex items-center justify-center overflow-auto grow">
                             <img
