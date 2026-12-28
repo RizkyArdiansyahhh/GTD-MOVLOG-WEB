@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Resources\UserResource;
+use App\Models\UserDevice;
 use App\Services\AuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,10 +44,17 @@ class AuthController extends ApiController
 
     /**
      * POST /api/v1/auth/logout
-     * Revoke the current access token.
+     * Revoke the current access token and optionally deactivate the device push_id.
      */
     public function logout(Request $request): JsonResponse
     {
+        $pushId = $request->input('push_id');
+        if (is_string($pushId) && trim($pushId) !== '') {
+            UserDevice::where('push_id', trim($pushId))
+                ->where('user_id', (string) $request->user()->id)
+                ->update(['is_active' => false]);
+        }
+
         $this->authService->logout($request->user());
 
         return $this->success(message: 'Logged out successfully.');

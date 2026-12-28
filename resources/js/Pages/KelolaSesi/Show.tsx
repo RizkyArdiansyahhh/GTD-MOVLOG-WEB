@@ -422,6 +422,8 @@ export default function KelolaSesiShow({
   const [editingStageId, setEditingStageId] = useState<string | null>(null);
   const [draftWorkerIds, setDraftWorkerIds] = useState<string[]>([]);
   const [applyToRemaining, setApplyToRemaining] = useState(false);
+  const [isBatchEditing, setIsBatchEditing] = useState(false);
+  const [batchDrafts, setBatchDrafts] = useState<Record<string, string[]>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [picOverrides, setPicOverrides] = useState<Record<string, string[]>>(
     {},
@@ -430,6 +432,8 @@ export default function KelolaSesiShow({
 
   useEffect(() => {
     setEditingStageId(null);
+    setIsBatchEditing(false);
+    setBatchDrafts({});
     setPicOverrides({});
     setSavedMessage(null);
   }, [session?.id]);
@@ -441,7 +445,8 @@ export default function KelolaSesiShow({
       Boolean(session) &&
       !isMockSession &&
       !isSessionDelivered &&
-      !editingStageId,
+      !editingStageId &&
+      !isBatchEditing,
   });
 
   if (!session) {
@@ -519,6 +524,7 @@ export default function KelolaSesiShow({
 
   const startEdit = (st: SessionStage) => {
     if (st.status === "selesai") return;
+    setIsBatchEditing(false);
     const currentWorkers = getStageWorkers(
       st,
       fieldWorkers,
@@ -539,6 +545,88 @@ export default function KelolaSesiShow({
   const cancelEdit = () => {
     setEditingStageId(null);
     setApplyToRemaining(false);
+  };
+
+  const editableStages = stages.filter((st) => st.status !== "selesai");
+
+  const startBatchEdit = () => {
+    if (editableStages.length === 0) return;
+    setEditingStageId(null);
+    setApplyToRemaining(false);
+    setSavedMessage(null);
+    const initial: Record<string, string[]> = {};
+    editableStages.forEach((st) => {
+      initial[st.id] = getStageWorkers(
+        st,
+        fieldWorkers,
+        picOverrides[st.id],
+      ).map((w) => w.id);
+    });
+    setBatchDrafts(initial);
+    setIsBatchEditing(true);
+  };
+
+  const cancelBatchEdit = () => {
+    setIsBatchEditing(false);
+    setBatchDrafts({});
+  };
+
+  const handleSaveBatchAll = () => {
+    const assignmentsPayload: Record<string, string[]> = {};
+    editableStages.forEach((st) => {
+      let cleanIds = Array.from(
+        new Set((batchDrafts[st.id] || []).filter(Boolean)),
+      );
+      if (cleanIds.length === 0) return;
+
+      if (st.status === "aktif") {
+        const lockedPrimary = getStageWorkers(
+          st,
+          fieldWorkers,
+          picOverrides[st.id],
+        )[0]?.id;
+        if (lockedPrimary) {
+          cleanIds = [
+            lockedPrimary,
+            ...cleanIds.filter((id) => id !== lockedPrimary),
+          ];
+        }
+      }
+      assignmentsPayload[st.id] = cleanIds;
+    });
+
+    if (Object.keys(assignmentsPayload).length === 0) return;
+
+    if (isMockSession) {
+      setIsSaving(true);
+      setTimeout(() => {
+        setPicOverrides((prev) => ({ ...prev, ...assignmentsPayload }));
+        setSavedMessage(
+          "Seluruh penugasan PIC berhasil disimpan. Notifikasi dikirim sekali per petugas.",
+        );
+        setIsBatchEditing(false);
+        setIsSaving(false);
+      }, 220);
+      return;
+    }
+
+    setIsSaving(true);
+    router.post(
+      `/sesi-pekerja/${session.id}/assign-all`,
+      { assignments: assignmentsPayload },
+      {
+        preserveScroll: true,
+        onSuccess: () => {
+          setPicOverrides((prev) => ({ ...prev, ...assignmentsPayload }));
+          setSavedMessage(
+            "Seluruh penugasan PIC berhasil disimpan. Notifikasi dikirim sekali per petugas.",
+          );
+          setIsBatchEditing(false);
+          setBatchDrafts({});
+        },
+        onFinish: () => setIsSaving(false),
+      },
+    );
   };
 
   const handleSaveStage = (st: SessionStage, stageIndex: number) => {
@@ -834,17 +922,34 @@ export default function KelolaSesiShow({
 
           {/* ── Kanan (8 Kolom): Daftar Penugasan PIC ── */}
           <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-            <div className="px-5 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-2">
+            <div className="px-5 py-3.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#06283A]">
                   Daftar Penugasan PIC
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Tetapkan petugas penanggung jawab untuk setiap tahapan
-                  operasional.
+                  Susun PIC seluruh tahap sekaligus lalu simpan satu kali agar
+                  notifikasi tidak terkirim berulang.
                 </p>
               </div>
+              {editableStages.length > 0 && !isBatchEditing && (
+                <button
+                  type="button"
+                  onClick={startBatchEdit}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#06283A] hover:bg-[#093852] text-white transition-colors cursor-pointer shrink-0"
+                >
+                  Atur Semua PIC
+                </button>
+              )}
             </div>
+
+            {isBatchEditing && (
+              <div className="px-5 py-2.5 bg-sky-50/70 border-b border-sky-100 text-[11.5px] text-slate-700">
+                Mode susun sekaligus aktif — atur PIC di setiap tahap, lalu
+                klik <span className="font-semibold">Simpan Semua</span> di
+                bawah agar setiap PIC hanya menerima satu notifikasi.
+              </div>
+            )}
 
             <div className="divide-y divide-slate-100">
               {stages.map((st, idx) => {
@@ -924,6 +1029,26 @@ export default function KelolaSesiShow({
                             <span className="text-[11px] text-slate-500">
                               Tidak dapat diubah
                             </span>
+                          ) : isBatchEditing ? (
+                            idx > 0 &&
+                            (batchDrafts[stages[idx - 1]?.id]?.length || 0) >
+                              0 &&
+                            !(isActive && hasWorkers) ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const prevIds =
+                                    batchDrafts[stages[idx - 1].id] || [];
+                                  setBatchDrafts((prev) => ({
+                                    ...prev,
+                                    [st.id]: [...prevIds],
+                                  }));
+                                }}
+                                className="text-[11px] font-medium text-slate-500 hover:text-[#06283A] transition-colors cursor-pointer"
+                              >
+                                Salin dari Tahap {stages[idx - 1].stage_order}
+                              </button>
+                            ) : null
                           ) : !isEditing ? (
                             <button
                               type="button"
@@ -931,7 +1056,7 @@ export default function KelolaSesiShow({
                               className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer self-start sm:self-auto shrink-0 ${
                                 hasWorkers
                                   ? "border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-                                  : "bg-[#06283A] hover:bg-[#093852] text-white"
+                                  : "border border-slate-300 bg-white hover:bg-slate-50 text-[#06283A]"
                               }`}
                             >
                               {hasWorkers
@@ -944,7 +1069,7 @@ export default function KelolaSesiShow({
                         </div>
 
                         {/* View Mode: Compact 2-Column PIC Grid */}
-                        {!isEditing && (
+                        {!isEditing && !isBatchEditing && (
                           <div className="mt-2.5">
                             {hasWorkers ? (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -991,6 +1116,33 @@ export default function KelolaSesiShow({
                                 </span>
                               </div>
                             )}
+                          </div>
+                        )}
+
+                        {/* Batch Edit Mode: Multi-stage draft selector */}
+                        {isBatchEditing && !isDone && (
+                          <div className="mt-3 space-y-2">
+                            {isActive && hasWorkers && (
+                              <p className="text-[11px] text-slate-600 bg-slate-100/80 border border-slate-200/80 rounded-lg px-3 py-1.5">
+                                Tahap sedang berlangsung. PIC Utama tetap
+                                terkunci; Anda dapat menambah pendamping.
+                              </p>
+                            )}
+                            <InlinePicSelect
+                              workers={fieldWorkers}
+                              value={batchDrafts[st.id] || []}
+                              lockedPrimaryId={
+                                isActive && hasWorkers
+                                  ? stageWorkers[0]?.id
+                                  : undefined
+                              }
+                              onChange={(ids) =>
+                                setBatchDrafts((prev) => ({
+                                  ...prev,
+                                  [st.id]: ids,
+                                }))
+                              }
+                            />
                           </div>
                         )}
 
@@ -1066,6 +1218,36 @@ export default function KelolaSesiShow({
                 );
               })}
             </div>
+
+            {isBatchEditing && (
+              <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-200/80 rounded-b-2xl flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={cancelBatchEdit}
+                  disabled={isSaving}
+                  className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 cursor-pointer transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    isSaving ||
+                    editableStages.every(
+                      (st) => (batchDrafts[st.id] || []).length === 0,
+                    )
+                  }
+                  onClick={handleSaveBatchAll}
+                  className="h-9 px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                  style={{
+                    backgroundColor: "#F5B800",
+                    color: "#06283A",
+                  }}
+                >
+                  {isSaving ? "Menyimpan Semua..." : "Simpan Semua"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

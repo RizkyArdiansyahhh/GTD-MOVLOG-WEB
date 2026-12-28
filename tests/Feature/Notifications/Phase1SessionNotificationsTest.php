@@ -714,7 +714,7 @@ class Phase1SessionNotificationsTest extends TestCase
 
         // Verify human-readable destination in SESSION_COMPLETED (both internal and customer)
         $this->assertSame('Site Batubara, Balikpapan', $completedInternalNotif->data['destination']);
-        $this->assertSame('Sesi #LTR/2026 09 telah selesai dan diterima di Site Batubara, Balikpapan.', $completedInternalNotif->data['title']);
+        $this->assertSame('Sesi LTR/2026 09 telah selesai dan diterima di Site Batubara, Balikpapan.', $completedInternalNotif->data['title']);
         $this->assertSame('Site Batubara, Balikpapan', $completedCustomerNotif->data['destination']);
         $this->assertSame('Shipment #LTR/2026 09 has been completed and received at Site Batubara, Balikpapan.', $completedCustomerNotif->data['title']);
     }

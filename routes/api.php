@@ -36,6 +36,19 @@ Route::prefix('v1')->middleware(\App\Http\Middleware\CheckMinAppVersion::class)-
             Route::get('me', [AuthController::class, 'me'])->name('me');
         });
 
+        // Notifications & Push Devices (Phase 2a Mobile API)
+        Route::prefix('notifications')->name('notifications.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Api\NotificationApiController::class, 'index'])->name('index');
+            Route::get('unread-count', [\App\Http\Controllers\Api\NotificationApiController::class, 'unreadCount'])->name('unreadCount');
+            Route::post('read-all', [\App\Http\Controllers\Api\NotificationApiController::class, 'markAllAsRead'])->name('readAll');
+            Route::post('{id}/read', [\App\Http\Controllers\Api\NotificationApiController::class, 'markAsRead'])->name('read');
+        });
+
+        Route::prefix('devices')->name('devices.')->group(function () {
+            Route::post('/', [\App\Http\Controllers\Api\DeviceApiController::class, 'store'])->name('store');
+            Route::delete('/', [\App\Http\Controllers\Api\DeviceApiController::class, 'destroy'])->name('destroy');
+        });
+
         // Users
         Route::apiResource('users', UserController::class)->names('users');
 

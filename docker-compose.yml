@@ -3,6 +3,7 @@ services:
   # Application (PHP 8.4 FPM)
   # ─────────────────────────────────────────
   app:
+    image: gtd-movlog-web-app:latest
     build:
       context: .
       dockerfile: docker/app/Dockerfile
@@ -18,6 +19,7 @@ services:
       - .:/var/www/html
       - ./docker/app/php.ini:/usr/local/etc/php/conf.d/custom.ini
       - ./docker/app/opcache.ini:/usr/local/etc/php/conf.d/opcache.ini
+      - ./docker/secrets:/var/www/secrets:ro
 
     environment:
       - PHP_OPCACHE_VALIDATE_TIMESTAMPS=1
@@ -101,9 +103,7 @@ services:
   # Queue Worker (Notifications)
   # ─────────────────────────────────────────
   queue_notifications:
-    build:
-      context: .
-      dockerfile: docker/app/Dockerfile
+    image: gtd-movlog-web-app:latest
     platform: linux/amd64
     container_name: lms_queue_notifications
     restart: unless-stopped
@@ -111,6 +111,7 @@ services:
     command: php artisan queue:work redis_notifications --queue=notifications --tries=3 --max-time=3600
     volumes:
       - .:/var/www/html
+      - ./docker/secrets:/var/www/secrets:ro
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432

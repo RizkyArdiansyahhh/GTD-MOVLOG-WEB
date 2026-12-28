@@ -98,4 +98,52 @@ class NotificationWriterService
                 'updated_at' => now(),
             ]);
     }
+
+    /**
+     * Sweep deliveries stuck in 'processing' longer than $staleMinutes:
+     * - If still within TTL: return to 'pending' (at-least-once recovery).
+     * - If past TTL: mark as 'failed' with error_message 'stale_processing'.
+     *
+     * @return array{requeued: int, failed: int}
+     */
+    public function sweepStaleProcessing(int $staleMinutes = 10, ?int $ttlSeconds = null, bool $dryRun = false): array
+    {
+        $staleCutoff = now()->subMinutes(max(1, $staleMinutes));
+        $ttl = $ttlSeconds ?? (int) config('notifications.delivery_ttl_seconds', 86400);
+        $ttlCutoff = now()->subSeconds($ttl);
+
+        $requeueQuery = NotificationDelivery::where('status', NotificationDelivery::STATUS_PROCESSING)
+            ->where('updated_at', '<', $staleCutoff)
+            ->where('created_at', '>=', $ttlCutoff);
+
+        $failQuery = NotificationDelivery::where('status', NotificationDelivery::STATUS_PROCESSING)
+            ->where('updated_at', '<', $staleCutoff)
+            ->where('created_at', '<', $ttlCutoff);
+
+        if ($dryRun) {
+            return [
+                'requeued' => $requeueQuery->count(),
+                'failed'   => $failQuery->count(),
+            ];
+        }
+
+        $now = now();
+
+        $requeued = $requeueQuery->update([
+            'status'        => NotificationDelivery::STATUS_PENDING,
+            'error_message' => 'requeued_from_stale_processing',
+            'updated_at'    => $now,
+        ]);
+
+        $failed = $failQuery->update([
+            'status'        => NotificationDelivery::STATUS_FAILED,
+            'error_message' => 'stale_processing',
+            'updated_at'    => $now,
+        ]);
+
+        return [
+            'requeued' => $requeued,
+            'failed'   => $failed,
+        ];
+    }
 }

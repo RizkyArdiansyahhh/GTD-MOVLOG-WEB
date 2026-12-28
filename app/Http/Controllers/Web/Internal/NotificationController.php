@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Web\Internal;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Services\Notifications\NotificationInboxService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,6 +19,10 @@ use Illuminate\Http\Request;
  */
 class NotificationController extends Controller
 {
+    public function __construct(
+        private readonly NotificationInboxService $inboxService,
+    ) {}
+
     private function ensureInternalUser(Request $request): void
     {
         $user = $request->user();
@@ -34,24 +39,10 @@ class NotificationController extends Controller
         $this->ensureInternalUser($request);
         $user = $request->user();
 
-        $notifications = $user->notifications()
-            ->take(20)
-            ->get()
-            ->map(fn ($n) => [
-                'id'               => (string) $n->id,
-                'type'             => $n->data['type'] ?? 'general',
-                'title'            => $n->data['title'] ?? 'Notifikasi',
-                'assignment_no'    => $n->data['assignment_no'] ?? null,
-                'url'              => $n->data['url'] ?? '/monitoring-checkpoint',
-                'read_at'          => $n->read_at?->toISOString(),
-                'created_at'       => $n->created_at?->toISOString(),
-                'created_at_human' => $n->created_at?->diffForHumans(),
-            ]);
-
         return response()->json([
             'success'       => true,
-            'unread_count'  => $user->unreadNotifications()->count(),
-            'notifications' => $notifications,
+            'unread_count'  => $this->inboxService->unreadCount($user),
+            'notifications' => $this->inboxService->latestForWeb($user, 20),
         ]);
     }
 
@@ -61,12 +52,11 @@ class NotificationController extends Controller
     public function markAsRead(Request $request, string $id): JsonResponse
     {
         $this->ensureInternalUser($request);
-        $notification = $request->user()->notifications()->where('id', $id)->firstOrFail();
-        $notification->markAsRead();
+        $unreadCount = $this->inboxService->markAsRead($request->user(), $id);
 
         return response()->json([
             'success'      => true,
-            'unread_count' => $request->user()->unreadNotifications()->count(),
+            'unread_count' => $unreadCount,
         ]);
     }
 
@@ -76,11 +66,11 @@ class NotificationController extends Controller
     public function markAllAsRead(Request $request): JsonResponse
     {
         $this->ensureInternalUser($request);
-        $request->user()->unreadNotifications->markAsRead();
+        $unreadCount = $this->inboxService->markAllAsRead($request->user());
 
         return response()->json([
             'success'      => true,
-            'unread_count' => 0,
+            'unread_count' => $unreadCount,
         ]);
     }
 }

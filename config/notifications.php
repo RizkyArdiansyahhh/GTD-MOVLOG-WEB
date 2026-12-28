@@ -24,4 +24,13 @@ return [
     | FCM jobs skip deliveries older than this TTL and mark them 'expired'.
     */
     'delivery_ttl_seconds' => (int) env('NOTIFICATION_DELIVERY_TTL_SECONDS', 86400),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Firebase Cloud Messaging (FCM) Settings
+    |--------------------------------------------------------------------------
+    */
+    'fcm_enabled' => filter_var(env('FCM_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+    'firebase_credentials' => env('FIREBASE_CREDENTIALS'),
+    'android_channel_id' => env('NOTIFICATIONS_ANDROID_CHANNEL_ID', 'gtd_shipping_updates'),
 ];

@@ -20,6 +20,9 @@ use App\Policies\ShippingSessionPolicy;
 use App\Policies\UserPolicy;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\UserRepository;
+use App\Services\Notifications\Contracts\FcmClientInterface;
+use App\Services\Notifications\Contracts\FcmDiagnosticsInterface;
+use App\Services\Notifications\KreaitFcmClient;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -40,6 +43,14 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             UserRepositoryInterface::class,
             UserRepository::class,
+        );
+        $this->app->bind(
+            FcmClientInterface::class,
+            KreaitFcmClient::class,
+        );
+        $this->app->bind(
+            FcmDiagnosticsInterface::class,
+            KreaitFcmClient::class,
         );
     }
 
