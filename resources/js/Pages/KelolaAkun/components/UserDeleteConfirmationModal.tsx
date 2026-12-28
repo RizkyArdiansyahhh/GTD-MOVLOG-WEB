@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { Trash2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Trash2, AlertTriangle } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { KelolaAkunUser } from '../types';
 
 interface UserDeleteConfirmationModalProps {
@@ -112,36 +113,25 @@ export default function UserDeleteConfirmationModal({
 
                 {/* Action Buttons */}
                 <div className="flex items-center justify-end gap-3">
-                    <button
+                    <Button
                         ref={cancelButtonRef}
-                        type="button"
+                        variant="outline"
+                        size="lg"
                         disabled={isSubmitting}
                         onClick={onClose}
-                        className="rounded-xl px-4 text-sm font-semibold text-gray-600 border border-gray-200 hover:bg-gray-100 transition-all duration-150 disabled:opacity-50 cursor-pointer"
-                        style={{ height: 42 }}
                     >
                         Cancel
-                    </button>
+                    </Button>
 
-                    <button
-                        type="button"
-                        disabled={isSubmitting}
+                    <Button
+                        variant="destructive"
+                        size="lg"
+                        loading={isSubmitting}
                         onClick={onConfirm}
-                        className="flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold text-white shadow-md transition-all duration-150 hover:bg-red-700 active:scale-[0.98] disabled:opacity-50 cursor-pointer min-w-[90px]"
-                        style={{
-                            height: 42,
-                            backgroundColor: '#dc2626',
-                        }}
+                        className="min-w-[96px]"
                     >
-                        {isSubmitting ? (
-                            <>
-                                <Loader2 size={16} className="animate-spin" />
-                                <span>Deleting...</span>
-                            </>
-                        ) : (
-                            'Delete'
-                        )}
-                    </button>
+                        {isSubmitting ? 'Deleting...' : 'Delete'}
+                    </Button>
                 </div>
             </div>
         </div>

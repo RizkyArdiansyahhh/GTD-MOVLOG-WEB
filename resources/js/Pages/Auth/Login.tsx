@@ -1,7 +1,8 @@
-import { Head, useForm } from '@inertiajs/react';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Head, Link, useForm } from '@inertiajs/react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useState, type FormEventHandler } from 'react';
 import Toast from '@/Components/Toast';
+import { Button } from '@/Components/ui/button';
 
 export default function Login() {
     const { data, setData, post, processing, errors } = useForm({
@@ -11,7 +12,6 @@ export default function Login() {
     });
 
     const [showPassword, setShowPassword] = useState(false);
-    const [showForgotHint, setShowForgotHint] = useState(false);
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
@@ -134,14 +134,17 @@ export default function Login() {
                                         autoComplete="current-password"
                                         className="w-full pl-3.5 pr-11 py-2.5 rounded-xl bg-white border border-zinc-200 text-[#0F172A] placeholder-zinc-400 focus:outline-none focus:border-[#0F172A] focus:ring-2 focus:ring-[#0F172A]/10 transition-all text-sm"
                                     />
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="icon"
+                                        size="icon-sm"
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 transition-colors cursor-pointer"
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
                                         aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                        title={showPassword ? 'Hide password' : 'Show password'}
                                     >
-                                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                                    </button>
+                                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                    </Button>
                                 </div>
                                 {errors.password && (
                                     <p className="mt-1.5 text-xs text-red-600">
@@ -166,38 +169,26 @@ export default function Login() {
                                     <span>Remember Me</span>
                                 </label>
 
-                                <button
-                                    type="button"
-                                    onClick={() => setShowForgotHint((v) => !v)}
-                                    className="text-xs text-zinc-400 hover:text-[#0F172A] transition-colors cursor-pointer"
+                                <Link
+                                    href="/forgot-password"
+                                    className="text-xs text-zinc-400 hover:text-[#0F172A] transition-colors"
                                 >
                                     Forgot Password?
-                                </button>
+                                </Link>
                             </div>
-
-                            {showForgotHint && (
-                                <div className="rounded-xl bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 text-xs text-zinc-600">
-                                    Hubungi Super Admin untuk reset kata sandi akun Anda.
-                                </div>
-                            )}
 
                             {/* Login Button */}
                             <div className="pt-2">
-                                <button
+                                <Button
                                     id="login-submit"
                                     type="submit"
-                                    disabled={processing}
-                                    className="w-full py-3 px-4 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                                    variant="primary"
+                                    size="lg"
+                                    loading={processing}
+                                    className="w-full"
                                 >
-                                    {processing ? (
-                                        <>
-                                            <Loader2 size={16} className="animate-spin" />
-                                            <span>Signing in...</span>
-                                        </>
-                                    ) : (
-                                        <span>Login</span>
-                                    )}
-                                </button>
+                                    {processing ? 'Signing in...' : 'Login'}
+                                </Button>
                             </div>
                         </form>
                     </div>

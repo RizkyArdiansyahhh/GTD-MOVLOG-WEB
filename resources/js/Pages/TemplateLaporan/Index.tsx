@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Head } from '@inertiajs/react';
 import { ArrowUpRight, Camera, Check, Lock, Search, X } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
 import {
@@ -131,14 +132,16 @@ function SopDetailDialog({
                     </h2>
                 </div>
 
-                <button
-                    type="button"
+                <Button
+                    variant="icon"
+                    size="icon-sm"
                     onClick={handleClose}
                     aria-label="Tutup rincian SOP"
-                    className="w-7 h-7 rounded-md inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer shrink-0"
+                    title="Tutup"
+                    className="text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 shrink-0"
                 >
-                    <X size={15} />
-                </button>
+                    <X />
+                </Button>
             </div>
 
             {/* Body */}
@@ -470,14 +473,16 @@ export default function TemplateLaporanIndex({
                             className="w-full h-8 pl-8 pr-7 text-xs bg-white border border-zinc-200 rounded-lg text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 transition-colors"
                         />
                         {searchQuery && (
-                            <button
-                                type="button"
+                            <Button
+                                variant="icon"
+                                size="icon-sm"
                                 onClick={() => setSearchQuery('')}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                                className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 text-zinc-400 hover:text-zinc-600"
                                 aria-label="Hapus pencarian"
+                                title="Hapus pencarian"
                             >
-                                <X size={13} />
-                            </button>
+                                <X />
+                            </Button>
                         )}
                     </div>
                 </div>
@@ -560,15 +565,16 @@ export default function TemplateLaporanIndex({
                                             </TableCell>
 
                                             <TableCell className="pr-4 text-right">
-                                                <button
-                                                    type="button"
+                                                <Button
+                                                    variant="icon"
+                                                    size="icon-sm"
                                                     onClick={() => setActiveTemplate(tpl)}
-                                                    className="w-7 h-7 rounded-md inline-flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+                                                    className="text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
                                                     title="Lihat rincian SOP"
                                                     aria-label={`Lihat rincian ${tpl.name}`}
                                                 >
-                                                    <ArrowUpRight size={15} />
-                                                </button>
+                                                    <ArrowUpRight />
+                                                </Button>
                                             </TableCell>
                                         </TableRow>
                                     );

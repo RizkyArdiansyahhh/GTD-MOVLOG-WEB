@@ -5,9 +5,12 @@ import { FormSection, FieldGroup, Field, FieldWithUnit } from '../FormSection';
 import { ChangedDataModal } from '../ChangedDataModal';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
+import { CargoCsvImportModal, type CargoCsvConfirmPayload } from '../CargoCsvImportModal';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
 import { MOCK_INSURANCE_DATA, MOCK_INSURANCE_BULK_DATA, MOCK_INSURANCE_PDF } from '../../constants/mockData';
+import { formatCleanNumber } from '../../utils/cargoCsvParser';
+import { mapRowsToInsuranceItems, round3 } from '../../utils/cargoCsvMapping';
 import type { InsuranceCargoItem, InsuranceData, PdfFile } from '../../types/SubmitBerkas';
 
 const WEIGHT_UNITS = ['kg', 'ton'];
@@ -95,6 +98,37 @@ export function InsuranceStep() {
     const [isSaving, setIsSaving] = useState(false);
     const [showChangedModal, setShowChangedModal] = useState(false);
     const [changedSections, setChangedSections] = useState<string[]>([]);
+    const [showCsvModal, setShowCsvModal] = useState(false);
+
+    const handleCsvConfirm = ({ rows, mode, defaultPackageUnit, totals }: CargoCsvConfirmPayload) => {
+        const imported = mapRowsToInsuranceItems(rows);
+        if (imported.length === 0) return;
+
+        setData((prev) => {
+            const isAppend = mode === 'append';
+            const prevGw = isAppend ? parseFloat(prev.quantity.totalGrossWeight) || 0 : 0;
+            const prevPkg = isAppend ? parseFloat(prev.quantity.totalPackages) || 0 : 0;
+            const prevVol = isAppend ? parseFloat(prev.quantity.totalVolume) || 0 : 0;
+
+            const nextGw = round3(prevGw + totals.grossWeightKg);
+            const nextPkg = round3(prevPkg + totals.packages);
+            const nextVol = round3(prevVol + totals.volumeCbm);
+
+            return {
+                ...prev,
+                cargoDetail: isAppend ? [...prev.cargoDetail, ...imported] : imported,
+                quantity: {
+                    totalGrossWeight: nextGw > 0 ? formatCleanNumber(nextGw, 3) : '',
+                    totalGrossWeightUnit: 'kg',
+                    totalPackages: nextPkg > 0 ? formatCleanNumber(nextPkg, 3) : '',
+                    totalPackagesUnit: defaultPackageUnit || prev.quantity.totalPackagesUnit,
+                    totalVolume: nextVol > 0 ? formatCleanNumber(nextVol, 3) : '',
+                    totalVolumeUnit: 'm³',
+                },
+                // Amount Insured strictly remains manual.
+            };
+        });
+    };
 
     const update = <K extends keyof InsuranceData>(key: K, value: InsuranceData[K]) => {
         if (isReadOnly) return;
@@ -382,6 +416,7 @@ export function InsuranceStep() {
                     items={data.cargoDetail}
                     onChange={(items) => update('cargoDetail', items)}
                     createEmptyItem={createEmptyCargoItem}
+                    onImportCsv={() => setShowCsvModal(true)}
                     renderItem={(item, index, updateItem) => {
                         const bolCargo = bolData?.cargoDetail?.[index];
                         return (
@@ -456,6 +491,22 @@ export function InsuranceStep() {
 
                 <StepNavigation onBack={goBack} onSaveContinue={handleSaveContinue} isSaving={isSaving} readOnly={isReadOnly} />
             </div>
+
+            <CargoCsvImportModal
+                open={showCsvModal}
+                docType="insurance"
+                existingItemCount={data.cargoDetail.length}
+                siblingRefs={[
+                    ...(bolData?.cargoDetail?.length
+                        ? [{ label: 'Bill of Lading', count: bolData.cargoDetail.length }]
+                        : []),
+                    ...(ciData?.cargoDetail?.length
+                        ? [{ label: 'Commercial Invoice', count: ciData.cargoDetail.length }]
+                        : []),
+                ]}
+                onClose={() => setShowCsvModal(false)}
+                onConfirm={handleCsvConfirm}
+            />
         </>
     );
 }

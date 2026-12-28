@@ -1,8 +1,10 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { motion } from 'framer-motion';
 import { useState, type FormEventHandler } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import BlurText from './BlurText';
 import Toast from '@/Components/Toast';
+import { Button } from '@/Components/ui/button';
 
 /* ── Animation helpers (same language as Login) ──────────────────── */
 const fadeBlurUp = (delay: number) => ({
@@ -207,14 +209,17 @@ export default function ResetPassword({ token, email }: ResetPasswordProps) {
                                         autoComplete="new-password"
                                         className={inputClass}
                                     />
-                                    <button
+                                    <Button
                                         type="button"
+                                        variant="icon"
+                                        size="icon-sm"
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-foreground/40 hover:text-foreground/70 transition-colors cursor-pointer"
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground/50 hover:text-foreground"
                                         aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                        title={showPassword ? 'Hide password' : 'Show password'}
                                     >
-                                        {showPassword ? 'Hide' : 'Show'}
-                                    </button>
+                                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                    </Button>
                                 </div>
                                 {errors.password && (
                                     <p className="mt-1.5 text-xs text-red-500 font-body">
@@ -247,13 +252,15 @@ export default function ResetPassword({ token, email }: ResetPasswordProps) {
                                 </div>
                             </div>
 
-                            <button
+                            <Button
                                 type="submit"
-                                disabled={processing}
-                                className="w-full py-2.5 rounded-lg bg-foreground text-white text-sm font-semibold font-body hover:bg-foreground/90 transition-colors disabled:opacity-60 cursor-pointer"
+                                variant="primary"
+                                size="lg"
+                                loading={processing}
+                                className="w-full"
                             >
                                 {processing ? 'Resetting…' : 'Reset Password'}
-                            </button>
+                            </Button>
 
                             <div className="text-center">
                                 <Link

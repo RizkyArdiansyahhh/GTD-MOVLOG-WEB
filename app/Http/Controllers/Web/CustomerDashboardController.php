@@ -7,13 +7,20 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Checkpoint;
 use App\Models\Customer;
+use App\Models\ReportPhoto;
 use App\Models\ShippingSession;
+use App\Services\CustomerMonitoringService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class CustomerDashboardController extends Controller
 {
+    public function __construct(
+        private readonly CustomerMonitoringService $monitoringService,
+    ) {}
+
     /**
      * Helper to retrieve the authenticated customer profile.
      */
@@ -30,60 +37,12 @@ class CustomerDashboardController extends Controller
     }
 
     /**
-     * Calculate progress percentage for a shipping session.
-     */
-    private function calculateProgress(ShippingSession $session): int
-    {
-        $total = $session->sessionCheckpoints->count();
-        if ($total === 0) {
-            return 0;
-        }
-
-        $completed = $session->sessionCheckpoints->filter(function ($sc) {
-            $statusVal = is_object($sc->status) ? ($sc->status->value ?? (string) $sc->status) : (string) $sc->status;
-
-            return in_array(strtoupper($statusVal), ['COMPLETED', 'SELESAI'], true);
-        })->count();
-
-        return (int) round(($completed / $total) * 100);
-    }
-
-    /**
-     * Estimate ETA based on remaining checkpoints (2 days per remaining checkpoint).
-     */
-    private function estimateEta(ShippingSession $session): string
-    {
-        $total = $session->sessionCheckpoints->count();
-        $completedOrSkipped = $session->sessionCheckpoints->filter(function ($sc) {
-            $statusVal = is_object($sc->status) ? ($sc->status->value ?? (string) $sc->status) : (string) $sc->status;
-
-            return in_array(strtoupper($statusVal), ['COMPLETED', 'SKIPPED', 'SELESAI', 'DILEWATI'], true);
-        })->count();
-
-        $remaining = max(0, $total - $completedOrSkipped);
-        $days = $remaining * 2;
-
-        return now()->addDays($days)->format('d M Y');
-    }
-
-    /**
-     * Helper to normalize status strings.
-     */
-    private function normalizeStatus(mixed $status): string
-    {
-        if (is_object($status)) {
-            return strtoupper($status->value ?? (string) $status);
-        }
-
-        return strtoupper((string) $status);
-    }
-
-    /**
      * Customer Dashboard
      */
     public function index(Request $request): Response
     {
         $customer = $this->getCustomer($request);
+        $masterCheckpoints = $this->monitoringService->getMasterCheckpoints();
 
         // Calculate Real-time Stats
         $totalShipments = ShippingSession::where('customer_id', $customer->id)->count();
@@ -107,45 +66,29 @@ class CustomerDashboardController extends Controller
             ->sum('total_quantity');
 
         $stats = [
-            'total_shipments' => $totalShipments,
-            'active_shipments' => $activeShipments,
-            'in_transit' => $inTransit,
-            'completed_last_7d' => $completedLast7d,
+            'total_shipments'     => $totalShipments,
+            'active_shipments'    => $activeShipments,
+            'in_transit'          => $inTransit,
+            'completed_last_7d'   => $completedLast7d,
             'total_cargo_tonnage' => $totalCargoTonnage,
         ];
 
-        // 5 Recent Shipments
+        // 5 Recent Shipments (no employee relations or document records loaded)
         $sessions = ShippingSession::with([
-            'customer',
-            'currentCheckpoint',
-            'sessionCheckpoints.checkpoint',
-            'units',
+            'currentCheckpoint:id,name',
+            'sessionCheckpoints.checkpoint:id,name,sequence',
+            'sessionCheckpoints.reports:id,session_checkpoint_id,status,event_at',
+            'units:id,shipping_session_id,unit_name,quantity',
         ])
             ->where('customer_id', $customer->id)
             ->latest()
             ->take(5)
             ->get();
 
-        $recentShipments = $sessions->map(function ($s) {
-            return [
-                'id' => (string) $s->id,
-                'assignment_no' => (string) $s->assignment_no,
-                'cargo_name' => (string) $s->cargo_name,
-                'origin' => (string) ($s->origin ?? '-'),
-                'destination' => (string) ($s->destination ?? '-'),
-                'status' => $this->normalizeStatus($s->status),
-                'quantity' => (float) ($s->total_quantity ?? 0),
-                'unit' => (string) ($s->unit ?? 'MT'),
-                'current_checkpoint' => $s->currentCheckpoint?->name ?? 'Belum ditentukan',
-                'progress_percent' => $this->calculateProgress($s),
-                'eta' => $this->estimateEta($s),
-                'updated_at' => $s->updated_at ? $s->updated_at->toISOString() : null,
-                'units' => $s->units->map(fn ($u) => [
-                    'name' => (string) $u->unit_name,
-                    'qty' => (int) $u->quantity,
-                ])->values()->toArray(),
-            ];
-        })->toArray();
+        $recentShipments = $sessions
+            ->map(fn (ShippingSession $s) => $this->monitoringService->buildDashboardSummary($s, $masterCheckpoints))
+            ->values()
+            ->all();
 
         // Checkpoint Groups Overview
         $checkpointGroups = Checkpoint::with([
@@ -156,26 +99,26 @@ class CustomerDashboardController extends Controller
             ->get()
             ->map(function ($cp) {
                 return [
-                    'id' => (int) $cp->id,
-                    'name' => (string) $cp->name,
-                    'sequence' => (int) $cp->sequence,
+                    'id'            => (int) $cp->id,
+                    'name'          => (string) $cp->name,
+                    'sequence'      => (int) $cp->sequence,
                     'active_fleets' => (int) $cp->shippingSessions->count(),
-                    'shipments' => $cp->shippingSessions->take(3)->map(fn ($ss) => [
-                        'id' => (string) $ss->id,
+                    'shipments'     => $cp->shippingSessions->take(3)->map(fn ($ss) => [
+                        'id'            => (string) $ss->id,
                         'assignment_no' => (string) $ss->assignment_no,
-                        'cargo_name' => (string) $ss->cargo_name,
+                        'cargo_name'    => (string) $ss->cargo_name,
                     ])->values()->toArray(),
                 ];
             })->toArray();
 
         return Inertia::render('Customer/Dashboard', [
             'customer' => [
-                'id' => (string) $customer->id,
+                'id'           => (string) $customer->id,
                 'company_name' => (string) $customer->company_name,
-                'pic_name' => $customer->pic_name,
+                'pic_name'     => $customer->pic_name,
             ],
-            'stats' => $stats,
-            'recentShipments' => $recentShipments,
+            'stats'            => $stats,
+            'recentShipments'  => $recentShipments,
             'checkpointGroups' => $checkpointGroups,
         ]);
     }
@@ -186,29 +129,35 @@ class CustomerDashboardController extends Controller
     public function monitoring(Request $request): Response
     {
         $customer = $this->getCustomer($request);
+        $masterCheckpoints = $this->monitoringService->getMasterCheckpoints();
 
+        // Documents are loaded server-side solely to derive plain contract_no & total_weight strings.
+        // No document records, names, categories, statuses, verification info, or URLs are returned.
         $query = ShippingSession::with([
-            'currentCheckpoint',
-            'sessionCheckpoints.checkpoint',
-            'units',
+            'customer:id,company_name',
+            'currentCheckpoint:id,name',
+            'sessionCheckpoints.checkpoint:id,name,sequence',
+            'sessionCheckpoints.reports:id,session_checkpoint_id,status,event_at',
+            'units:id,shipping_session_id,unit_name,quantity',
+            'documents' => fn ($q) => $q
+                ->select('id', 'shipping_session_id', 'document_type_id', 'document_data', 'status')
+                ->whereIn('status', ['VERIFIED', 'APPROVED', 'verified', 'approved'])
+                ->with('documentType:id,name'),
         ])->where('customer_id', $customer->id);
 
-        // Status Filter
+        // Allow-listed Status Filter
         if ($request->filled('status') && $request->status !== 'all') {
-            $statusInput = strtolower((string) $request->status);
-            if ($statusInput === 'in_progress') {
-                $query->whereIn('status', ['IN_PROGRESS', 'in_transit', 'IN_TRANSIT']);
-            } elseif ($statusInput === 'completed') {
-                $query->whereIn('status', ['COMPLETED', 'completed', 'delivered', 'DELIVERED']);
-            } elseif ($statusInput === 'draft') {
-                $query->whereIn('status', ['DRAFT', 'draft', 'pending', 'PENDING']);
-            } else {
-                $query->where('status', $request->status);
-            }
+            $statusInput = strtolower(trim((string) $request->status));
+            match ($statusInput) {
+                'in_progress', 'in_transit' => $query->whereIn('status', ['IN_PROGRESS', 'in_transit', 'IN_TRANSIT']),
+                'completed', 'delivered'    => $query->whereIn('status', ['COMPLETED', 'completed', 'delivered', 'DELIVERED']),
+                'draft', 'pending'          => $query->whereIn('status', ['DRAFT', 'draft', 'pending', 'PENDING']),
+                'cancelled'                 => $query->whereIn('status', ['CANCELLED', 'cancelled']),
+                default                     => $query->whereRaw('1 = 0'),
+            };
         }
 
-        // Search Filter (LIKE wildcards in user input are escaped so the
-        // keyword is always matched literally).
+        // Search Filter (LIKE wildcards escaped so input is matched literally)
         if ($request->filled('search')) {
             $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim((string) $request->search));
             $search = '%'.$escaped.'%';
@@ -222,30 +171,13 @@ class CustomerDashboardController extends Controller
 
         $paginated = $query->orderBy('created_at', 'desc')->paginate(10)->withQueryString();
 
-        $paginated->through(function ($s) {
-            return [
-                'id' => (string) $s->id,
-                'assignment_no' => (string) $s->assignment_no,
-                'cargo_name' => (string) $s->cargo_name,
-                'origin' => (string) ($s->origin ?? '-'),
-                'destination' => (string) ($s->destination ?? '-'),
-                'status' => $this->normalizeStatus($s->status),
-                'quantity' => (float) ($s->total_quantity ?? 0),
-                'unit' => (string) ($s->unit ?? 'MT'),
-                'current_checkpoint' => $s->currentCheckpoint?->name ?? 'Belum terdeteksi',
-                'progress_percent' => $this->calculateProgress($s),
-                'eta' => $this->estimateEta($s),
-                'created_at' => $s->created_at ? $s->created_at->format('d M Y') : '-',
-                'units' => $s->units->map(fn ($u) => [
-                    'name' => (string) $u->unit_name,
-                    'qty' => (int) $u->quantity,
-                ])->values()->toArray(),
-            ];
-        });
+        $paginated->through(
+            fn (ShippingSession $s) => $this->monitoringService->buildListItem($s, $masterCheckpoints)
+        );
 
         return Inertia::render('Customer/MonitoringBarang', [
             'shipments' => $paginated,
-            'filters' => [
+            'filters'   => [
                 'search' => (string) ($request->search ?? ''),
                 'status' => (string) ($request->status ?? 'all'),
             ],
@@ -258,29 +190,45 @@ class CustomerDashboardController extends Controller
     public function checkpoints(Request $request): Response
     {
         $customer = $this->getCustomer($request);
+        $masterCheckpoints = $this->monitoringService->getMasterCheckpoints();
 
         $checkpointGroups = Checkpoint::with([
-            'shippingSessions' => fn ($q) => $q->where('customer_id', $customer->id)
-                ->whereIn('status', ['IN_PROGRESS', 'in_transit', 'IN_TRANSIT']),
+            'shippingSessions' => fn ($q) => $q
+                ->where('customer_id', $customer->id)
+                ->whereIn('status', ['IN_PROGRESS', 'in_transit', 'IN_TRANSIT'])
+                ->with([
+                    'sessionCheckpoints.checkpoint:id,name,sequence',
+                    'sessionCheckpoints.reports:id,session_checkpoint_id,status,event_at',
+                ]),
         ])
             ->orderBy('sequence')
             ->get()
-            ->map(function ($cp) {
+            ->map(function ($cp) use ($masterCheckpoints) {
                 return [
-                    'id' => (int) $cp->id,
-                    'name' => (string) $cp->name,
-                    'sequence' => (int) $cp->sequence,
+                    'id'            => (int) $cp->id,
+                    'name'          => (string) $cp->name,
+                    'sequence'      => (int) $cp->sequence,
                     'active_fleets' => (int) $cp->shippingSessions->count(),
-                    'shipments' => $cp->shippingSessions->map(fn ($ss) => [
-                        'id' => (string) $ss->id,
-                        'assignment_no' => (string) $ss->assignment_no,
-                        'cargo_name' => (string) $ss->cargo_name,
-                        'total_quantity' => (float) $ss->total_quantity,
-                        'unit' => (string) $ss->unit,
-                        'origin' => (string) ($ss->origin ?? '-'),
-                        'destination' => (string) ($ss->destination ?? '-'),
-                        'status_label' => 'Dalam Perjalanan',
-                    ])->values()->toArray(),
+                    'shipments'     => $cp->shippingSessions->map(function (ShippingSession $ss) use ($masterCheckpoints) {
+                        $counts = $this->monitoringService->countCheckpoints($ss, $masterCheckpoints);
+                        $lastUpdated = $this->monitoringService->getLastUpdatedAt($ss);
+
+                        return [
+                            'id'                    => (string) $ss->id,
+                            'assignment_no'         => (string) $ss->assignment_no,
+                            'cargo_name'            => (string) $ss->cargo_name,
+                            'total_quantity'        => (float) $ss->total_quantity,
+                            'unit'                  => (string) ($ss->unit ?? 'MT'),
+                            'origin'                => (string) ($ss->origin ?? '-'),
+                            'destination'           => (string) ($ss->destination ?? '-'),
+                            'status_label'          => 'In Transit',
+                            'progress_percent'      => $this->monitoringService->calculateProgress($ss, $masterCheckpoints),
+                            'completed_checkpoints' => $counts['completed'],
+                            'total_checkpoints'     => $counts['total'],
+                            'eta'                   => $this->monitoringService->estimateEta($ss, $masterCheckpoints),
+                            'last_updated_at'       => $lastUpdated?->format('d M Y H:i'),
+                        ];
+                    })->values()->toArray(),
                 ];
             })->toArray();
 
@@ -289,7 +237,7 @@ class CustomerDashboardController extends Controller
             ->count();
 
         return Inertia::render('Customer/Checkpoint', [
-            'checkpoints' => $checkpointGroups,
+            'checkpoints'      => $checkpointGroups,
             'total_in_transit' => $totalInTransit,
         ]);
     }
@@ -301,82 +249,92 @@ class CustomerDashboardController extends Controller
     {
         $this->getCustomer($request);
 
+        // Intentionally do NOT load employee user relations (picUser, uploadedBy, verifiedBy)
+        // or internal notes/remarks/GPS coordinates. Documents are loaded server-side ONLY
+        // to extract plain contract_no and total_weight strings and are NEVER returned to frontend.
         $session = ShippingSession::with([
-            'customer',
-            'currentCheckpoint',
-            'sessionCheckpoints.checkpoint',
-            'sessionCheckpoints.picUser',
-            'units',
-            'documents.documentType',
-            'documents.uploadedBy',
-            'documents.verifiedBy',
+            'customer:id,company_name',
+            'currentCheckpoint:id,name',
+            'sessionCheckpoints.checkpoint:id,name,sequence',
+            'sessionCheckpoints.reports' => fn ($q) => $q
+                ->select('id', 'session_checkpoint_id', 'movement_id', 'status', 'event_at')
+                ->with([
+                    'movement:id,movement_name,status',
+                    'photos' => fn ($pq) => $pq
+                        ->select('id', 'report_id', 'field_key', 'photo_url', 'caption', 'is_cover', 'sort_order', 'taken_at', 'created_at')
+                        ->orderBy('sort_order')
+                        ->orderBy('created_at'),
+                ]),
+            'units:id,shipping_session_id,unit_name,quantity,notes',
+            'documents' => fn ($q) => $q
+                ->select('id', 'shipping_session_id', 'document_type_id', 'document_data', 'status')
+                ->whereIn('status', ['VERIFIED', 'APPROVED', 'verified', 'approved'])
+                ->with('documentType:id,name'),
         ])->findOrFail($id);
 
         $this->authorize('view', $session);
 
-        // Dokumen: HANYA yang VERIFIED / APPROVED
-        $verifiedDocs = $session->documents->filter(function ($doc) {
-            $statusVal = is_object($doc->status) ? ($doc->status->value ?? (string) $doc->status) : (string) $doc->status;
-
-            return in_array(strtoupper((string) $statusVal), ['VERIFIED', 'APPROVED'], true);
-        })->map(function ($doc) {
-            return [
-                'id' => (string) $doc->id,
-                'file_name' => (string) $doc->file_name,
-                'file_path' => (string) $doc->file_path,
-                'document_type' => (string) ($doc->documentType?->name ?? 'Dokumen'),
-                'document_type_code' => (string) ($doc->documentType?->name ?? 'DOC'),
-                'verified_at' => $doc->verified_at ? $doc->verified_at->format('d M Y H:i') : '-',
-                'verified_by' => (string) ($doc->verifiedBy?->name ?? 'Supervisor GTD'),
-                'remarks' => $doc->remarks,
-            ];
-        })->values()->toArray();
-
-        // Timeline: Sorted by checkpoint sequence
-        $sortedCheckpoints = $session->sessionCheckpoints->sortBy(fn ($sc) => $sc->checkpoint?->sequence ?? 0);
-
-        $timeline = $sortedCheckpoints->map(function ($sc) {
-            return [
-                'checkpoint_name' => (string) ($sc->checkpoint?->name ?? 'Pos Operasional'),
-                'sequence' => (int) ($sc->checkpoint?->sequence ?? 0),
-                'status' => $this->normalizeStatus($sc->status),
-                'actual_start' => $sc->actual_start ? $sc->actual_start->format('d M Y H:i') : null,
-                'actual_finish' => $sc->actual_finish ? $sc->actual_finish->format('d M Y H:i') : null,
-                'pic_name' => $sc->picUser?->name,
-            ];
-        })->values()->toArray();
-
-        // Units
-        $units = $session->units->map(function ($u) {
-            return [
-                'unit_name' => (string) $u->unit_name,
-                'quantity' => (int) $u->quantity,
-                'notes' => $u->notes,
-            ];
-        })->values()->toArray();
-
-        // Shipment Payload
-        $shipmentPayload = [
-            'id' => (string) $session->id,
-            'assignment_no' => (string) $session->assignment_no,
-            'cargo_name' => (string) $session->cargo_name,
-            'total_quantity' => (float) $session->total_quantity,
-            'unit' => (string) ($session->unit ?? 'MT'),
-            'origin' => (string) ($session->origin ?? '-'),
-            'destination' => (string) ($session->destination ?? '-'),
-            'status' => $this->normalizeStatus($session->status),
-            'notes' => $session->notes,
-            'created_at' => $session->created_at ? $session->created_at->format('d M Y') : '-',
-            'progress_percent' => $this->calculateProgress($session),
-            'eta' => $this->estimateEta($session),
-            'current_checkpoint' => $session->currentCheckpoint?->name ?? 'Pos Operasional GTD',
-        ];
+        $masterCheckpoints = $this->monitoringService->getMasterCheckpoints();
+        $payload = $this->monitoringService->buildDetailPayload($session, $masterCheckpoints);
 
         return Inertia::render('Customer/DetailShipment', [
-            'shipment' => $shipmentPayload,
-            'units' => $units,
-            'timeline' => $timeline,
-            'documents' => $verifiedDocs,
+            'shipment'           => $payload['shipment'],
+            'units'              => $payload['units'],
+            'cargo_progress'     => $payload['cargo_progress'],
+            'timeline'           => $payload['timeline'],
+            'operational_photos' => $payload['operational_photos'],
         ]);
+    }
+
+    /**
+     * Serve an authorized operational documentation photo for a customer's own shipment.
+     * Rejects other companies' shipments (403), mismatched photo/session ownership (404),
+     * cancelled movements (404), scanned documents / non-allow-listed slots (404),
+     * and path traversal attempts (404).
+     */
+    public function servePhoto(Request $request, string $sessionId, string $photoId): BinaryFileResponse
+    {
+        $this->getCustomer($request);
+
+        $session = ShippingSession::findOrFail($sessionId);
+        $this->authorize('view', $session);
+
+        $photo = ReportPhoto::with([
+            'report:id,session_checkpoint_id,movement_id',
+            'report.sessionCheckpoint:id,shipping_session_id',
+            'report.movement:id,status',
+        ])->findOrFail($photoId);
+
+        $report = $photo->report;
+        $sc = $report?->sessionCheckpoint;
+        if (!$report || !$sc || (string) $sc->shipping_session_id !== (string) $session->id) {
+            abort(404);
+        }
+
+        if ($report->movement) {
+            $movementStatus = $this->monitoringService->normalizeStatus($report->movement->status);
+            if ($movementStatus === 'CANCELLED') {
+                abort(404);
+            }
+        }
+
+        if (!$this->monitoringService->isAllowedOperationalPhoto($photo)) {
+            abort(404);
+        }
+
+        $resolved = $this->monitoringService->resolvePhotoStoragePath($photo->photo_url);
+        if ($resolved === null) {
+            abort(404);
+        }
+
+        $response = response()->file($resolved['full_path'], [
+            'Content-Type'           => $resolved['mime'],
+            'Content-Disposition'    => 'inline',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        $response->setPrivate();
+        $response->setMaxAge(300);
+
+        return $response;
     }
 }

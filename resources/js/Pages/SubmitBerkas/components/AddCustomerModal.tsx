@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import axios from 'axios';
+import { X } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { Customer } from '../types/SubmitBerkas';
 import {
     customerSchema,
@@ -192,15 +194,16 @@ export function AddCustomerModal({
                         </p>
                     </div>
 
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon-sm"
                         onClick={handleClose}
                         disabled={isFormDisabled}
-                        className="text-slate-400 hover:text-slate-700 text-lg leading-none px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                         aria-label="Tutup"
+                        title="Tutup"
                     >
-                        &times;
-                    </button>
+                        <X size={16} />
+                    </Button>
                 </div>
 
                 {/* Form Input dengan React Hook Form */}
@@ -337,17 +340,16 @@ export function AddCustomerModal({
                     )}
 
                     <div className="pt-2 border-t border-slate-100">
-                        <button
+                        <Button
                             type="submit"
+                            variant="primary"
+                            size="lg"
                             disabled={isSubmitDisabled}
-                            className={`w-full py-2.5 px-4 rounded-lg text-xs font-semibold transition-all ${
-                                isSubmitDisabled
-                                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                                    : 'bg-[#06283A] hover:bg-[#09354F] text-white cursor-pointer shadow-xs'
-                            }`}
+                            loading={isSubmitting}
+                            className="w-full"
                         >
                             {isSubmitting ? 'Menyimpan...' : successMsg ? 'Tersimpan' : 'Simpan Customer'}
-                        </button>
+                        </Button>
                     </div>
                 </form>
             </div>

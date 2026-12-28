@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { TriangleAlert, CircleCheck, Loader2 } from 'lucide-react';
+import { TriangleAlert, CircleCheck } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 import type { KelolaAkunUser } from '../types';
 
 interface UserStatusConfirmationModalProps {
@@ -102,29 +103,24 @@ export default function UserStatusConfirmationModal({
 
                 {/* Action Buttons */}
                 <div className="flex items-center justify-end gap-3">
-                    <button
-                        type="button"
+                    <Button
+                        variant="outline"
+                        size="lg"
                         disabled={isSubmitting}
                         onClick={onClose}
-                        className="rounded-xl px-4 text-sm font-semibold text-gray-600 border border-gray-200 hover:bg-gray-50 transition-all duration-150 disabled:opacity-50 cursor-pointer"
-                        style={{ height: 42 }}
                     >
                         Cancel
-                    </button>
+                    </Button>
 
-                    <button
-                        type="button"
-                        disabled={isSubmitting}
+                    <Button
+                        variant={isCurrentlyActive ? 'destructive' : 'primary'}
+                        size="lg"
+                        loading={isSubmitting}
                         onClick={onConfirm}
-                        className="flex items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white shadow-md transition-all duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                        style={{
-                            height: 42,
-                            backgroundColor: isCurrentlyActive ? '#ef4444' : '#10b981',
-                        }}
+                        className={!isCurrentlyActive ? 'bg-emerald-600 hover:bg-emerald-700' : undefined}
                     >
-                        {isSubmitting && <Loader2 size={16} className="animate-spin" />}
                         {isCurrentlyActive ? 'Yes, Deactivate' : 'Yes, Activate'}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

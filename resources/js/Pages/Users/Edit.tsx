@@ -2,6 +2,7 @@ import React from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { ChevronRight, ArrowLeft, Shield, User as UserIcon, Lock, CheckCircle2 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
+import { Button, buttonVariants } from '@/Components/ui/button';
 import type { PageProps } from '@/types';
 
 // ─────────────────────────────────────────────
@@ -380,30 +381,22 @@ export default function Edit({ user, companies = [] }: EditUserProps) {
                         {/* Cancel Button (Bottom Left) */}
                         <Link
                             href="/kelola-akun"
-                            className="px-5 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-sm font-semibold hover:bg-gray-50 transition-colors inline-flex items-center justify-center cursor-pointer"
+                            className={buttonVariants({ variant: 'outline', size: 'lg' })}
                         >
                             Cancel
                         </Link>
 
                         {/* Save Changes Button (Bottom Right) */}
-                        <button
+                        <Button
                             type="submit"
-                            disabled={processing}
-                            className="px-6 py-2.5 rounded-xl text-sm font-semibold shadow-md transition-all duration-200 hover:brightness-110 active:scale-[0.98] cursor-pointer flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                            style={{
-                                backgroundColor: '#F5B800',
-                                color: '#06283A',
-                            }}
+                            variant="primary"
+                            size="lg"
+                            loading={processing}
+                            className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
                         >
-                            {processing ? (
-                                <span>Saving...</span>
-                            ) : (
-                                <>
-                                    <CheckCircle2 size={16} />
-                                    Save Changes
-                                </>
-                            )}
-                        </button>
+                            {!processing && <CheckCircle2 size={16} />}
+                            {processing ? 'Saving...' : 'Save Changes'}
+                        </Button>
                     </div>
                 </form>
             </div>

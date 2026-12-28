@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { Button } from '@/Components/ui/button';
 
 export interface DataPaginationProps {
     currentPage: number;
@@ -39,9 +40,6 @@ export function DataPagination({
     const endItem = Math.min(currentPage * itemsPerPage, totalItems);
     const pageItems = getPageItems(currentPage, totalPages);
 
-    const navBtnClass =
-        'inline-flex items-center justify-center w-7 h-7 rounded-lg bg-zinc-100/90 text-zinc-700 hover:bg-zinc-200/80 disabled:opacity-40 disabled:hover:bg-zinc-100/90 disabled:cursor-not-allowed transition-colors cursor-pointer';
-
     return (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-1 pt-1">
             <span className="text-[11px] text-zinc-500">
@@ -49,25 +47,27 @@ export function DataPagination({
             </span>
 
             <div className="flex items-center gap-1">
-                <button
-                    type="button"
+                <Button
+                    variant="secondary"
+                    size="icon-sm"
                     onClick={() => onPageChange(1)}
                     disabled={currentPage === 1}
-                    className={navBtnClass}
                     aria-label="Halaman pertama"
+                    title="Halaman pertama"
                 >
                     <ChevronsLeft size={13} />
-                </button>
+                </Button>
 
-                <button
-                    type="button"
+                <Button
+                    variant="secondary"
+                    size="icon-sm"
                     onClick={() => onPageChange(currentPage - 1)}
                     disabled={currentPage === 1}
-                    className={navBtnClass}
                     aria-label="Halaman sebelumnya"
+                    title="Halaman sebelumnya"
                 >
                     <ChevronLeft size={13} />
-                </button>
+                </Button>
 
                 {pageItems.map((item, idx) =>
                     item === 'ellipsis' ? (
@@ -78,40 +78,40 @@ export function DataPagination({
                             &hellip;
                         </span>
                     ) : (
-                        <button
+                        <Button
                             key={item}
-                            type="button"
+                            variant={item === currentPage ? 'primary' : 'secondary'}
+                            size="icon-sm"
                             onClick={() => onPageChange(item)}
-                            className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                                item === currentPage
-                                    ? 'bg-[#06283A] text-white'
-                                    : 'bg-zinc-100/90 text-zinc-700 hover:bg-zinc-200/80'
-                            }`}
+                            aria-current={item === currentPage ? 'page' : undefined}
+                            className="text-[11px]"
                         >
                             {item}
-                        </button>
+                        </Button>
                     )
                 )}
 
-                <button
-                    type="button"
+                <Button
+                    variant="secondary"
+                    size="icon-sm"
                     onClick={() => onPageChange(currentPage + 1)}
                     disabled={currentPage === totalPages}
-                    className={navBtnClass}
                     aria-label="Halaman berikutnya"
+                    title="Halaman berikutnya"
                 >
                     <ChevronRight size={13} />
-                </button>
+                </Button>
 
-                <button
-                    type="button"
+                <Button
+                    variant="secondary"
+                    size="icon-sm"
                     onClick={() => onPageChange(totalPages)}
                     disabled={currentPage === totalPages}
-                    className={navBtnClass}
                     aria-label="Halaman terakhir"
+                    title="Halaman terakhir"
                 >
                     <ChevronsRight size={13} />
-                </button>
+                </Button>
             </div>
         </div>
     );

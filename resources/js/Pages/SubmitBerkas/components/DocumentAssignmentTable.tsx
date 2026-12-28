@@ -9,6 +9,7 @@ import {
     TableRow,
 } from '@/Components/ui/table';
 import { DataPagination } from '@/Components/ui/pagination';
+import { Button } from '@/Components/ui/button';
 import type { AssignmentSummary } from '../types/SubmitBerkas';
 
 interface DocumentAssignmentTableProps {
@@ -151,14 +152,16 @@ export function DocumentAssignmentTable({
                         className="w-full h-8 pl-8 pr-7 rounded-lg border border-zinc-200 bg-white text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 transition-colors"
                     />
                     {searchQuery && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="icon"
+                            size="icon-sm"
                             onClick={() => setSearchQuery('')}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                            className="absolute right-0.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
                             aria-label="Hapus pencarian"
+                            title="Hapus pencarian"
                         >
                             <X size={13} />
-                        </button>
+                        </Button>
                     )}
                 </div>
             </div>
@@ -248,17 +251,17 @@ export function DocumentAssignmentTable({
 
                                         {/* 5. Aksi: Panah kanan atas (Hanya aksi ini untuk membuka dokumen) */}
                                         <TableCell className="pr-4 text-right whitespace-nowrap">
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="icon"
+                                                size="icon-sm"
                                                 onClick={() =>
                                                     onOpenAssignment && onOpenAssignment(item)
                                                 }
                                                 title={actionTitle}
                                                 aria-label={`${actionTitle} ${item.assignment_no_ref}`}
-                                                className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-transparent text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 hover:border-zinc-200/80 transition-colors cursor-pointer"
                                             >
                                                 <ArrowUpRight size={15} strokeWidth={2} />
-                                            </button>
+                                            </Button>
                                         </TableCell>
                                     </TableRow>
                                 );

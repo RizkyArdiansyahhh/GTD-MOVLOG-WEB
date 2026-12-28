@@ -428,6 +428,7 @@ class VerifikasiBerkasController extends Controller
             'totals'                 => $data['totalQuantity'] ?? $data['quantity'] ?? null,
             'relatedDocumentNumbers' => $data['documentReference'] ?? $data['commercialInvoiceRef'] ?? null,
             'amountInsured'          => $data['insurance']['amountInsured'] ?? null,
+            'documentData'           => is_array($data) ? $data : null,
         ];
     }
 }

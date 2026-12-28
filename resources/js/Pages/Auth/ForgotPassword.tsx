@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import type { FormEventHandler } from 'react';
 import BlurText from './BlurText';
 import Toast from '@/Components/Toast';
+import { Button } from '@/Components/ui/button';
 
 /* ── Animation helpers (same language as Login) ──────────────────── */
 const fadeBlurUp = (delay: number) => ({
@@ -165,13 +166,15 @@ export default function ForgotPassword() {
                                 )}
                             </div>
 
-                            <button
+                            <Button
                                 type="submit"
-                                disabled={processing}
-                                className="w-full py-2.5 rounded-lg bg-foreground text-white text-sm font-semibold font-body hover:bg-foreground/90 transition-colors disabled:opacity-60 cursor-pointer"
+                                variant="primary"
+                                size="lg"
+                                loading={processing}
+                                className="w-full"
                             >
                                 {processing ? 'Sending…' : 'Send Reset Link'}
-                            </button>
+                            </Button>
 
                             <div className="text-center">
                                 <Link

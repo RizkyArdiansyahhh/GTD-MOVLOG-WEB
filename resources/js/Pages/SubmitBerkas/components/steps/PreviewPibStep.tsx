@@ -14,6 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import { useWizard } from '../../hooks/useWizard';
+import { Button } from '@/Components/ui/button';
 
 const cardStyle: React.CSSProperties = {
     background: '#fff',
@@ -141,14 +142,16 @@ function ConfirmSubmitModal({ open, onConfirm, onCancel, isSubmitting, warnings 
                     <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#06283A' }}>
                         Confirm Document Submission
                     </h3>
-                    <button
-                        type="button"
+                    <Button
+                        variant="icon"
+                        size="icon-sm"
                         onClick={onCancel}
                         disabled={isSubmitting}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' }}
+                        aria-label="Tutup"
+                        title="Tutup"
                     >
-                        <X size={20} />
-                    </button>
+                        <X size={18} />
+                    </Button>
                 </div>
 
                 <div style={{ padding: '18px 22px' }}>
@@ -180,43 +183,24 @@ function ConfirmSubmitModal({ open, onConfirm, onCancel, isSubmitting, warnings 
                 </div>
 
                 <div style={{ display: 'flex', gap: 10, padding: 22 }}>
-                    <button
-                        type="button"
+                    <Button
+                        variant="outline"
+                        size="lg"
                         onClick={onCancel}
                         disabled={isSubmitting}
-                        style={{
-                            flex: 1,
-                            padding: '10px 16px',
-                            borderRadius: 10,
-                            border: '1px solid #E2E8F0',
-                            background: '#fff',
-                            color: '#374151',
-                            fontSize: 13.5,
-                            fontWeight: 600,
-                            cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                        }}
+                        className="flex-1"
                     >
                         Batal
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        variant="primary"
+                        size="lg"
                         onClick={onConfirm}
-                        disabled={isSubmitting}
-                        style={{
-                            flex: 1,
-                            padding: '10px 16px',
-                            borderRadius: 10,
-                            border: 'none',
-                            background: 'linear-gradient(135deg, #06283A, #0A3D5C)',
-                            color: '#fff',
-                            fontSize: 13.5,
-                            fontWeight: 700,
-                            cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                            opacity: isSubmitting ? 0.7 : 1,
-                        }}
+                        loading={isSubmitting}
+                        className="flex-1"
                     >
                         {isSubmitting ? 'Mengirim...' : 'Ya, Submit'}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>
@@ -673,70 +657,32 @@ export function PreviewPibStep({ onFinished }: PreviewPibStepProps) {
             )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <button
-                    type="button"
-                    onClick={goBack}
-                    style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        padding: '11px 20px',
-                        borderRadius: 10,
-                        border: '1px solid #E2E8F0',
-                        background: '#fff',
-                        color: '#374151',
-                        fontSize: 14,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                    }}
-                >
+                <Button variant="outline" size="lg" onClick={goBack}>
                     <ChevronLeft size={16} />
                     Kembali
-                </button>
+                </Button>
 
                 {isReadOnly ? (
-                    <button
-                        type="button"
+                    <Button
+                        variant="primary"
+                        size="lg"
                         onClick={onFinished}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '11px 24px',
-                            borderRadius: 10,
-                            border: 'none',
-                            background: '#15803D',
-                            color: '#fff',
-                            fontSize: 14,
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                        }}
+                        className="bg-emerald-700 hover:bg-emerald-800"
                     >
-                        <CheckCircle2 size={17} />
+                        <CheckCircle2 size={16} />
                         Done Reviewing
-                    </button>
+                    </Button>
                 ) : (
-                    <button
-                        type="button"
+                    <Button
+                        variant="primary"
+                        size="lg"
                         onClick={handleSubmitClick}
-                        disabled={!allComplete || isSubmitting}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '11px 24px',
-                            borderRadius: 10,
-                            border: 'none',
-                            background: allComplete ? 'linear-gradient(135deg, #06283A, #0A3D5C)' : '#CBD5E1',
-                            color: '#fff',
-                            fontSize: 14,
-                            fontWeight: 700,
-                            cursor: allComplete && !isSubmitting ? 'pointer' : 'not-allowed',
-                        }}
+                        disabled={!allComplete}
+                        loading={isSubmitting}
                     >
-                        <CheckCircle2 size={17} />
+                        {!isSubmitting && <CheckCircle2 size={16} />}
                         {isSubmitting ? 'Submitting...' : 'Submit Documents'}
-                    </button>
+                    </Button>
                 )}
             </div>
 

@@ -39,21 +39,33 @@ export function useRealtimeUpdates(customCustomerId?: string) {
             channel.listen('.shipment.updated', (event: any) => {
                 console.log('[GTD Realtime] shipment.updated received:', event);
                 router.reload({
-                    only: ['recentShipments', 'stats', 'checkpointGroups', 'shipments', 'shipment', 'timeline', 'units'],
+                    only: [
+                        'recentShipments',
+                        'stats',
+                        'checkpointGroups',
+                        'shipments',
+                        'shipment',
+                        'timeline',
+                        'units',
+                        'cargo_progress',
+                        'operational_photos',
+                    ],
                 });
             });
 
             channel.listen('.checkpoint.progress', (event: any) => {
                 console.log('[GTD Realtime] checkpoint.progress received:', event);
                 router.reload({
-                    only: ['recentShipments', 'stats', 'checkpointGroups', 'shipments', 'shipment', 'timeline'],
-                });
-            });
-
-            channel.listen('.document.verified', (event: any) => {
-                console.log('[GTD Realtime] document.verified received:', event);
-                router.reload({
-                    only: ['recentShipments', 'documents', 'shipment'],
+                    only: [
+                        'recentShipments',
+                        'stats',
+                        'checkpointGroups',
+                        'shipments',
+                        'shipment',
+                        'timeline',
+                        'cargo_progress',
+                        'operational_photos',
+                    ],
                 });
             });
         } catch (error) {

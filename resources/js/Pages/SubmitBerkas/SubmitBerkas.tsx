@@ -4,6 +4,7 @@ import axios from 'axios';
 import { CheckCircle2, Lock } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
+import { Button } from '@/Components/ui/button';
 import { WizardProvider } from './context/WizardContext';
 import { useWizard } from './hooks/useWizard';
 import { WizardHeader } from './components/WizardHeader';
@@ -97,42 +98,22 @@ class StepErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundar
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button
-              type="button"
+            <Button
+              variant="outline"
               onClick={() => this.setState({ hasError: false, error: null })}
-              style={{
-                padding: '8px 16px',
-                borderRadius: 8,
-                border: '1px solid #E2E8F0',
-                background: '#FFF',
-                color: '#334155',
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
             >
               Coba Lagi
-            </button>
+            </Button>
             {this.props.onGoBack && (
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 onClick={() => {
                   this.setState({ hasError: false, error: null });
                   this.props.onGoBack!();
                 }}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: 8,
-                  border: 'none',
-                  background: '#06283A',
-                  color: '#FFF',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
               >
                 Kembali ke Step Sebelumnya
-              </button>
+              </Button>
             )}
           </div>
         </div>

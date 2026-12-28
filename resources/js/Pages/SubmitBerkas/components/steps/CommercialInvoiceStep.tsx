@@ -5,14 +5,39 @@ import { FormSection, FieldGroup, Field, FieldWithUnit } from '../FormSection';
 import { ChangedDataModal } from '../ChangedDataModal';
 import { PdfUploadCard } from '../PdfUploadCard';
 import { CargoDetailList } from '../CargoDetailList';
+import { GoodsQuantitiesTable } from '../GoodsQuantitiesTable';
+import { CargoCsvImportModal, type CargoCsvConfirmPayload } from '../CargoCsvImportModal';
 import { StepNavigation } from '../StepNavigation';
 import { useWizard } from '../../hooks/useWizard';
 import { MOCK_CI_DATA, MOCK_CI_BULK_DATA, MOCK_CI_PDF } from '../../constants/mockData';
-import type { CiCargoItem, CommercialInvoiceData, PdfFile, TermOfShipment } from '../../types/SubmitBerkas';
+import {
+  hydrateCiCargoItem,
+  mapRowsToCiItems,
+  sumNumericStrings,
+  syncCiLegacyMirrors,
+  WEBSITE_GOODS_UNITS,
+} from '../../utils/cargoCsvMapping';
+import type { CiCargoItem, CommercialInvoiceData, GoodsQuantityItem, PdfFile, TermOfShipment } from '../../types/SubmitBerkas';
 
 const CURRENCIES = ['USD', 'IDR', 'EUR', 'CNY', 'SGD'];
 const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
-const GOODS_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter'];
+const GOODS_UNITS = [...WEBSITE_GOODS_UNITS];
+
+function makeCiEntryId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `ci-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function hydrateCiData(source: CommercialInvoiceData): CommercialInvoiceData {
+  return {
+    ...source,
+    cargoDetail: Array.isArray(source.cargoDetail)
+      ? source.cargoDetail.map(hydrateCiCargoItem)
+      : [],
+  };
+}
 
 /** ID tipe dokumen untuk Commercial Invoice (CI) di database */
 const DOCUMENT_TYPE_ID_CI = "2";
@@ -59,14 +84,23 @@ function ChangeWarningAlert({ message }: { message: string }) {
 
 function createEmptyCargoItem(): CiCargoItem {
   return {
-    id: crypto.randomUUID(),
+    id: makeCiEntryId(),
     descriptionOfGoods: '',
     type: '',
     brand: '',
+    goodsQuantities: [
+      {
+        id: makeCiEntryId(),
+        measurementType: 'gross_weight',
+        measurementDescription: 'Gross Weight',
+        quantityOfGoods: '',
+        goodsUnitMeasurement: 'KGS',
+      },
+    ],
     quantityOfGoods: '',
-    goodsUnitMeasurement: 'Unit',
+    goodsUnitMeasurement: '',
     quantityOfPackage: '',
-    packageUnitMeasurement: 'Unit',
+    packageUnitMeasurement: '',
     priceOfGoods: '',
     currency: 'USD',
     hsCodePol: '',
@@ -102,8 +136,7 @@ function createEmptyData(): CommercialInvoiceData {
 }
 
 function sumCargoField(items: CiCargoItem[], key: 'quantityOfPackage' | 'quantityOfGoods' | 'priceOfGoods'): string {
-  const total = items.reduce((acc, item) => acc + (parseFloat(item[key]) || 0), 0);
-  return total === 0 ? '' : String(total);
+  return sumNumericStrings(items, (item) => item[key]);
 }
 
 export function CommercialInvoiceStep() {
@@ -113,7 +146,7 @@ export function CommercialInvoiceStep() {
   const savedData = wizardData.commercialInvoice?.data;
 
   const [data, setData] = useState<CommercialInvoiceData>(() => {
-    if (savedData) return savedData;
+    if (savedData) return hydrateCiData(savedData);
     return createEmptyData();
   });
 
@@ -123,6 +156,16 @@ export function CommercialInvoiceStep() {
   const [isSaving, setIsSaving] = useState(false);
   const [showChangedModal, setShowChangedModal] = useState(false);
   const [changedSections, setChangedSections] = useState<string[]>([]);
+  const [showCsvModal, setShowCsvModal] = useState(false);
+
+  const handleCsvConfirm = ({ rows, mode, defaultPackageUnit }: CargoCsvConfirmPayload) => {
+    const imported = mapRowsToCiItems(rows, defaultPackageUnit);
+    if (imported.length === 0) return;
+    setData((prev) => ({
+      ...prev,
+      cargoDetail: mode === 'append' ? [...prev.cargoDetail, ...imported] : imported,
+    }));
+  };
 
   const update = <K extends keyof CommercialInvoiceData>(key: K, value: CommercialInvoiceData[K]) => {
     if (isReadOnly) return;
@@ -285,7 +328,7 @@ export function CommercialInvoiceStep() {
           <button
             type="button"
             onClick={() => {
-              setData(MOCK_CI_DATA);
+              setData(hydrateCiData(MOCK_CI_DATA));
               setPdf(MOCK_CI_PDF);
             }}
             style={{
@@ -308,7 +351,7 @@ export function CommercialInvoiceStep() {
           <button
             type="button"
             onClick={() => {
-              setData(MOCK_CI_BULK_DATA);
+              setData(hydrateCiData(MOCK_CI_BULK_DATA));
               setPdf(MOCK_CI_PDF);
             }}
             style={{
@@ -555,8 +598,23 @@ export function CommercialInvoiceStep() {
           readOnly={isReadOnly}
           onChange={(items) => update('cargoDetail', items)}
           createEmptyItem={createEmptyCargoItem}
+          onImportCsv={() => setShowCsvModal(true)}
           renderItem={(item, index, updateItem) => {
             const bolCargo = bolData?.cargoDetail?.[index];
+            const measurements = item.goodsQuantities ?? [];
+
+            const setMeasurements = (nextList: GoodsQuantityItem[]) => {
+              const synced = syncCiLegacyMirrors({
+                ...item,
+                goodsQuantities: nextList,
+              });
+              updateItem({
+                goodsQuantities: synced.goodsQuantities,
+                quantityOfGoods: synced.quantityOfGoods,
+                goodsUnitMeasurement: synced.goodsUnitMeasurement,
+              });
+            };
+
             return (
               <>
                 <FieldGroup>
@@ -572,32 +630,6 @@ export function CommercialInvoiceStep() {
                 </FieldGroup>
 
                 <FieldGroup>
-                  <Field
-                    label="Quantity of Goods"
-                    value={item.quantityOfGoods}
-                    readOnly={isReadOnly}
-                    onChange={(v) => updateItem({ quantityOfGoods: v })}
-                    numeric
-                  />
-                  <div style={{ flex: 1, minWidth: 200 }}>
-                    <label style={fieldLabelStyle}>Goods Unit Measurement</label>
-                    <select
-                      value={item.goodsUnitMeasurement}
-                      disabled={isReadOnly}
-                      onChange={(e) => updateItem({ goodsUnitMeasurement: e.target.value })}
-                      style={{
-                        ...currencySelectStyle,
-                        background: isReadOnly ? '#F8FAFB' : '#fff',
-                        color: isReadOnly ? '#4B5563' : '#06283A',
-                        cursor: isReadOnly ? 'default' : 'pointer',
-                      }}
-                    >
-                      <option value="">Select Unit</option>
-                      {GOODS_UNITS.map((u) => (
-                        <option key={u} value={u}>{u}</option>
-                      ))}
-                    </select>
-                  </div>
                   <Field
                     label="Quantity of Package"
                     value={item.quantityOfPackage}
@@ -667,6 +699,12 @@ export function CommercialInvoiceStep() {
                   <Field label="HS Code POD" value={item.hsCodePod} readOnly={isReadOnly} onChange={(v) => updateItem({ hsCodePod: v })} />
                 </FieldGroup>
 
+                <GoodsQuantitiesTable
+                  entries={measurements}
+                  readOnly={isReadOnly}
+                  onChange={setMeasurements}
+                />
+
                 {!isReadOnly && changeWarnings[`cargoChanged_${index}`] && (
                   <ChangeWarningAlert message={changeWarnings[`cargoChanged_${index}`]} />
                 )}
@@ -719,6 +757,19 @@ export function CommercialInvoiceStep() {
           readOnly={isReadOnly}
         />
       </div>
+
+      <CargoCsvImportModal
+        open={showCsvModal}
+        docType="commercialInvoice"
+        existingItemCount={data.cargoDetail.length}
+        siblingRefs={
+          bolData?.cargoDetail?.length
+            ? [{ label: 'Bill of Lading', count: bolData.cargoDetail.length }]
+            : []
+        }
+        onClose={() => setShowCsvModal(false)}
+        onConfirm={handleCsvConfirm}
+      />
     </>
   );
 }

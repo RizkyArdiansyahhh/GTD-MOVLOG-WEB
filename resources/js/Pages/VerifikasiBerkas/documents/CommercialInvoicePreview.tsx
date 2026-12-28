@@ -1,259 +1,283 @@
-import type { VerificationDocument } from '../types';
 import { Receipt } from 'lucide-react';
+import type { VerificationDocument } from '../types';
+import {
+    PreviewHeader,
+    PreviewSection,
+    FieldItem,
+    PartyFields,
+    TransportSection,
+    TotalSummaryGrid,
+    GoodsQuantitiesReadOnlyTable,
+    LegacyFieldsSection,
+    getDocumentData,
+    normalizeParty,
+    hasStructuredShape,
+    isPresent,
+    formatExactValue,
+    formatWithUnit,
+    formatCurrencyValue,
+    collectExtraEntries,
+    type GoodsQuantityRow,
+} from './shared';
 
 interface CommercialInvoicePreviewProps {
     document: VerificationDocument;
 }
 
+const HANDLED_KEYS = new Set([
+    'documentDetail',
+    'shipper',
+    'consignee',
+    'transportDetail',
+    'cargoDetail',
+    'totalQuantity',
+    'quantity',
+]);
+
 export default function CommercialInvoicePreview({ document }: CommercialInvoicePreviewProps) {
-    const shipper = document.shipper || {
-        name: 'SHANGHAI LOGISTICS GLOBAL CO., LTD.',
-        address: 'No. 888 Century Avenue, Pudong New Area, Shanghai, China',
-        taxId: '91310000MA1FL4598X',
-    };
+    const data = getDocumentData(document);
+    const structured = hasStructuredShape(data);
 
-    const consignee = document.consignee || {
-        name: 'PT GLOBAL TRANS DJAYA',
-        address: 'Jl. Boulevard Barat Raya No. 12, Kelapa Gading, Jakarta Utara',
-        taxId: '01.234.567.8-012.000',
-    };
+    const docDetail = data.documentDetail ?? {};
+    const docNumber = docDetail.number ?? data.document_number ?? document.documentNumber;
+    const docDate = docDetail.date ?? '';
+    const termOfShipment = docDetail.termOfShipment ?? '';
+    const isFob = String(termOfShipment).toUpperCase() === 'FOB';
 
-    const transport = document.transportDetail || {
-        portOfLoading: 'Port of Shanghai, China (CNSHA)',
-        portOfDischarge: 'Tanjung Priok, Jakarta (IDTPP)',
-        shipName: 'MV OCEAN STAR',
-        voyage: 'VOY-2026-088E',
-    };
+    const shipper = normalizeParty(data.shipper);
+    const consignee = normalizeParty(data.consignee);
+    const transport = data.transportDetail ?? null;
 
-    const cargoList = document.cargoDetails && document.cargoDetails.length > 0
-        ? document.cargoDetails
-        : [
-            {
-                description: 'Industrial Automation PLC Control Module',
-                quantityGoods: 120,
-                goodsUnit: 'PCS',
-                quantityPackage: 24,
-                packageUnit: 'CTNS',
-                currency: 'USD ($)',
-                price: 450,
-                type: 'Electronic Equipment',
-                brand: 'SIEMENS',
-                hsCodePOL: '8537.10.99',
-                hsCodePOD: '8537.10.99',
-            },
-        ];
-
-    const termOfShipment = document.termOfShipment || 'FOB';
-    const totals = document.totals || {
-        totalPackages: '39 Packages',
-        totalGoods: '180 Items',
-        totalPrice: 'USD 103,200.00',
-    };
+    const cargoList = Array.isArray(data.cargoDetail) ? data.cargoDetail : [];
+    const totalQuantity = data.totalQuantity ?? data.quantity ?? null;
+    const extraEntries = collectExtraEntries(data, structured ? HANDLED_KEYS : new Set());
 
     return (
-        <div className="relative bg-white p-6 sm:p-7 rounded-lg border border-gray-200 shadow-sm text-gray-800 text-[11px] font-sans">
-            {/* Watermark Stamp */}
-            {document.status === 'Approved' && (
-                <div className="absolute right-6 top-24 pointer-events-none transform rotate-[-12deg] opacity-25 border-4 border-emerald-600 rounded-xl px-4 py-2 text-center text-emerald-700 font-extrabold tracking-widest text-base uppercase">
-                    VERIFIED / APPROVED
-                </div>
-            )}
-            {document.status === 'Rejected' && (
-                <div className="absolute right-6 top-24 pointer-events-none transform rotate-[-12deg] opacity-25 border-4 border-red-600 rounded-xl px-4 py-2 text-center text-red-700 font-extrabold tracking-widest text-base uppercase">
-                    REJECTED
-                </div>
-            )}
-            {document.status === 'Pending' && (
-                <div className="absolute right-6 top-24 pointer-events-none transform rotate-[-12deg] opacity-20 border-4 border-amber-500 rounded-xl px-4 py-2 text-center text-amber-600 font-extrabold tracking-widest text-base uppercase">
-                    PENDING VERIFICATION
-                </div>
-            )}
+        <div className="space-y-4 text-slate-800 font-sans">
+            <PreviewHeader
+                icon={<Receipt size={16} />}
+                title="Commercial Invoice"
+                documentNumber={docNumber}
+                date={docDate}
+            />
 
-            {/* Header section */}
-            <div className="flex items-start justify-between border-b-2 border-[#06283A] pb-3 mb-4">
-                <div className="flex items-center gap-2.5">
-                    <div className="flex items-center justify-center rounded-lg bg-[#06283A] text-[#F5B800] w-9 h-9">
-                        <Receipt size={20} />
-                    </div>
-                    <div>
-                        <h2 className="text-sm font-bold text-[#06283A] tracking-tight">
-                            GTD LOGISTICS OS
-                        </h2>
-                        <p className="text-[9px] text-gray-500 uppercase tracking-wide">
-                            Commercial Trade Invoice
-                        </p>
-                    </div>
-                </div>
-                <div className="text-right">
-                    <span className="text-[10px] uppercase font-bold text-[#06283A] block">
-                        COMMERCIAL INVOICE
-                    </span>
-                    <span className="text-xs font-mono font-bold text-gray-900">
-                        {document.documentNumber}
-                    </span>
-                </div>
-            </div>
+            {!structured ? (
+                <LegacyFieldsSection
+                    note="Legacy document format. Showing all recorded fields from submitted data."
+                    entries={extraEntries}
+                />
+            ) : (
+                <>
+                    <PreviewSection title="Document Detail">
+                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
+                            <FieldItem label="Number" value={docDetail.number ?? data.document_number} mono />
+                            <FieldItem label="Date" value={docDetail.date} />
+                            <FieldItem
+                                label="Shipment Contract Number"
+                                value={docDetail.shipmentContractNumber}
+                                mono
+                            />
+                            <FieldItem label="Term of Shipment" value={termOfShipment} />
+                            {(isFob || isPresent(docDetail.oceanFreight)) && (
+                                <FieldItem
+                                    label="Ocean Freight"
+                                    value={
+                                        isPresent(docDetail.oceanFreight)
+                                            ? formatCurrencyValue(
+                                                  docDetail.oceanFreight,
+                                                  docDetail.oceanFreightCurrency,
+                                              )
+                                            : null
+                                    }
+                                    mono
+                                />
+                            )}
+                            {(isFob || isPresent(docDetail.insurance)) && (
+                                <FieldItem
+                                    label="Insurance"
+                                    value={
+                                        isPresent(docDetail.insurance)
+                                            ? formatCurrencyValue(
+                                                  docDetail.insurance,
+                                                  docDetail.insuranceCurrency,
+                                              )
+                                            : null
+                                    }
+                                    mono
+                                />
+                            )}
+                        </dl>
+                    </PreviewSection>
 
-            {/* 1. Document Detail */}
-            <div className="mb-4 bg-gray-50 p-2.5 rounded border border-gray-200 text-[10px]">
-                <h4 className="font-bold text-[#06283A] uppercase tracking-wide border-b pb-1 mb-1.5 text-[10px]">
-                    1. Document Detail
-                </h4>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                    <div>
-                        <span className="text-gray-500 block">a. Number:</span>
-                        <strong className="font-mono text-gray-900">{document.documentNumber}</strong>
+                    <div className="grid grid-cols-1 gap-4">
+                        <PreviewSection title="Shipper">
+                            <PartyFields party={shipper} />
+                        </PreviewSection>
+
+                        <PreviewSection title="Consignee">
+                            <PartyFields party={consignee} />
+                        </PreviewSection>
                     </div>
-                    <div>
-                        <span className="text-gray-500 block">b. Date:</span>
-                        <strong className="text-gray-900">{document.uploadDate.split(' ')[0]}</strong>
-                    </div>
-                    <div>
-                        <span className="text-gray-500 block">c. Shipment Contract Number:</span>
-                        <strong className="font-mono text-gray-900">{document.contractNumber || 'CTR-GTD-2026-004'}</strong>
-                    </div>
-                    <div>
-                        <span className="text-gray-500 block">d. Term of Shipment:</span>
-                        <span className="inline-block bg-[#06283A] text-white px-2 py-0.5 rounded text-[9px] font-bold">
-                            {termOfShipment}
-                        </span>
-                        {termOfShipment === 'FOB' && (
-                            <div className="text-[9px] text-gray-600 mt-1">
-                                <div>1. Ocean Freight: <span className="font-mono font-semibold">{document.oceanFreight || 'USD 2,450.00'}</span></div>
-                                <div>2. Insurance: <span className="font-mono font-semibold">{document.insuranceFee || 'USD 350.00'}</span></div>
+
+                    <TransportSection transport={transport} />
+
+                    <PreviewSection
+                        title="Cargo Detail"
+                        badge={
+                            <span className="text-[11px] font-mono text-slate-500">
+                                {cargoList.length} item{cargoList.length === 1 ? '' : 's'}
+                            </span>
+                        }
+                    >
+                        {cargoList.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic">No cargo items recorded.</p>
+                        ) : (
+                            <div className="space-y-3">
+                                {cargoList.map((item: any, idx: number) => {
+                                    const hsPol = item?.hsCodePol ?? item?.hsCodePOL;
+                                    const hsPod = item?.hsCodePod ?? item?.hsCodePOD;
+                                    const qtyGoods = item?.quantityOfGoods ?? item?.quantityGoods;
+                                    const unitGoods = item?.goodsUnitMeasurement ?? item?.goodsUnit;
+                                    const qtyPkg = item?.quantityOfPackage ?? item?.quantityPackage;
+                                    const unitPkg = item?.packageUnitMeasurement ?? item?.packageUnit;
+                                    const priceVal = item?.priceOfGoods ?? item?.price;
+                                    const goodsQuantities = Array.isArray(item?.goodsQuantities)
+                                        ? (item.goodsQuantities as GoodsQuantityRow[])
+                                        : [];
+
+                                    return (
+                                        <div
+                                            key={item?.id || idx}
+                                            className="rounded-lg border border-slate-200 bg-slate-50/40 p-3"
+                                        >
+                                            <div className="flex items-start justify-between gap-2 mb-2 pb-2 border-b border-slate-200/80">
+                                                <div className="min-w-0">
+                                                    <span className="text-[10px] font-mono text-slate-400 mr-1.5">
+                                                        #{idx + 1}
+                                                    </span>
+                                                    <span className="text-xs font-semibold text-[#06283A] break-words">
+                                                        {isPresent(item?.descriptionOfGoods)
+                                                            ? String(item.descriptionOfGoods)
+                                                            : isPresent(item?.description)
+                                                              ? String(item.description)
+                                                              : '—'}
+                                                    </span>
+                                                </div>
+                                                {isPresent(qtyPkg) && (
+                                                    <span className="text-[11px] font-mono font-medium text-slate-700 bg-white border border-slate-200 rounded px-2 py-0.5 shrink-0">
+                                                        {formatWithUnit(qtyPkg, unitPkg)}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
+                                                <FieldItem label="Type" value={item?.type} />
+                                                <FieldItem label="Brand" value={item?.brand} />
+                                                <FieldItem
+                                                    label="Quantity of Package"
+                                                    value={
+                                                        isPresent(qtyPkg)
+                                                            ? formatWithUnit(qtyPkg, unitPkg)
+                                                            : null
+                                                    }
+                                                    mono
+                                                />
+                                                <FieldItem
+                                                    label="Price of Goods"
+                                                    value={
+                                                        isPresent(priceVal)
+                                                            ? formatCurrencyValue(
+                                                                  priceVal,
+                                                                  item?.currency,
+                                                              )
+                                                            : null
+                                                    }
+                                                    mono
+                                                />
+                                                <FieldItem
+                                                    label="HS Code POL"
+                                                    value={hsPol}
+                                                    mono
+                                                />
+                                                <FieldItem
+                                                    label="HS Code POD"
+                                                    value={hsPod}
+                                                    mono
+                                                />
+                                                {goodsQuantities.length === 0 && (
+                                                    <FieldItem
+                                                        label="Quantity of Goods"
+                                                        value={
+                                                            isPresent(qtyGoods)
+                                                                ? formatWithUnit(qtyGoods, unitGoods)
+                                                                : null
+                                                        }
+                                                        mono
+                                                    />
+                                                )}
+                                            </dl>
+
+                                            {goodsQuantities.length > 0 && (
+                                                <GoodsQuantitiesReadOnlyTable
+                                                    entries={goodsQuantities}
+                                                />
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         )}
-                    </div>
-                </div>
-            </div>
+                    </PreviewSection>
 
-            {/* Shipper & Consignee */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-                {/* 2. Shipper */}
-                <div className="border border-gray-200 rounded p-2.5 bg-white">
-                    <h4 className="font-bold text-[#06283A] uppercase tracking-wide border-b pb-1 mb-1.5 text-[10px]">
-                        2. Shipper
-                    </h4>
-                    <p className="font-semibold text-gray-900">{shipper.name}</p>
-                    <p className="text-gray-600 leading-snug mt-0.5">{shipper.address}</p>
-                    <p className="mt-1 font-mono text-[10px] text-gray-700">
-                        <span className="text-gray-500 font-sans">Tax ID:</span> {shipper.taxId}
-                    </p>
-                </div>
+                    <PreviewSection title="Total Quantity">
+                        {totalQuantity ? (
+                            <TotalSummaryGrid
+                                items={[
+                                    {
+                                        label: 'Total of Packages',
+                                        value: formatWithUnit(
+                                            totalQuantity.totalPackages,
+                                            totalQuantity.totalPackagesUnit,
+                                        ),
+                                    },
+                                    {
+                                        label: 'Total of Goods',
+                                        value: formatWithUnit(
+                                            totalQuantity.totalGoods,
+                                            totalQuantity.totalGoodsUnit,
+                                        ),
+                                    },
+                                    {
+                                        label: 'Total Price',
+                                        value: isPresent(totalQuantity.totalPrice)
+                                            ? formatCurrencyValue(
+                                                  totalQuantity.totalPrice,
+                                                  totalQuantity.totalPriceCurrency,
+                                              )
+                                            : formatExactValue(null),
+                                        highlight: isPresent(totalQuantity.totalPrice),
+                                    },
+                                ]}
+                            />
+                        ) : (
+                            <p className="text-xs text-slate-400 italic">No totals recorded.</p>
+                        )}
+                    </PreviewSection>
 
-                {/* 3. Consignee */}
-                <div className="border border-gray-200 rounded p-2.5 bg-white">
-                    <h4 className="font-bold text-[#06283A] uppercase tracking-wide border-b pb-1 mb-1.5 text-[10px]">
-                        3. Consignee
-                    </h4>
-                    <p className="font-semibold text-gray-900">{consignee.name}</p>
-                    <p className="text-gray-600 leading-snug mt-0.5">{consignee.address}</p>
-                    <p className="mt-1 font-mono text-[10px] text-gray-700">
-                        <span className="text-gray-500 font-sans">Tax ID:</span> {consignee.taxId}
-                    </p>
-                </div>
-            </div>
+                    {extraEntries.length > 0 && (
+                        <LegacyFieldsSection
+                            title="Additional Recorded Fields"
+                            entries={extraEntries}
+                        />
+                    )}
+                </>
+            )}
 
-            {/* 4. Transport Detail */}
-            <div className="border border-gray-200 rounded p-2.5 bg-gray-50 mb-4">
-                <h4 className="font-bold text-[#06283A] uppercase tracking-wide border-b pb-1 mb-2 text-[10px]">
-                    4. Transport Detail
-                </h4>
-                <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <div>
-                        <span className="text-gray-500 block">a. Port of Loading:</span>
-                        <strong className="text-gray-900">{transport.portOfLoading}</strong>
-                    </div>
-                    <div>
-                        <span className="text-gray-500 block">b. Port of Discharge:</span>
-                        <strong className="text-gray-900">{transport.portOfDischarge}</strong>
-                    </div>
-                    <div>
-                        <span className="text-gray-500 block">c. Ship Name:</span>
-                        <strong className="text-gray-900">{transport.shipName}</strong>
-                    </div>
-                    <div>
-                        <span className="text-gray-500 block">d. Voyage:</span>
-                        <strong className="text-gray-900 font-mono">{transport.voyage}</strong>
-                    </div>
+            {!structured && extraEntries.length === 0 && (
+                <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                    No structured data available for this document.
                 </div>
-            </div>
-
-            {/* 5. Cargo Detail (List) */}
-            <div className="mb-4">
-                <div className="flex items-center justify-between mb-1">
-                    <h4 className="font-bold text-[#06283A] uppercase tracking-wide text-[10px]">
-                        5. Cargo Detail (List)
-                    </h4>
-                    <span className="text-[9px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-medium border border-amber-200">
-                        Currency: {cargoList[0]?.currency || 'USD ($)'}
-                    </span>
-                </div>
-                <div className="overflow-x-auto border border-gray-200 rounded">
-                    <table className="w-full text-left border-collapse text-[9.5px]">
-                        <thead>
-                            <tr className="bg-[#06283A] text-white font-semibold whitespace-nowrap">
-                                <th className="py-1.5 px-2">Desc Goods</th>
-                                <th className="py-1.5 px-2 text-center">Qty Goods</th>
-                                <th className="py-1.5 px-2 text-center">Goods Unit</th>
-                                <th className="py-1.5 px-2 text-center">Qty Pkg</th>
-                                <th className="py-1.5 px-2 text-center">Pkg Unit</th>
-                                <th className="py-1.5 px-2 text-right">Unit Price</th>
-                                <th className="py-1.5 px-2">Type / Brand</th>
-                                <th className="py-1.5 px-2 text-right">HS POL / POD</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-200">
-                            {cargoList.map((item, idx) => (
-                                <tr key={idx} className="bg-white">
-                                    <td className="py-1.5 px-2 font-medium text-gray-900">{item.description}</td>
-                                    <td className="py-1.5 px-2 text-center font-mono">{item.quantityGoods || '-'}</td>
-                                    <td className="py-1.5 px-2 text-center text-gray-600">{item.goodsUnit || '-'}</td>
-                                    <td className="py-1.5 px-2 text-center font-mono">{item.quantityPackage || '-'}</td>
-                                    <td className="py-1.5 px-2 text-center text-gray-600">{item.packageUnit || '-'}</td>
-                                    <td className="py-1.5 px-2 text-right font-mono font-semibold text-gray-900">
-                                        {item.price ? `${item.currency?.split(' ')[0] || '$'} ${item.price.toLocaleString()}` : '-'}
-                                    </td>
-                                    <td className="py-1.5 px-2 text-gray-700">
-                                        {item.type} {item.brand ? `(${item.brand})` : ''}
-                                    </td>
-                                    <td className="py-1.5 px-2 text-right font-mono text-[9px] text-gray-600">
-                                        POL: {item.hsCodePOL || '-'}<br />
-                                        POD: {item.hsCodePOD || '-'}
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            {/* 6. Total Quantity */}
-            <div className="border border-gray-200 rounded p-2.5 bg-gray-50 mb-4">
-                <h4 className="font-bold text-[#06283A] uppercase tracking-wide border-b border-gray-200 pb-1 mb-2 text-[10px]">
-                    6. Total Quantity & Grand Total
-                </h4>
-                <div className="grid grid-cols-3 gap-2 text-[10px] text-center">
-                    <div className="bg-white p-1.5 rounded border border-gray-200">
-                        <span className="text-gray-500 block text-[9px]">a. Total of Packages</span>
-                        <strong className="text-gray-900 font-mono">{totals.totalPackages || '-'}</strong>
-                    </div>
-                    <div className="bg-white p-1.5 rounded border border-gray-200">
-                        <span className="text-gray-500 block text-[9px]">b. Total of Goods</span>
-                        <strong className="text-gray-900 font-mono">{totals.totalGoods || '-'}</strong>
-                    </div>
-                    <div className="bg-[#06283A] text-white p-1.5 rounded border border-[#06283A]">
-                        <span className="text-amber-400 block text-[9px] font-semibold">c. Total Price / Amount</span>
-                        <strong className="text-[#F5B800] font-mono text-xs">{totals.totalPrice || '-'}</strong>
-                    </div>
-                </div>
-            </div>
-
-            {/* Footers */}
-            <div className="pt-3 border-t border-gray-200 flex items-center justify-between text-[9px] text-gray-500">
-                <span>GTD Logistics OS — Verified Commercial Invoice</span>
-                <span>Page 1 of 1</span>
-            </div>
+            )}
         </div>
     );
 }

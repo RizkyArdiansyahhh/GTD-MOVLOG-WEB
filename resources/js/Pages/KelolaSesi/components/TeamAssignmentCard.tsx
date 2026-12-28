@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { router } from '@inertiajs/react';
+import { Button } from '@/Components/ui/button';
 import type { SessionStage, FieldWorker } from '../types';
 import { STAGE_LABELS } from '../types';
 import WorkerMultiSelect from './WorkerMultiSelect';
@@ -151,13 +152,14 @@ export default function TeamAssignmentCard({
                                             Terkunci
                                         </span>
                                     ) : canCopyPrev ? (
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
                                             onClick={() => handleCopyFromPrevious(index)}
-                                            className="text-[11px] font-medium text-slate-400 hover:text-[#06283A] transition-colors cursor-pointer"
+                                            className="h-6 px-2 text-[11px] font-medium text-slate-500"
                                         >
                                             Salin tahap {index}
-                                        </button>
+                                        </Button>
                                     ) : null}
                                 </div>
 
@@ -184,21 +186,20 @@ export default function TeamAssignmentCard({
                         </span>
                     </div>
 
-                    <button
+                    <Button
                         type="submit"
-                        disabled={isSaving || !isAllAssigned}
-                        className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold transition-all ${
-                            isAllAssigned && !isSaving
-                                ? 'bg-[#06283A] hover:bg-slate-800 text-white cursor-pointer active:scale-[0.99]'
-                                : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
-                        }`}
+                        variant="primary"
+                        size="lg"
+                        loading={isSaving}
+                        disabled={!isAllAssigned}
+                        className="w-full h-10 text-xs"
                     >
                         {isSaving
                             ? 'Menyimpan Penugasan...'
                             : !isAllAssigned
                             ? `Lengkapi PIC (${unassignedStages.length} Tahap)`
                             : 'Simpan Penugasan PIC'}
-                    </button>
+                    </Button>
                 </div>
             </form>
         </div>

@@ -1,4 +1,7 @@
 import React from 'react';
+import { Download } from 'lucide-react';
+import { Button, buttonVariants } from '@/Components/ui/button';
+import { cn } from '@/lib/utils';
 import type { DownloadHistoryItem, ExportFormat } from '../types/laporan';
 
 /* ─── Badge helpers ─────────────────────────────────────── */
@@ -70,25 +73,9 @@ const HistoryRow: React.FC<RowProps> = ({ item }) => {
                 {item.status === 'ready' && item.downloadUrl ? (
                     <a
                         href={item.downloadUrl}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            padding: '5px 12px',
-                            borderRadius: 7,
-                            border: '1px solid #E2E8F0',
-                            background: hovered ? '#FFF8EC' : '#fff',
-                            color: '#06283A',
-                            fontSize: 12,
-                            fontWeight: 500,
-                            textDecoration: 'none',
-                            cursor: 'pointer',
-                            transition: 'background 0.12s',
-                        }}
+                        className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'no-underline')}
                     >
-                        <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 4v11" />
-                        </svg>
+                        <Download />
                         Download
                     </a>
                 ) : (
@@ -142,24 +129,15 @@ export const DownloadHistoryTable: React.FC<DownloadHistoryTableProps> = ({
                         Report Download History
                     </span>
                 </div>
-                <button
-                    type="button"
+                <Button
+                    variant="outline"
+                    size="sm"
                     onClick={onToggleShowAll}
                     disabled={isLoading}
-                    style={{
-                        padding: '6px 14px',
-                        border: '1px solid #E2E8F0',
-                        borderRadius: 8,
-                        background: '#fff',
-                        color: '#B7791F',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: isLoading ? 'wait' : 'pointer',
-                        opacity: isLoading ? 0.6 : 1,
-                    }}
+                    className="text-[#B7791F] hover:text-[#975A16]"
                 >
                     {showAll ? 'Show Latest' : 'View All'}
-                </button>
+                </Button>
             </div>
 
             {/* Table */}

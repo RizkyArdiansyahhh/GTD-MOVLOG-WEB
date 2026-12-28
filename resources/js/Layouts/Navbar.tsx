@@ -17,6 +17,7 @@ import {
     MapPin,
 } from 'lucide-react';
 import type { PageProps, CustomerNotificationItem } from '@/types';
+import { Button } from '@/Components/ui/button';
 import GlobalSearchBar from '@/Components/GlobalSearch/GlobalSearchBar';
 
 interface NavbarProps {
@@ -152,14 +153,16 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
         <header className="sticky top-0 z-30 h-16 w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between">
             {/* -- Left Section: Mobile Toggle & Dynamic Greeting -- */}
             <div className="flex items-center gap-3 min-w-0">
-                <button
-                    type="button"
+                <Button
+                    variant="outline"
+                    size="icon"
                     onClick={onToggleSidebar}
-                    className="flex lg:hidden items-center justify-center w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-100 transition-colors"
+                    className="flex lg:hidden h-9 w-9 rounded-xl border-slate-200 text-slate-700"
                     aria-label="Toggle Navigation Menu"
+                    title="Menu"
                 >
-                    <Menu size={20} className="text-slate-700" />
-                </button>
+                    <Menu />
+                </Button>
 
                 <div className="flex flex-col min-w-0">
                     <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
@@ -223,14 +226,15 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                                 </div>
 
                                 {unreadCount > 0 && (
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
                                         onClick={handleMarkAllAsRead}
-                                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 flex items-center gap-1 hover:underline cursor-pointer transition-colors"
+                                        className="h-6 px-2 text-[11px] font-semibold text-slate-500 hover:text-slate-900"
                                     >
-                                        <CheckCheck size={13} strokeWidth={2} />
+                                        <CheckCheck strokeWidth={2} />
                                         <span>Mark all as read</span>
-                                    </button>
+                                    </Button>
                                 )}
                             </div>
 
