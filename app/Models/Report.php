@@ -19,7 +19,9 @@ class Report extends Model
         'movement_id',
         'report_template_id',
         'status',
+        'action_statuses',
         'event_at',
+        'delivery_note_date',
         'report_type',
         'moved_quantity',
         'description',
@@ -44,7 +46,9 @@ class Report extends Model
     {
         return [
             'status' => ReportStatus::class,
+            'action_statuses' => 'array',
             'event_at' => 'datetime',
+            'delivery_note_date' => 'date:Y-m-d',
 
             'moved_quantity' => 'decimal:2',
 

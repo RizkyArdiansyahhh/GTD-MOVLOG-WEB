@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Head, Link, router, usePage } from "@inertiajs/react";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { Button, buttonVariants } from "@/Components/ui/button";
 import { cn } from "@/lib/utils";
 import DashboardLayout from "@/Layouts/DashboardLayout";
@@ -422,10 +422,7 @@ export default function KelolaSesiShow({
   const isSessionDelivered =
     session?.status === "delivered" || session?.status === "selesai";
 
-  // Inline row editing state (Multi-PIC: index 0 = PIC Utama, sisanya = Pendamping)
-  const [editingStageId, setEditingStageId] = useState<string | null>(null);
-  const [draftWorkerIds, setDraftWorkerIds] = useState<string[]>([]);
-  const [applyToRemaining, setApplyToRemaining] = useState(false);
+  // Batch PIC editing state (Multi-PIC: index 0 = PIC Utama, sisanya = Pendamping)
   const [isBatchEditing, setIsBatchEditing] = useState(false);
   const [batchDrafts, setBatchDrafts] = useState<Record<string, string[]>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -433,13 +430,18 @@ export default function KelolaSesiShow({
     {},
   );
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [showAllUnitsModal, setShowAllUnitsModal] = useState(false);
+  const [unitSearch, setUnitSearch] = useState("");
+  const [unitPage, setUnitPage] = useState(1);
 
   useEffect(() => {
-    setEditingStageId(null);
     setIsBatchEditing(false);
     setBatchDrafts({});
     setPicOverrides({});
     setSavedMessage(null);
+    setShowAllUnitsModal(false);
+    setUnitSearch("");
+    setUnitPage(1);
   }, [session?.id]);
 
   useAutoRefresh({
@@ -449,7 +451,6 @@ export default function KelolaSesiShow({
       Boolean(session) &&
       !isMockSession &&
       !isSessionDelivered &&
-      !editingStageId &&
       !isBatchEditing,
   });
 
@@ -489,14 +490,42 @@ export default function KelolaSesiShow({
     );
   }
 
-  const unitSummary =
-    session.units && session.units.length > 0
-      ? session.units
-          .map(
-            (u) => `${u.unit_name}${u.quantity > 1 ? ` ×${u.quantity}` : ""}`,
-          )
-          .join(", ")
-      : session.cargoName || session.unitName || "—";
+  const allUnits = session.units ?? [];
+  const unitSummary = (() => {
+    if (allUnits.length === 0) {
+      return session.cargoName || session.unitName || "—";
+    }
+    if (allUnits.length <= 3) {
+      return allUnits
+        .map((u) => `${u.unit_name}${u.quantity > 1 ? ` ×${u.quantity}` : ""}`)
+        .join(", ");
+    }
+    const preview = allUnits
+      .slice(0, 2)
+      .map((u) => `${u.unit_name}${u.quantity > 1 ? ` ×${u.quantity}` : ""}`)
+      .join(", ");
+    return `${preview} (+${allUnits.length - 2} item lainnya)`;
+  })();
+
+  const UNIT_PAGE_SIZE = 25;
+  const filteredUnits = unitSearch.trim()
+    ? allUnits.filter((u) => {
+        const q = unitSearch.trim().toLowerCase();
+        return (
+          u.unit_name.toLowerCase().includes(q) ||
+          (u.notes || "").toLowerCase().includes(q)
+        );
+      })
+    : allUnits;
+  const totalUnitPages = Math.max(
+    1,
+    Math.ceil(filteredUnits.length / UNIT_PAGE_SIZE),
+  );
+  const safeUnitPage = Math.min(unitPage, totalUnitPages);
+  const paginatedUnits = filteredUnits.slice(
+    (safeUnitPage - 1) * UNIT_PAGE_SIZE,
+    safeUnitPage * UNIT_PAGE_SIZE,
+  );
 
   const isInTransit =
     session.status === "in_transit" || session.status === "in_transitS";
@@ -524,37 +553,10 @@ export default function KelolaSesiShow({
       ? `${Number(session.totalQuantity).toLocaleString("id-ID")} ${session.cargoUnit || "Unit"}`
       : null;
 
-  const startEdit = (st: SessionStage) => {
-    if (st.status === "selesai") return;
-    setIsBatchEditing(false);
-    const currentWorkers = getStageWorkers(
-      st,
-      fieldWorkers,
-      picOverrides[st.id],
-    );
-    setEditingStageId(st.id);
-    setDraftWorkerIds(
-      currentWorkers.length > 0
-        ? currentWorkers.map((w) => w.id)
-        : fieldWorkers[0]?.id
-          ? [fieldWorkers[0].id]
-          : [],
-    );
-    setApplyToRemaining(false);
-    setSavedMessage(null);
-  };
-
-  const cancelEdit = () => {
-    setEditingStageId(null);
-    setApplyToRemaining(false);
-  };
-
   const editableStages = stages.filter((st) => st.status !== "selesai");
 
   const startBatchEdit = () => {
     if (editableStages.length === 0) return;
-    setEditingStageId(null);
-    setApplyToRemaining(false);
     setSavedMessage(null);
     const initial: Record<string, string[]> = {};
     editableStages.forEach((st) => {
@@ -573,7 +575,28 @@ export default function KelolaSesiShow({
     setBatchDrafts({});
   };
 
+  const missingBatchStagesCount = editableStages.filter(
+    (st) =>
+      Array.from(new Set((batchDrafts[st.id] || []).filter(Boolean))).length ===
+      0,
+  ).length;
+
+  const hasBatchChanges = editableStages.some((st) => {
+    const currentIds = getStageWorkers(
+      st,
+      fieldWorkers,
+      picOverrides[st.id],
+    ).map((w) => w.id);
+    const draftIds = Array.from(
+      new Set((batchDrafts[st.id] || []).filter(Boolean)),
+    );
+    if (currentIds.length !== draftIds.length) return true;
+    return currentIds.some((id, idx) => draftIds[idx] !== id);
+  });
+
   const handleSaveBatchAll = () => {
+    if (missingBatchStagesCount > 0 || !hasBatchChanges) return;
+
     const assignmentsPayload: Record<string, string[]> = {};
     editableStages.forEach((st) => {
       let cleanIds = Array.from(
@@ -629,107 +652,6 @@ export default function KelolaSesiShow({
         onFinish: () => setIsSaving(false),
       },
     );
-  };
-
-  const handleSaveStage = (st: SessionStage, stageIndex: number) => {
-    if (draftWorkerIds.length === 0 || st.status === "selesai") return;
-
-    let cleanIds = Array.from(new Set(draftWorkerIds.filter(Boolean)));
-    if (cleanIds.length === 0) return;
-
-    // Pada tahap sedang berlangsung yang sudah punya PIC Utama, pastikan PIC Utama tetap di indeks 0
-    if (st.status === "aktif") {
-      const currentStageWorkers = getStageWorkers(
-        st,
-        fieldWorkers,
-        picOverrides[st.id],
-      );
-      const lockedPrimary = currentStageWorkers[0]?.id;
-      if (lockedPrimary) {
-        cleanIds = [
-          lockedPrimary,
-          ...cleanIds.filter((id) => id !== lockedPrimary),
-        ];
-      }
-    }
-
-    const primaryWorker = fieldWorkers.find((w) => w.id === cleanIds[0]);
-    const primaryName = primaryWorker?.name || "Petugas";
-    const extraLabel =
-      cleanIds.length > 1 ? ` (+${cleanIds.length - 1} pendamping)` : "";
-    const stageName =
-      st.stage_name || STAGE_LABELS[st.stage_type] || `Tahap ${st.stage_order}`;
-
-    const targetStages = applyToRemaining
-      ? stages.slice(stageIndex).filter((t) => t.status !== "selesai")
-      : [st];
-
-    if (isMockSession) {
-      setIsSaving(true);
-      setTimeout(() => {
-        const next: Record<string, string[]> = {};
-        targetStages.forEach((t) => {
-          next[t.id] = cleanIds;
-        });
-        setPicOverrides((prev) => ({ ...prev, ...next }));
-        setSavedMessage(
-          applyToRemaining
-            ? `PIC Tahap ${stageName} dan tahap berikutnya ditetapkan ke ${primaryName}${extraLabel}.`
-            : `PIC Tahap ${stageName} berhasil ditetapkan ke ${primaryName}${extraLabel}.`,
-        );
-        setEditingStageId(null);
-        setIsSaving(false);
-      }, 220);
-      return;
-    }
-
-    setIsSaving(true);
-
-    if (applyToRemaining && targetStages.length > 1) {
-      const assignmentsPayload: Record<string, string[]> = {};
-      targetStages.forEach((t) => {
-        assignmentsPayload[t.id] = cleanIds;
-      });
-
-      router.post(
-        `/sesi-pekerja/${session.id}/assign-all`,
-        { assignments: assignmentsPayload },
-        {
-          preserveScroll: true,
-          onSuccess: () => {
-            const next: Record<string, string[]> = {};
-            targetStages.forEach((t) => {
-              next[t.id] = cleanIds;
-            });
-            setPicOverrides((prev) => ({ ...prev, ...next }));
-            setSavedMessage(
-              `PIC Tahap ${stageName} dan tahap berikutnya ditetapkan ke ${primaryName}${extraLabel}.`,
-            );
-            setEditingStageId(null);
-          },
-          onFinish: () => setIsSaving(false),
-        },
-      );
-    } else {
-      router.post(
-        `/sesi-pekerja/${session.id}/stages/${st.id}/assign`,
-        {
-          pic_user_id: cleanIds[0],
-          worker_ids: cleanIds,
-        },
-        {
-          preserveScroll: true,
-          onSuccess: () => {
-            setPicOverrides((prev) => ({ ...prev, [st.id]: cleanIds }));
-            setSavedMessage(
-              `PIC Tahap ${stageName} berhasil ditetapkan ke ${primaryName}${extraLabel}.`,
-            );
-            setEditingStageId(null);
-          },
-          onFinish: () => setIsSaving(false),
-        },
-      );
-    }
   };
 
   return (
@@ -843,9 +765,24 @@ export default function KelolaSesiShow({
                   <span className="text-[11px] text-slate-400 shrink-0">
                     Muatan
                   </span>
-                  <span className="text-xs font-medium text-slate-700 text-right leading-relaxed">
-                    {unitSummary}
-                  </span>
+                  <div className="text-right min-w-0">
+                    <span className="text-xs font-medium text-slate-700 leading-relaxed block">
+                      {unitSummary}
+                    </span>
+                    {allUnits.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUnitSearch("");
+                          setUnitPage(1);
+                          setShowAllUnitsModal(true);
+                        }}
+                        className="mt-1 text-[11px] font-semibold text-[#06283A] hover:underline cursor-pointer"
+                      >
+                        Lihat semua ({allUnits.length} item)
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {quantityLabel && (
@@ -964,27 +901,19 @@ export default function KelolaSesiShow({
                   `Tahap ${st.stage_order}`;
                 const isDone = st.status === "selesai";
                 const isActive = st.status === "aktif";
-                const isEditing = editingStageId === st.id;
                 const stageWorkers = getStageWorkers(
                   st,
                   fieldWorkers,
                   picOverrides[st.id],
                 );
                 const hasWorkers = stageWorkers.length > 0;
-                const hasNextEditableStages = stages
-                  .slice(idx + 1)
-                  .some((t) => t.status !== "selesai");
 
                 return (
                   <div
                     key={st.id}
                     className={`px-5 py-3.5 transition-colors ${
                       idx === stages.length - 1 ? "rounded-b-2xl" : ""
-                    } ${
-                      isEditing
-                        ? "bg-slate-50/80"
-                        : "bg-white hover:bg-slate-50/40"
-                    }`}
+                    } bg-white hover:bg-slate-50/40`}
                   >
                     <div className="flex items-start gap-3">
                       {/* Step Number Circle */}
@@ -1054,24 +983,11 @@ export default function KelolaSesiShow({
                                 Salin dari Tahap {stages[idx - 1].stage_order}
                               </button>
                             ) : null
-                          ) : !isEditing ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => startEdit(st)}
-                              className="self-start sm:self-auto shrink-0"
-                            >
-                              {hasWorkers
-                                ? isActive
-                                  ? "Atur Pendamping"
-                                  : "Ubah PIC"
-                                : "Tetapkan PIC"}
-                            </Button>
                           ) : null}
                         </div>
 
                         {/* View Mode: Compact 2-Column PIC Grid */}
-                        {!isEditing && !isBatchEditing && (
+                        {!isBatchEditing && (
                           <div className="mt-2.5">
                             {hasWorkers ? (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1147,67 +1063,6 @@ export default function KelolaSesiShow({
                             />
                           </div>
                         )}
-
-                        {/* Edit Mode: Inline Multi-PIC Selector */}
-                        {isEditing && !isDone && (
-                          <div className="mt-3 space-y-2.5">
-                            {isActive && hasWorkers && (
-                              <p className="text-[11px] text-slate-600 bg-slate-100/80 border border-slate-200/80 rounded-lg px-3 py-2">
-                                Tahap ini sedang berlangsung. PIC Utama tetap
-                                terkunci; Anda hanya dapat menambah atau
-                                mengatur petugas pendamping.
-                              </p>
-                            )}
-
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                              <InlinePicSelect
-                                workers={fieldWorkers}
-                                value={draftWorkerIds}
-                                lockedPrimaryId={
-                                  isActive && hasWorkers
-                                    ? stageWorkers[0]?.id
-                                    : undefined
-                                }
-                                onChange={setDraftWorkerIds}
-                              />
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <Button
-                                  variant="outline"
-                                  onClick={cancelEdit}
-                                >
-                                  Batal
-                                </Button>
-                                <Button
-                                  variant="primary"
-                                  loading={isSaving}
-                                  disabled={draftWorkerIds.length === 0}
-                                  onClick={() => handleSaveStage(st, idx)}
-                                  className="bg-[#F6C343] text-[#06283A] hover:bg-[#E5B232] active:bg-[#D4A226] focus-visible:ring-[#F6C343]/50"
-                                >
-                                  {isSaving ? "Menyimpan..." : "Simpan"}
-                                </Button>
-                              </div>
-                            </div>
-
-                            {hasNextEditableStages &&
-                              !(isActive && hasWorkers) && (
-                                <label className="inline-flex items-center gap-2 text-[11px] text-slate-500 cursor-pointer select-none">
-                                  <input
-                                    type="checkbox"
-                                    checked={applyToRemaining}
-                                    onChange={(e) =>
-                                      setApplyToRemaining(e.target.checked)
-                                    }
-                                    className="rounded border-slate-300 text-[#06283A] focus:ring-amber-200"
-                                  />
-                                  <span>
-                                    Terapkan juga untuk tahapan berikutnya
-                                  </span>
-                                </label>
-                              )}
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -1216,37 +1071,171 @@ export default function KelolaSesiShow({
             </div>
 
             {isBatchEditing && (
-              <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-200/80 rounded-b-2xl flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={cancelBatchEdit}
-                  disabled={isSaving}
-                  className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 cursor-pointer transition-colors"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    isSaving ||
-                    editableStages.every(
-                      (st) => (batchDrafts[st.id] || []).length === 0,
-                    )
-                  }
-                  onClick={handleSaveBatchAll}
-                  className="h-9 px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-105 disabled:opacity-50 cursor-pointer"
-                  style={{
-                    backgroundColor: "#F5B800",
-                    color: "#06283A",
-                  }}
-                >
-                  {isSaving ? "Menyimpan Semua..." : "Simpan Semua"}
-                </button>
+              <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-200/80 rounded-b-2xl flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[11.5px] text-slate-500">
+                  {missingBatchStagesCount > 0
+                    ? `Lengkapi PIC pada ${missingBatchStagesCount} tahap lagi untuk menyimpan.`
+                    : !hasBatchChanges
+                      ? "Belum ada perubahan penugasan PIC."
+                      : "Semua tahap sudah terisi. Siap disimpan."}
+                </span>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={cancelBatchEdit}
+                    disabled={isSaving}
+                    className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600 cursor-pointer transition-colors"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isSaving || missingBatchStagesCount > 0 || !hasBatchChanges
+                    }
+                    onClick={handleSaveBatchAll}
+                    className="h-9 px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-105 disabled:opacity-45 disabled:hover:brightness-100 disabled:cursor-not-allowed cursor-pointer"
+                    style={{
+                      backgroundColor: "#F5B800",
+                      color: "#06283A",
+                    }}
+                  >
+                    {isSaving ? "Menyimpan Semua..." : "Simpan Semua"}
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {showAllUnitsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          onClick={() => setShowAllUnitsModal(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-[#06283A]">
+                  Daftar Muatan ({allUnits.length} item)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Sesi {session.sessionId}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAllUnitsModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-slate-100">
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  value={unitSearch}
+                  onChange={(e) => {
+                    setUnitSearch(e.target.value);
+                    setUnitPage(1);
+                  }}
+                  placeholder="Cari nama barang..."
+                  className="w-full h-9 pl-8 pr-8 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#06283A] focus:outline-none"
+                />
+                {unitSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnitSearch("");
+                      setUnitPage(1);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 px-5">
+              {paginatedUnits.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">
+                  Tidak ada barang yang cocok dengan pencarian.
+                </p>
+              ) : (
+                paginatedUnits.map((u, i) => (
+                  <div
+                    key={u.id || i}
+                    className="py-2.5 flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-800 break-words">
+                        {(safeUnitPage - 1) * UNIT_PAGE_SIZE + i + 1}.{" "}
+                        {u.unit_name}
+                      </p>
+                      {u.notes && (
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {u.notes}
+                        </p>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      ×{u.quantity}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {totalUnitPages > 1 && (
+              <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between text-[11px] text-slate-600">
+                <span>
+                  {(safeUnitPage - 1) * UNIT_PAGE_SIZE + 1}–
+                  {Math.min(
+                    safeUnitPage * UNIT_PAGE_SIZE,
+                    filteredUnits.length,
+                  )}{" "}
+                  dari {filteredUnits.length} item
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeUnitPage <= 1}
+                    onClick={() => setUnitPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft size={13} /> Prev
+                  </button>
+                  <span className="font-mono px-1">
+                    {safeUnitPage} / {totalUnitPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeUnitPage >= totalUnitPages}
+                    onClick={() =>
+                      setUnitPage((p) => Math.min(totalUnitPages, p + 1))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    Next <ChevronRight size={13} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

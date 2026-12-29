@@ -169,23 +169,45 @@ class MonitoringCheckpointController extends Controller
                     }
                 }
 
+                $rawMovStatus = $movement->status->value ?? (string) $movement->status;
+                $isDerivedStage = (string) $sessionCheckpoint->id !== (string) $movement->session_checkpoint_id;
+                if ($isDerivedStage && strtoupper($rawMovStatus) !== 'CANCELLED') {
+                    $repStatus = $mReport?->status?->value ?? (string) ($mReport?->status ?? '');
+                    $resolvedMovStatus = strtoupper($repStatus) === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS';
+                } else {
+                    $resolvedMovStatus = $rawMovStatus;
+                }
+
                 return [
                     'id'                => $movement->id,
                     'name'              => $movement->movement_name,
                     'type'              => $movement->movement_type->value ?? (string) $movement->movement_type,
-                    'status'            => $movement->status->value ?? (string) $movement->status,
+                    'status'            => $resolvedMovStatus,
                     'dischargeSessions' => $dischargeSessions,
                     'report'            => $mReport ? [
-                        'id'          => $mReport->id,
-                        'eventAt'     => optional($mReport->event_at)?->toIso8601String(),
-                        'description' => $mReport->description,
-                        'formValues'  => $mReport->values->map(fn ($val) => [
-                            'id'        => $val->id,
-                            'fieldKey'  => $val->templateField?->field_key ?? $val->templateField?->field_name,
-                            'label'     => $val->templateField?->label ?? $val->templateField?->field_name ?? 'Field',
-                            'value'     => $val->value,
-                            'fieldType' => $val->templateField?->field_type ?? 'text',
-                        ])->values()->all(),
+                        'id'             => $mReport->id,
+                        'status'         => $mReport->status?->value ?? (string) $mReport->status,
+                        'actionStatuses' => $mReport->action_statuses ?? [],
+                        'eventAt'          => optional($mReport->event_at)?->toIso8601String(),
+                        'deliveryNoteDate' => $mReport->delivery_note_date?->format('Y-m-d'),
+                        'description'      => $mReport->description,
+                        'formValues'  => $mReport->values->map(function ($val) {
+                            $fKey = $val->field_key ?? $val->templateField?->field_key ?? $val->templateField?->field_name;
+                            $rawValue = $val->value;
+                            if (($fKey === 'driver_id' || $fKey === 'driver_name') && $rawValue !== null && is_numeric($rawValue)) {
+                                $driverName = \App\Models\Driver::where('id', (int) $rawValue)->value('name');
+                                if ($driverName) {
+                                    $rawValue = $driverName;
+                                }
+                            }
+                            return [
+                                'id'        => $val->id,
+                                'fieldKey'  => $fKey,
+                                'label'     => $val->templateField?->label ?? $val->templateField?->field_name ?? 'Field',
+                                'value'     => $rawValue,
+                                'fieldType' => $val->templateField?->field_type ?? 'text',
+                            ];
+                        })->values()->all(),
                         'photos'      => $mReport->photos->map(fn ($photo) => [
                             'id'        => $photo->id,
                             'fieldKey'  => $photo->field_key,
@@ -199,6 +221,38 @@ class MonitoringCheckpointController extends Controller
                 ];
             })->values()->all();
 
+            $pbmTrips = [];
+            if ($sessionCheckpoint && (int) $checkpoint->sequence === 1) {
+                $pbmTrips = app(\App\Services\PbmTripService::class)
+                    ->listTrips($sessionCheckpoint)
+                    ->map(fn ($t) => [
+                        'id'             => (string) $t->id,
+                        'tripNo'         => (int) $t->trip_no,
+                        'status'         => $t->status,
+                        'departedAt'     => optional($t->departed_at)?->toIso8601String(),
+                        'departedLat'    => $t->departed_lat,
+                        'departedLng'    => $t->departed_lng,
+                        'departedByName' => $t->departedByUser?->name,
+                        'arrivedAt'      => optional($t->arrived_at)?->toIso8601String(),
+                        'arrivedLat'     => $t->arrived_lat,
+                        'arrivedLng'     => $t->arrived_lng,
+                        'arrivedByName'  => $t->arrivedByUser?->name,
+                        'onboardAt'      => optional($t->onboard_at)?->toIso8601String(),
+                        'onboardLat'     => $t->onboard_lat,
+                        'onboardLng'     => $t->onboard_lng,
+                        'onboardByName'  => $t->onboardByUser?->name,
+                        'voidReason'     => $t->void_reason,
+                        'voidedByName'   => $t->voidedByUser?->name,
+                    ])
+                    ->values()
+                    ->all();
+            }
+
+            $ciqpRecord = null;
+            if ($sessionCheckpoint && (int) $checkpoint->sequence === 1) {
+                $ciqpRecord = app(\App\Services\CiqpService::class)->formatSummary($sessionCheckpoint);
+            }
+
             return [
                 'checkpointId'        => $checkpoint->id,
                 'order'               => $index + 1,
@@ -209,11 +263,15 @@ class MonitoringCheckpointController extends Controller
                 'actualFinish'        => optional($sessionCheckpoint?->actual_finish)?->toIso8601String(),
                 'templateSnapshot'    => $sessionCheckpoint?->template_snapshot,
                 'movements'           => $movementsData,
+                'pbmTrips'            => $pbmTrips,
+                'ciqpRecord'          => $ciqpRecord,
                 'packingListProgress' => $sessionCheckpoint
                     ? $progressService->getCheckpointProgress($session, $sessionCheckpoint)
                     : null,
                 'latestReport'     => $latestReport ? [
                     'id'            => $latestReport->id,
+                    'status'        => $latestReport->status?->value ?? (string) $latestReport->status,
+                    'actionStatuses' => $latestReport->action_statuses ?? [],
                     'eventAt'       => optional($latestReport->event_at)?->toIso8601String(),
                     'description'   => $latestReport->description,
                     'movedQuantity' => $latestReport->moved_quantity,

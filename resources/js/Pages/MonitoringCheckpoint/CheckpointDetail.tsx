@@ -58,19 +58,9 @@ export default function CheckpointDetail({ shipment, canEditAllocation = false }
 
     const currentStep = steps.find((s) => s.checkpointId === shipment.currentCheckpointId);
 
-    const selectedMovements = selectedStep?.movements ?? [];
-    const completedMovementsCount = selectedMovements.filter((m) => {
-        const s = (m.status ?? "").toLowerCase();
-        return s === "completed" || s === "selesai";
-    }).length;
     const stepStatusRaw = (selectedStep?.status ?? "pending").toLowerCase();
     const isStepDone = stepStatusRaw === "completed" || stepStatusRaw === "selesai";
     const isStepActive = stepStatusRaw === "in_progress" || stepStatusRaw === "aktif";
-    const stepArmadaPct = isStepDone
-        ? 100
-        : selectedMovements.length > 0
-        ? Math.round((completedMovementsCount / selectedMovements.length) * 100)
-        : 0;
 
     return (
         <DashboardLayout>
@@ -95,36 +85,9 @@ export default function CheckpointDetail({ shipment, canEditAllocation = false }
 
                 {selectedStep && (
                     <div className="space-y-4">
-                        {/* Strip Ringkas 3 Kolom: Progres Tahap · Packing List · PIC */}
-                        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                            {/* 1. Progres Tahap */}
-                            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs flex flex-col justify-between gap-2.5">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-600">
-                                            Progres Tahap {selectedStep.order}
-                                        </p>
-                                        <p className="mt-0.5 truncate text-xs font-bold text-[#06283A]">
-                                            {selectedStep.title}
-                                        </p>
-                                    </div>
-                                    <span className="shrink-0 text-sm font-bold tracking-tight tabular-nums text-[#06283A]">
-                                        {stepArmadaPct}%
-                                    </span>
-                                </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                                    <div
-                                        className="h-full rounded-full bg-[#06283A] transition-all duration-500"
-                                        style={{ width: `${stepArmadaPct}%` }}
-                                    />
-                                </div>
-                                <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
-                                    <span>Armada selesai: <strong className="text-slate-900">{completedMovementsCount}/{selectedMovements.length}</strong></span>
-                                    <span>Shipment: <strong className="text-slate-900">{completedCount}/{steps.length}</strong></span>
-                                </div>
-                            </div>
-
-                            {/* 2. Progres Packing List (ringkas + tombol expand) */}
+                        {/* Strip Ringkas 2 Kolom: Packing List · PIC */}
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                            {/* 1. Progres Packing List (ringkas + tombol expand) */}
                             <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs flex flex-col justify-between gap-2.5">
                                 {selectedStep.packingListProgress ? (
                                     <>

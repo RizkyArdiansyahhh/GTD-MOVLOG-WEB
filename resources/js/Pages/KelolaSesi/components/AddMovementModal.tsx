@@ -76,10 +76,8 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
         const selected = barges.find((b) => String(b.id) === bargeId);
         if (selected) {
             setMovementName(selected.name);
-            setAllocatedQuantity(String(selected.capacity_ton || ''));
         } else {
             setMovementName('');
-            setAllocatedQuantity('');
         }
     };
 
@@ -91,12 +89,8 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                 ? `${selected.license_plate} (${selected.vendor_name})`
                 : selected.license_plate;
             setMovementName(displayName);
-            if (selected.capacity_ton) {
-                setAllocatedQuantity(String(selected.capacity_ton));
-            }
         } else {
             setMovementName('');
-            setAllocatedQuantity('');
         }
     };
 
@@ -195,7 +189,7 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                                     <option value="">-- Pilih Armada Tongkang --</option>
                                     {barges.map((b) => (
                                         <option key={b.id} value={b.id}>
-                                            {b.name} (Kapasitas: {b.capacity_ton} Ton)
+                                            {b.name}
                                         </option>
                                     ))}
                                 </select>
@@ -239,13 +233,10 @@ export default function AddMovementModal({ sessionId, stage, isOpen, onClose }: 
                         </div>
                     )}
 
-                    {/* Capacity / Allocated Quantity (Default from master, editable per movement!) */}
+                    {/* Optional Allocated Quantity */}
                     <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Kapasitas / Alokasi Muatan (Ton)
-                            <span className="ml-1 text-[10px] font-normal text-slate-400">
-                                (Default dari master, dapat diedit per armada)
-                            </span>
+                            Alokasi Muatan (Opsional)
                         </label>
                         <input
                             type="number"

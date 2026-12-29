@@ -21,6 +21,61 @@ import type { GoodsQuantityItem, PackingListData, PlCargoItem, PdfFile, TermOfSh
 
 const CURRENCIES = ['USD', 'IDR', 'EUR', 'CNY', 'SGD'];
 const PACKAGE_UNITS = ['Unit', 'Pcs', 'Box', 'Pallet', 'MT', 'Ton', 'KG', 'CBM', 'M3', 'Liter', 'Bulk'];
+const BULK_PACKAGE_UNIT_SET = new Set(['BULK', 'MT', 'TON', 'TONS', 'KG', 'KGS', 'CBM', 'M3', 'LITER', 'L']);
+
+function isBulkCargoItem(item: PlCargoItem): boolean {
+    const pkgUnit = (item.packageUnitMeasurement || '').trim().toUpperCase();
+    if (pkgUnit !== '') {
+        return BULK_PACKAGE_UNIT_SET.has(pkgUnit);
+    }
+    const goodsUnit = (item.goodsUnitMeasurement || '').trim().toUpperCase();
+    if (goodsUnit !== '' && BULK_PACKAGE_UNIT_SET.has(goodsUnit) && !(item.quantityOfPackage || '').trim()) {
+        return true;
+    }
+    return false;
+}
+
+function sumMeasurementsByUnitLabel(
+    items: PlCargoItem[],
+    measurementType: string,
+    preferredUnits: string[],
+): string {
+    const totals = new Map<string, number>();
+    for (const item of items) {
+        const list = Array.isArray(item.goodsQuantities) ? item.goodsQuantities : [];
+        const matches = list.filter((g) => g.measurementType === measurementType && g.quantityOfGoods);
+        let pickedValue = '';
+        let pickedUnit = '';
+        if (matches.length > 0) {
+            for (const u of preferredUnits) {
+                const hit = matches.find((m) => m.goodsUnitMeasurement.toUpperCase() === u.toUpperCase());
+                if (hit) {
+                    pickedValue = hit.quantityOfGoods;
+                    pickedUnit = hit.goodsUnitMeasurement.toUpperCase();
+                    break;
+                }
+            }
+            if (!pickedValue) {
+                pickedValue = matches[0].quantityOfGoods;
+                pickedUnit = (matches[0].goodsUnitMeasurement || preferredUnits[0] || '').toUpperCase();
+            }
+        } else {
+            pickedValue = getPlMeasurementValue(item, measurementType, preferredUnits);
+            pickedUnit = (preferredUnits[0] || '').toUpperCase();
+        }
+        const n = Number(String(pickedValue).replace(/,/g, ''));
+        if (!Number.isFinite(n) || n <= 0) continue;
+        const unitKey = pickedUnit || (preferredUnits[0] || '');
+        totals.set(unitKey, (totals.get(unitKey) ?? 0) + n);
+    }
+    if (totals.size === 0) return '';
+    return Array.from(totals.entries())
+        .map(([unit, sum]) => {
+            const rounded = Math.round(sum * 1000) / 1000;
+            return unit ? `${rounded} ${unit}` : String(rounded);
+        })
+        .join(' · ');
+}
 
 function makeEntryId(): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -160,18 +215,10 @@ export function PackingListStep() {
     };
 
     const plTotalPackages = sumNumericStrings(data.cargoDetail, (i) => i.quantityOfPackage);
-    const plTotalNetWeight = sumNumericStrings(data.cargoDetail, (i) =>
-        getPlMeasurementValue(i, 'net_weight', ['KGS', 'KG', 'TON', 'MT']),
-    );
-    const plTotalGrossWeight = sumNumericStrings(data.cargoDetail, (i) =>
-        getPlMeasurementValue(i, 'gross_weight', ['KGS', 'KG', 'TON', 'MT']),
-    );
-    const plTotalVolume = sumNumericStrings(data.cargoDetail, (i) =>
-        getPlMeasurementValue(i, 'volume', ['CBM', 'M3']),
-    );
-    const plTotalFreightTon = sumNumericStrings(data.cargoDetail, (i) =>
-        getPlMeasurementValue(i, 'freight_ton', ['FT']),
-    );
+    const plTotalNetWeight = sumMeasurementsByUnitLabel(data.cargoDetail, 'net_weight', ['KGS', 'KG', 'TON', 'MT']);
+    const plTotalGrossWeight = sumMeasurementsByUnitLabel(data.cargoDetail, 'gross_weight', ['KGS', 'KG', 'TON', 'MT']);
+    const plTotalVolume = sumMeasurementsByUnitLabel(data.cargoDetail, 'volume', ['CBM', 'M3']);
+    const plTotalFreightTon = sumMeasurementsByUnitLabel(data.cargoDetail, 'freight_ton', ['FT']);
     const hasPlSummary = Boolean(
         plTotalPackages || plTotalNetWeight || plTotalGrossWeight || plTotalVolume || plTotalFreightTon,
     );
@@ -197,6 +244,22 @@ export function PackingListStep() {
         if (!pdf) next.pdf = 'PDF document is required.';
         if (!selectedCustomer?.id) next.general = 'Customer must be selected first.';
         if (!assignmentNoRef) next.general = 'Assignment Reference tidak ditemukan.';
+
+        data.cargoDetail.forEach((item, index) => {
+            const hasContent =
+                Boolean(item.descriptionOfGoods.trim()) ||
+                Boolean((item.quantityOfPackage || '').trim()) ||
+                Boolean((item.quantityOfGoods || '').trim());
+            if (!hasContent) return;
+            if (!isBulkCargoItem(item) && !(item.marksNumber || '').trim()) {
+                next[`marksNumber_${index}`] =
+                    'Nomor Marking wajib diisi untuk barang non-bulk.';
+            }
+        });
+
+        if (Object.keys(next).some((k) => k.startsWith('marksNumber_')) && !next.general) {
+            next.general = 'Lengkapi Nomor Marking pada semua item non-bulk sebelum menyimpan.';
+        }
 
         setErrors(next);
         return Object.keys(next).length === 0;
@@ -316,6 +379,14 @@ export function PackingListStep() {
         await executeSave();
     };
 
+    const marksIssueIndices = new Set<number>();
+    for (const key of Object.keys(errors)) {
+        if (key.startsWith('marksNumber_')) {
+            const idx = Number(key.slice('marksNumber_'.length));
+            if (!Number.isNaN(idx)) marksIssueIndices.add(idx);
+        }
+    }
+
     return (
         <>
             {showChangedModal && (
@@ -357,7 +428,7 @@ export function PackingListStep() {
                         cursor: 'pointer',
                     }}
                 >
-                    Isi Data Contoh (Alat Berat)
+                    Isi Data Contoh (Kargo Box)
                 </button>
                 <button
                     type="button"
@@ -587,6 +658,7 @@ export function PackingListStep() {
                     onChange={(items) => update('cargoDetail', items)}
                     createEmptyItem={createEmptyCargoItem}
                     onImportCsv={() => setShowCsvModal(true)}
+                    issueIndices={marksIssueIndices}
                     summarySlot={
                         hasPlSummary ? (
                             <div
@@ -603,10 +675,10 @@ export function PackingListStep() {
                                 }}
                             >
                                 <span><strong>Total Packages:</strong> {plTotalPackages || '—'}</span>
-                                <span><strong>Total Net Weight:</strong> {plTotalNetWeight ? `${plTotalNetWeight} KGS` : '—'}</span>
-                                <span><strong>Total Gross Weight:</strong> {plTotalGrossWeight ? `${plTotalGrossWeight} KGS` : '—'}</span>
-                                <span><strong>Total Volume:</strong> {plTotalVolume ? `${plTotalVolume} CBM` : '—'}</span>
-                                {plTotalFreightTon && <span><strong>Total Freight Ton:</strong> {plTotalFreightTon} FT</span>}
+                                <span><strong>Total Net Weight:</strong> {plTotalNetWeight || '—'}</span>
+                                <span><strong>Total Gross Weight:</strong> {plTotalGrossWeight || '—'}</span>
+                                <span><strong>Total Volume:</strong> {plTotalVolume || '—'}</span>
+                                {plTotalFreightTon && <span><strong>Total Freight Ton:</strong> {plTotalFreightTon}</span>}
                             </div>
                         ) : undefined
                     }
@@ -695,9 +767,11 @@ export function PackingListStep() {
 
                                 <FieldGroup>
                                     <Field
-                                        label="Marks Number (Optional)"
+                                        label={isBulkCargoItem(item) ? 'Marks Number (Opsional untuk Bulk)' : 'Marks Number *'}
                                         value={item.marksNumber ?? ''}
                                         readOnly={isReadOnly}
+                                        placeholder={isBulkCargoItem(item) ? 'Opsional untuk kargo curah' : 'Contoh: MK-001 / CASE-01'}
+                                        error={errors[`marksNumber_${index}`]}
                                         onChange={(v) => updateItem({ marksNumber: v })}
                                     />
                                     <Field

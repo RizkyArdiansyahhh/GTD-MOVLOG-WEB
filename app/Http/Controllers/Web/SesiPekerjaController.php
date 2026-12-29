@@ -66,12 +66,12 @@ class SesiPekerjaController extends Controller
             'sessionCheckpoints.picUser',
             'sessionCheckpoints.pics.user',
             'currentCheckpoint',
-            'units',
         ])
+            ->withCount('units')
             ->latest()
             ->get()
             ->map(function (ShippingSession $session) use ($masterCheckpoints) {
-                $stages = $this->buildFullStagesForSession($session, $masterCheckpoints);
+                $stages = $this->buildLightweightStagesForIndex($session, $masterCheckpoints);
 
                 $activeStage = collect($stages)->firstWhere('status', 'aktif');
                 $isDelivered = ($session->status === ShippingSessionStatus::DELIVERED);
@@ -84,25 +84,9 @@ class SesiPekerjaController extends Controller
                     ? (collect($stages)->last()['pic_user']['name'] ?? '-')
                     : ($activeStage['pic_user']['name'] ?? '-');
 
-                $unitSummary = $session->units->isNotEmpty()
-                    ? $session->units->map(fn (SessionUnit $u) => $u->unit_name . ($u->quantity > 1 ? " (×{$u->quantity})" : ''))->join(', ')
-                    : ($session->cargo_name ?? '-');
-
-                $unitsList = $session->units->isNotEmpty()
-                    ? $session->units->map(fn (SessionUnit $u) => [
-                        'id'        => (string) $u->id,
-                        'unit_name' => $u->unit_name,
-                        'quantity'  => (int) $u->quantity,
-                        'notes'     => $u->notes,
-                    ])->values()->toArray()
-                    : [
-                        [
-                            'id'        => (string) $session->id,
-                            'unit_name' => $session->cargo_name ?? '-',
-                            'quantity'  => (int) $session->total_quantity,
-                            'notes'     => null,
-                        ],
-                    ];
+                $unitSummary = !empty($session->cargo_name)
+                    ? (string) $session->cargo_name
+                    : '-';
 
                 return [
                     'id'           => (string) $session->id,
@@ -111,12 +95,12 @@ class SesiPekerjaController extends Controller
                     'origin'       => $session->origin,
                     'destination'  => $session->destination,
                     'unitName'     => $unitSummary,
+                    'unitsCount'   => (int) ($session->units_count ?? 0),
                     'currentStage' => $currentStageName,
                     'status'       => $session->status->value,
                     'isDelivered'  => $isDelivered,
                     'petugas'      => $petugas,
                     'createdAt'    => $session->created_at?->format('Y-m-d H:i'),
-                    'units'        => $unitsList,
                     'stages'       => $stages,
                     'notes'        => $session->notes,
                 ];
@@ -534,30 +518,39 @@ class SesiPekerjaController extends Controller
         );
 
         $validated = $request->validate([
-            'base_version' => ['nullable', 'integer', 'min:1'],
-            'fields'       => ['nullable', 'array'],
-            'latitude'     => ['nullable', 'numeric'],
-            'longitude'    => ['nullable', 'numeric'],
-            'event_at'     => ['nullable', 'date'],
-            'photos'       => ['nullable', 'array'],
-            'photos.*'     => ['nullable', 'file', 'image', 'max:10240'],
+            'base_version'              => ['nullable', 'integer', 'min:1'],
+            'fields'                    => ['nullable', 'array'],
+            'delivery_note_date'        => ['nullable', 'date_format:Y-m-d'],
+            'fields.delivery_note_date' => ['nullable', 'date_format:Y-m-d'],
+            'latitude'                  => ['nullable', 'numeric'],
+            'longitude'                 => ['nullable', 'numeric'],
+            'event_at'                  => ['nullable', 'date'],
+            'photos'                    => ['nullable', 'array'],
+            'photos.*'                  => ['nullable'],
+            'photos.*.*'                => ['nullable', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
         ]);
 
         $fieldValues = $validated['fields'] ?? [];
+        if (array_key_exists('delivery_note_date', $validated) && !array_key_exists('delivery_note_date', $fieldValues)) {
+            $fieldValues['delivery_note_date'] = $validated['delivery_note_date'];
+        }
         $baseVersion = isset($validated['base_version']) ? (int) $validated['base_version'] : null;
         $photosData = [];
 
-        // Handle direct file uploads keyed by field_key
+        // Handle direct file uploads keyed by field_key (single file or array of files)
         if ($request->hasFile('photos')) {
-            foreach ($request->file('photos') as $fieldKey => $uploadedFile) {
-                if ($uploadedFile && $uploadedFile->isValid()) {
-                    $path = $uploadedFile->store('reports/photos', 'public');
-                    $photosData[] = [
-                        'field_key'  => (string) $fieldKey,
-                        'photo_url'  => Storage::disk('public')->url($path),
-                        'taken_at'   => Carbon::now(),
-                        'sort_order' => 0,
-                    ];
+            foreach ($request->file('photos') as $fieldKey => $uploadedItem) {
+                $files = is_array($uploadedItem) ? $uploadedItem : [$uploadedItem];
+                foreach ($files as $idx => $uploadedFile) {
+                    if ($uploadedFile && $uploadedFile->isValid()) {
+                        $path = $uploadedFile->store('reports/photos', 'public');
+                        $photosData[] = [
+                            'field_key'  => (string) $fieldKey,
+                            'photo_url'  => Storage::disk('public')->url($path),
+                            'taken_at'   => Carbon::now(),
+                            'sort_order' => (int) $idx,
+                        ];
+                    }
                 }
             }
         }
@@ -707,6 +700,76 @@ class SesiPekerjaController extends Controller
     }
 
     /**
+     * Lightweight stage projection for /sesi-pekerja index table (zero extra queries per session).
+     * Avoids loading movements, reports, photos, discharge logs, and packing list progress.
+     */
+    private function buildLightweightStagesForIndex(ShippingSession $session, $masterCheckpoints): array
+    {
+        $existingByCheckpoint = $session->sessionCheckpoints->keyBy('checkpoint_id');
+        $stageTypes = ['kapal', 'tongkang', 'pelabuhan', 'site'];
+        $stageLabels = ['Kapal', 'Tongkang', 'Pelabuhan', 'Site'];
+
+        return $masterCheckpoints->map(function ($checkpoint, $index) use (
+            $existingByCheckpoint,
+            $stageTypes,
+            $stageLabels,
+        ) {
+            /** @var SessionCheckpoint|null $sc */
+            $sc = $existingByCheckpoint->get($checkpoint->id);
+
+            $statusStr = $sc
+                ? match ($sc->status) {
+                    SessionCheckpointStatus::COMPLETED   => 'selesai',
+                    SessionCheckpointStatus::IN_PROGRESS => 'aktif',
+                    default                              => 'pending',
+                }
+                : ($index === 0 ? 'aktif' : 'pending');
+
+            $workersList = [];
+            if ($sc && $sc->relationLoaded('pics')) {
+                foreach ($sc->pics->sortByDesc('is_primary') as $picRecord) {
+                    if ($picRecord->user) {
+                        $workersList[] = [
+                            'id'         => (string) $picRecord->user->id,
+                            'name'       => $picRecord->user->name,
+                            'is_primary' => (bool) $picRecord->is_primary,
+                        ];
+                    }
+                }
+            }
+            if (empty($workersList) && $sc?->picUser) {
+                $workersList[] = [
+                    'id'         => (string) $sc->picUser->id,
+                    'name'       => $sc->picUser->name,
+                    'is_primary' => true,
+                ];
+            }
+
+            $picUser = $sc?->picUser
+                ? [
+                    'id'    => (string) $sc->picUser->id,
+                    'name'  => $sc->picUser->name,
+                    'email' => $sc->picUser->email,
+                ]
+                : (!empty($workersList) ? [
+                    'id'    => $workersList[0]['id'],
+                    'name'  => $workersList[0]['name'],
+                    'email' => null,
+                ] : null);
+
+            return [
+                'id'          => $sc ? (string) $sc->id : (string) $checkpoint->id,
+                'stage_type'  => $stageTypes[$index] ?? 'kapal',
+                'stage_name'  => $stageLabels[$index] ?? ($checkpoint->name ?? 'Tahap ' . ($index + 1)),
+                'stage_order' => (int) ($checkpoint->sequence ?? ($index + 1)),
+                'status'      => $statusStr,
+                'pic_user'    => $picUser,
+                'workers'     => $workersList,
+            ];
+        })->values()->toArray();
+    }
+
+    /**
      * Build the full array of 4 sequential stages (Kapal, Tongkang, Pelabuhan, Site)
      * including resolved physical movements and isolated report instances.
      */
@@ -793,6 +856,10 @@ class SesiPekerjaController extends Controller
                     }
                 }
 
+                if ($report && !isset($reportValuesMap['delivery_note_date']) && $report->delivery_note_date !== null) {
+                    $reportValuesMap['delivery_note_date'] = $report->delivery_note_date->format('Y-m-d');
+                }
+
                 $photosList = [];
                 if ($report) {
                     foreach ($report->photos as $rp) {
@@ -848,8 +915,9 @@ class SesiPekerjaController extends Controller
                         'id'          => (string) $report->id,
                         'status'      => $report->status->value,
                         'version'     => (int) $report->version,
-                        'event_at'    => $report->event_at?->format('Y-m-d H:i:s'),
-                        'latitude'    => $report->latitude ? (float) $report->latitude : null,
+                        'event_at'           => $report->event_at?->format('Y-m-d H:i:s'),
+                        'delivery_note_date' => $report->delivery_note_date?->format('Y-m-d'),
+                        'latitude'           => $report->latitude ? (float) $report->latitude : null,
                         'longitude'   => $report->longitude ? (float) $report->longitude : null,
                         'values'      => $reportValuesMap,
                         'photos'      => $photosList,

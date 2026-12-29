@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Head, usePage, router } from '@inertiajs/react';
 import {
     ArrowLeft,
@@ -13,6 +13,10 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
+import {
+    PageScrollJumpWrapper,
+    ScrollablePanelJumpControls,
+} from '@/Components/ScrollJumpControls';
 import { Button } from '@/Components/ui/button';
 import type { PageProps } from '@/types';
 import type { VerificationDocument, VerificationStatus } from './types';
@@ -58,6 +62,9 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
         const pendingDoc = shipmentDocuments.find((d) => d.status === 'Pending');
         return pendingDoc?.id || shipmentDocuments[0]?.id || null;
     });
+    const dataPanelRef = useRef<HTMLDivElement | null>(null);
+    const dataPanelTopRef = useRef<HTMLSpanElement | null>(null);
+    const dataPanelBottomRef = useRef<HTMLSpanElement | null>(null);
 
     // ── Responsive Tab State (below lg) ──
     const [mobileTab, setMobileTab] = useState<MobilePreviewTab>('pdf');
@@ -216,7 +223,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                 isSubmitting={isSubmitting}
             />
 
-            <div className="space-y-5">
+            <PageScrollJumpWrapper className="space-y-5">
                 {/* ──────── HEADER ──────── */}
                 <PageHeader
                     title={contractNumber}
@@ -393,8 +400,27 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                                 </span>
                             </div>
 
-                            <div className="flex-1 min-h-0 p-4 overflow-y-auto bg-slate-50/40">
+                            <div
+                                ref={dataPanelRef}
+                                tabIndex={-1}
+                                className="scroll-jump-container flex-1 min-h-0 p-4 pb-12 bg-slate-50/40 outline-none"
+                            >
+                                <span
+                                    ref={dataPanelTopRef}
+                                    aria-hidden="true"
+                                    className="scroll-jump-sentinel"
+                                />
                                 <StructuredDocumentPreview document={selectedDocument} />
+                                <span
+                                    ref={dataPanelBottomRef}
+                                    aria-hidden="true"
+                                    className="scroll-jump-sentinel"
+                                />
+                                <ScrollablePanelJumpControls
+                                    containerRef={dataPanelRef}
+                                    topSentinelRef={dataPanelTopRef}
+                                    bottomSentinelRef={dataPanelBottomRef}
+                                />
                             </div>
                         </div>
                     </div>
@@ -413,7 +439,7 @@ export default function VerifikasiBerkasShow({ contractNumber, documents = [] }:
                         isSubmitting={isSubmitting}
                     />
                 </section>
-            </div>
+            </PageScrollJumpWrapper>
         </DashboardLayout>
     );
 }

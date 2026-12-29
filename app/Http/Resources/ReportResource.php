@@ -60,8 +60,21 @@ class ReportResource extends JsonResource
             if (isset($valuesMap['driver_name']) && !isset($valuesMap['driver_id'])) {
                 $valuesMap['driver_id'] = $valuesMap['driver_name'];
             } elseif (isset($valuesMap['driver_id']) && !isset($valuesMap['driver_name'])) {
-                $valuesMap['driver_name'] = $valuesMap['driver_id'];
+                $rawD = $valuesMap['driver_id'];
+                $resolvedDriverName = is_numeric($rawD)
+                    ? \App\Models\Driver::where('id', (int) $rawD)->value('name')
+                    : null;
+                $valuesMap['driver_name'] = $resolvedDriverName ?: $rawD;
             }
+        }
+
+        if (!isset($valuesMap['delivery_note_date']) && $this->delivery_note_date !== null) {
+            $formattedDeliveryNoteDate = $this->delivery_note_date->format('Y-m-d');
+            $valuesMap['delivery_note_date'] = $formattedDeliveryNoteDate;
+            if (!isset($actionsMap['surat_jalan'])) {
+                $actionsMap['surat_jalan'] = ['values' => [], 'photos' => []];
+            }
+            $actionsMap['surat_jalan']['values']['delivery_note_date'] = $formattedDeliveryNoteDate;
         }
 
         $photosList = [];
@@ -117,16 +130,24 @@ class ReportResource extends JsonResource
             }
         }
 
+        $ciqpRecord = null;
+        if ($this->movement_id === null && $this->relationLoaded('sessionCheckpoint') && $this->sessionCheckpoint) {
+            $ciqpRecord = app(\App\Services\CiqpService::class)->formatSummary($this->sessionCheckpoint);
+        }
+
         return [
             'id'                       => (string) $this->id,
             'session_checkpoint_id'    => (string) $this->session_checkpoint_id,
             'movement_id'              => (string) $this->movement_id,
             'status'                   => $this->status?->value ?? (string) $this->status,
+            'action_statuses'          => $this->action_statuses ?? [],
             'version'                  => (int) ($this->version ?? 1),
             'event_at'                 => $this->event_at?->toISOString(),
+            'delivery_note_date'       => $this->delivery_note_date?->format('Y-m-d'),
             'moved_quantity'           => $this->moved_quantity !== null ? (float) $this->moved_quantity : null,
             'bongkar_status'           => $bongkarStatus,
             'discharge_sessions_count' => $dischargeSessionsCount,
+            'ciqp_record'              => $ciqpRecord,
             'description'           => $this->description,
             'latitude'              => $this->latitude ? (float) $this->latitude : null,
             'longitude'             => $this->longitude ? (float) $this->longitude : null,

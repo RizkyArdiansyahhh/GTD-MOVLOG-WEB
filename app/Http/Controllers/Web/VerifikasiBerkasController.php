@@ -18,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -89,7 +90,7 @@ class VerifikasiBerkasController extends Controller
             ->orderBy('created_at', 'desc')
             ->get();
 
-        $formattedDocuments = $documents->map(fn (Document $doc) => $this->transformDocument($doc));
+        $formattedDocuments = $documents->map(fn (Document $doc) => $this->transformDocument($doc, false));
 
         return Inertia::render('VerifikasiBerkas/Index', [
             'documents' => $formattedDocuments,
@@ -121,7 +122,7 @@ class VerifikasiBerkasController extends Controller
                 ->get();
         }
 
-        $formattedDocuments = $documents->map(fn (Document $doc) => $this->transformDocument($doc));
+        $formattedDocuments = $documents->map(fn (Document $doc) => $this->transformDocument($doc, true));
 
         return Inertia::render('VerifikasiBerkas/Show', [
             'contractNumber' => $assignmentNoRef,
@@ -141,16 +142,30 @@ class VerifikasiBerkasController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
-        $document->update([
-            'status'      => DocumentStatus::VERIFIED->value,
-            'verified_by' => auth()->id(),
-            'verified_at' => now(),
-            'remarks'     => $validated['notes'] ?? null,
-        ]);
+        $createdSession = DB::transaction(function () use ($document, $validated): ?ShippingSession {
+            $document->update([
+                'status'      => DocumentStatus::VERIFIED->value,
+                'verified_by' => auth()->id(),
+                'verified_at' => now(),
+                'remarks'     => $validated['notes'] ?? null,
+            ]);
 
-        // Jika ini melengkapi kelima dokumen wajib untuk assignment ini,
-        // otomatis buat shipping_sessions (sumber data MonitoringCheckpoint dkk).
-        $this->maybeGenerateShippingSession($document->assignment_no_ref);
+            // Jika ini melengkapi kelima dokumen wajib untuk assignment ini,
+            // otomatis buat shipping_sessions dalam transaksi yang sama agar
+            // dokumen tidak pernah tertinggal VERIFIED tanpa sesi.
+            return $this->maybeGenerateShippingSession($document->assignment_no_ref);
+        });
+
+        if ($createdSession !== null) {
+            if (config('notifications.pipeline', 'legacy') === 'legacy') {
+                app(\App\Services\InternalNotificationService::class)->notifySessionReady($createdSession);
+            }
+
+            app(SessionNotificationDispatcher::class)->dispatchCreated(
+                $createdSession,
+                auth()->id() !== null ? (string) auth()->id() : null,
+            );
+        }
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -225,14 +240,14 @@ class VerifikasiBerkasController extends Controller
      * Idempotent: aman dipanggil berkali-kali, tidak akan membuat duplikat
      * shipping_sessions untuk assignment_no_ref yang sama.
      */
-    private function maybeGenerateShippingSession(string $assignmentNoRef): void
+    public function maybeGenerateShippingSession(string $assignmentNoRef): ?ShippingSession
     {
         $alreadyExists = ShippingSession::query()
             ->where('assignment_no', $assignmentNoRef)
             ->exists();
 
         if ($alreadyExists) {
-            return;
+            return null;
         }
 
         // Ambil SEMUA dokumen milik assignment ini (filter ketat, tidak boleh bocor ke assignment lain).
@@ -248,7 +263,7 @@ class VerifikasiBerkasController extends Controller
         });
 
         if (!$isComplete || !$allVerified) {
-            return;
+            return null;
         }
 
         // customer_id diambil dari dokumen DALAM assignment ini saja (aman).
@@ -265,7 +280,7 @@ class VerifikasiBerkasController extends Controller
             report(new \RuntimeException(
                 "Commercial Invoice not found for assignment {$assignmentNoRef}, shipping_sessions not generated."
             ));
-            return;
+            return null;
         }
 
         $ciData = $ciDocument->document_data ?? [];
@@ -275,29 +290,35 @@ class VerifikasiBerkasController extends Controller
             ? $plData['cargoDetail']
             : (is_array($ciData['cargoDetail'] ?? null) ? $ciData['cargoDetail'] : []);
 
-        $cargoNames = collect($ciData['cargoDetail'] ?? $cargoDetails)
-            ->pluck('descriptionOfGoods')
-            ->filter()
-            ->implode(', ');
+        $cargoNameSummary = $this->buildCargoSummaryName(
+            is_array($ciData['cargoDetail'] ?? null) && !empty($ciData['cargoDetail'])
+                ? $ciData['cargoDetail']
+                : $cargoDetails
+        );
 
         $firstCheckpoint = Checkpoint::query()->orderBy('sequence', 'asc')->first();
-        $createdSession = null;
+        $unitRaw = trim((string) ($ciData['totalQuantity']['totalGoodsUnit'] ?? '-'));
+        $originRaw = $ciData['transportDetail']['portOfLoading'] ?? null;
+        $destinationRaw = $ciData['transportDetail']['portOfDischarge'] ?? null;
 
-        $shippingSession = DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNames, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument) {
+        return DB::transaction(function () use ($assignmentNoRef, $customerId, $cargoNameSummary, $ciData, $cargoDetails, $firstCheckpoint, $plDocument, $ciDocument, $unitRaw, $originRaw, $destinationRaw) {
             $shippingSession = ShippingSession::create([
                 'customer_id'           => $customerId,
-                'created_by'            => auth()->id(),
+                'created_by'            => auth()->id() ?? $ciDocument->verified_by ?? $ciDocument->uploaded_by,
                 'assignment_no'         => $assignmentNoRef,
-                'cargo_name'            => $cargoNames !== '' ? $cargoNames : '-',
+                'cargo_name'            => $cargoNameSummary,
                 'total_quantity'        => (float) ($ciData['totalQuantity']['totalGoods'] ?? 0),
-                'unit'                  => $ciData['totalQuantity']['totalGoodsUnit'] ?? '-',
-                'origin'                => $ciData['transportDetail']['portOfLoading'] ?? null,
-                'destination'           => $ciData['transportDetail']['portOfDischarge'] ?? null,
+                'unit'                  => Str::limit($unitRaw !== '' ? $unitRaw : '-', 255, ''),
+                'origin'                => is_string($originRaw) ? Str::limit(trim($originRaw), 255, '') : null,
+                'destination'           => is_string($destinationRaw) ? Str::limit(trim($destinationRaw), 255, '') : null,
                 'current_checkpoint_id' => $firstCheckpoint?->id,
                 'status'                => ShippingSessionStatus::PENDING->value,
             ]);
 
-            // Populate structured session_units from Packing List / Commercial Invoice cargo details
+            // Populate structured session_units in batches (avoids N+1 INSERTs on 100+ item CSV imports)
+            $plProgressService = app(\App\Services\PackingListProgressService::class);
+            $now = now();
+            $sessionUnitRows = [];
             foreach ($cargoDetails as $cargo) {
                 if (!is_array($cargo)) {
                     continue;
@@ -306,18 +327,27 @@ class VerifikasiBerkasController extends Controller
                 if ($unitName === '') {
                     continue;
                 }
-                $rawQty = (float) ($cargo['quantityOfGoods'] ?? $cargo['quantityOfPackage'] ?? $cargo['quantity'] ?? 1);
-                $quantity = max(1, (int) round($rawQty));
+                [$rawQty] = $plProgressService->resolveCargoQuantityAndUnit($cargo, $shippingSession->unit);
+                $quantity = max(1, (int) round($rawQty > 0 ? $rawQty : 1));
                 $brandTypeNotes = collect([$cargo['brand'] ?? null, $cargo['type'] ?? null])
                     ->filter(fn ($v) => !empty($v) && $v !== '-')
                     ->implode(' — ');
 
-                \App\Models\SessionUnit::create([
+                $sessionUnitRows[] = [
+                    'id'                  => strtolower((string) Str::ulid()),
                     'shipping_session_id' => $shippingSession->id,
-                    'unit_name'           => $unitName,
+                    'unit_name'           => Str::limit($unitName, 255, '...'),
                     'quantity'            => $quantity,
                     'notes'               => $brandTypeNotes !== '' ? $brandTypeNotes : null,
-                ]);
+                    'created_at'          => $now,
+                    'updated_at'          => $now,
+                ];
+            }
+
+            if (!empty($sessionUnitRows)) {
+                foreach (array_chunk($sessionUnitRows, 200) as $chunk) {
+                    \App\Models\SessionUnit::insert($chunk);
+                }
             }
 
             // Isi shipping_session_id di seluruh dokumen assignment ini (sebelumnya kosong).
@@ -336,21 +366,58 @@ class VerifikasiBerkasController extends Controller
 
             return $shippingSession;
         });
+    }
 
-        if (config('notifications.pipeline', 'legacy') === 'legacy') {
-            app(\App\Services\InternalNotificationService::class)->notifySessionReady($shippingSession);
+    /**
+     * Build a compact human-readable cargo summary guaranteed to fit VARCHAR(255)
+     * even when a Packing List / Commercial Invoice contains 100+ CSV rows.
+     */
+    private function buildCargoSummaryName(array $cargoItems): string
+    {
+        $names = collect($cargoItems)
+            ->map(fn ($row) => is_array($row) ? trim((string) ($row['descriptionOfGoods'] ?? $row['name'] ?? '')) : '')
+            ->filter(fn (string $name) => $name !== '')
+            ->values();
+
+        if ($names->isEmpty()) {
+            return '-';
         }
 
-        app(SessionNotificationDispatcher::class)->dispatchCreated(
-            $shippingSession,
-            auth()->id() !== null ? (string) auth()->id() : null,
-        );
+        $totalRows = $names->count();
+        $uniqueNames = $names->unique()->values();
+        $fullJoined = $uniqueNames->implode(', ');
+
+        if ($totalRows <= 3 && mb_strlen($fullJoined) <= 255) {
+            return $fullJoined;
+        }
+
+        $preview = [];
+        $usedLength = 0;
+        $maxPreviewCount = min(3, $uniqueNames->count());
+
+        for ($i = 0; $i < $maxPreviewCount; $i++) {
+            $candidate = $uniqueNames[$i];
+            $added = ($i === 0 ? '' : ', ') . $candidate;
+            if ($i > 0 && ($usedLength + mb_strlen($added)) > 180) {
+                break;
+            }
+            $preview[] = $candidate;
+            $usedLength += mb_strlen($added);
+        }
+
+        $remaining = max(0, $totalRows - count($preview));
+        $base = implode(', ', $preview);
+        $summary = $remaining > 0
+            ? "{$base} (+{$remaining} item lainnya)"
+            : $base;
+
+        return Str::limit($summary, 255, '...');
     }
 
     /**
      * Transform a Document Eloquent model into a clean frontend representation.
      */
-    private function transformDocument(Document $doc): array
+    private function transformDocument(Document $doc, bool $includeFullData = true): array
     {
         $data = $doc->document_data ?? [];
         $rawStatus = $doc->status instanceof DocumentStatus ? $doc->status->value : (string) $doc->status;
@@ -424,11 +491,11 @@ class VerifikasiBerkasController extends Controller
             'consignee'              => $data['consignee'] ?? null,
             'notifyParty'            => $data['notifyParty'] ?? null,
             'transportDetail'        => $data['transportDetail'] ?? null,
-            'cargoDetails'           => $data['cargoDetail'] ?? null,
+            'cargoDetails'           => $includeFullData ? ($data['cargoDetail'] ?? null) : null,
             'totals'                 => $data['totalQuantity'] ?? $data['quantity'] ?? null,
             'relatedDocumentNumbers' => $data['documentReference'] ?? $data['commercialInvoiceRef'] ?? null,
             'amountInsured'          => $data['insurance']['amountInsured'] ?? null,
-            'documentData'           => is_array($data) ? $data : null,
+            'documentData'           => ($includeFullData && is_array($data)) ? $data : null,
         ];
     }
 }

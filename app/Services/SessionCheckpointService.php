@@ -408,24 +408,8 @@ class SessionCheckpointService extends BaseService
                 );
             }
 
-            // 2. Validasi Laporan Umum (Scope CHECKPOINT)
-            $generalReport = \App\Models\Report::where('session_checkpoint_id', $lockedCheckpoint->id)
-                ->whereNull('movement_id')
-                ->first();
-
-            $hasRequiredCheckpointFields = collect($lockedCheckpoint->template_snapshot['fields'] ?? [])
-                ->concat($lockedCheckpoint->template_snapshot['photo_slots'] ?? [])
-                ->contains(fn($item) => ($item['scope'] ?? 'MOVEMENT') === 'CHECKPOINT' && !empty($item['required']));
-
-            if ($hasRequiredCheckpointFields) {
-                if (!$generalReport || !$movementService->evaluateGeneralReportCompleteness($lockedCheckpoint, $generalReport)) {
-                    throw new BusinessException(
-                        'Laporan umum (tingkat checkpoint) belum selesai. Harap lengkapi seluruh field dan foto wajib sebelum menyelesaikan tahap ini.',
-                        422,
-                        'GENERAL_REPORT_NOT_COMPLETED'
-                    );
-                }
-            }
+            // 2. Laporan Umum (Scope CHECKPOINT) bersifat opsional saat menyelesaikan tahap;
+            // tidak memblokir penyelesaian tahap.
 
             // 3. Validasi Gate ciqp_cleared jika ada
             $hasCiqpGate = collect($lockedCheckpoint->template_snapshot['actions'] ?? [])
@@ -433,7 +417,7 @@ class SessionCheckpointService extends BaseService
 
             if ($hasCiqpGate) {
                 $ciqpCleared = \App\Models\CiqpRecord::where('session_checkpoint_id', $lockedCheckpoint->id)
-                    ->where('status', 'CLEARED')
+                    ->whereRaw("UPPER(status) = 'CLEARED'")
                     ->exists();
                 if (!$ciqpCleared) {
                     throw new BusinessException(

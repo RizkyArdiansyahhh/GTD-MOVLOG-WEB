@@ -583,4 +583,143 @@ class ReportApiTest extends TestCase
                 'error_code' => 'REPORT_ALREADY_COMPLETED',
             ]);
     }
+
+    public function test_delivery_note_date_validation_save_and_retrieval_on_step3_surat_jalan(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $step3 = \App\Models\SessionCheckpoint::where('shipping_session_id', $this->session->id)
+            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 3))
+            ->firstOrFail();
+
+        $truck = \App\Models\Truck::firstOrCreate(
+            ['license_plate' => 'B 9123 DN'],
+            ['status' => 'active']
+        );
+
+        $truckMovement = $this->movementService->createMovement(
+            $this->session,
+            $step3,
+            [
+                'truck_id'      => $truck->id,
+                'movement_name' => 'B 9123 DN',
+            ],
+            $this->superAdmin->id
+        );
+
+        // 1. Invalid format (DD/MM/YYYY instead of YYYY-MM-DD) must return 422
+        $invalidRes = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$step3->id}/movements/{$truckMovement->id}/report",
+            [
+                'action_key' => 'surat_jalan',
+                'fields'     => [
+                    'nomor_surat_jalan'  => 'DO-2026-001',
+                    'delivery_note_date' => '24/12/2026',
+                ],
+            ]
+        );
+        $invalidRes->assertStatus(422);
+
+        // 2. Valid YYYY-MM-DD saves to reports.delivery_note_date and report_values
+        $saveRes = $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$step3->id}/movements/{$truckMovement->id}/report",
+            [
+                'action_key' => 'surat_jalan',
+                'fields'     => [
+                    'nomor_surat_jalan'  => 'DO-2026-001',
+                    'delivery_note_date' => '2026-12-24',
+                ],
+            ]
+        );
+        $saveRes->assertStatus(200)
+            ->assertJsonPath('data.delivery_note_date', '2026-12-24')
+            ->assertJsonPath('data.values.delivery_note_date', '2026-12-24');
+
+        // 3. Retrieval via GET returns persisted delivery_note_date
+        $getRes = $this->getJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$step3->id}/movements/{$truckMovement->id}/report"
+        );
+        $getRes->assertStatus(200)
+            ->assertJsonPath('data.delivery_note_date', '2026-12-24')
+            ->assertJsonPath('data.values.delivery_note_date', '2026-12-24');
+
+        // 4. Historical/non-surat_jalan report without delivery_note_date remains readable
+        $nonSjRes = $this->getJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$this->step1->id}/movements/{$this->tongkang1->id}/report"
+        );
+        $nonSjRes->assertStatus(200)
+            ->assertJsonPath('data.delivery_note_date', null);
+    }
+
+    public function test_tire_photos_multiple_upload_retrieval_and_non_destructive_update(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        Sanctum::actingAs($this->superAdmin);
+
+        $step3 = \App\Models\SessionCheckpoint::where('shipping_session_id', $this->session->id)
+            ->whereHas('checkpoint', fn ($q) => $q->where('sequence', 3))
+            ->firstOrFail();
+
+        $truck = \App\Models\Truck::firstOrCreate(
+            ['license_plate' => 'B 9988 TP'],
+            ['status' => 'active']
+        );
+
+        $truckMovement = $this->movementService->createMovement(
+            $this->session,
+            $step3,
+            [
+                'truck_id'      => $truck->id,
+                'movement_name' => 'B 9988 TP',
+            ],
+            $this->superAdmin->id
+        );
+
+        $photoEndpoint = "/api/v1/sessions/{$this->session->id}/checkpoints/{$step3->id}/movements/{$truckMovement->id}/report/photos";
+
+        // 1. Invalid file MIME rejected with 422
+        $badFile = \Illuminate\Http\UploadedFile::fake()->create('manual.pdf', 100, 'application/pdf');
+        $this->post($photoEndpoint, [
+            'photo'     => $badFile,
+            'field_key' => 'tire_photos',
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+
+        // 2. Upload two tire photos with distinct client_event_id & allow_multiple=true
+        $img1 = \Illuminate\Http\UploadedFile::fake()->image('tire_1.jpg', 600, 600);
+        $img2 = \Illuminate\Http\UploadedFile::fake()->image('tire_2.jpg', 600, 600);
+
+        $this->post($photoEndpoint, [
+            'photo'           => $img1,
+            'field_key'       => 'tire_photos',
+            'allow_multiple'  => '1',
+            'client_event_id' => 'evt-tire-1',
+        ], ['Accept' => 'application/json'])->assertStatus(201);
+
+        $this->post($photoEndpoint, [
+            'photo'           => $img2,
+            'field_key'       => 'tire_photos',
+            'allow_multiple'  => '1',
+            'client_event_id' => 'evt-tire-2',
+        ], ['Accept' => 'application/json'])->assertStatus(201);
+
+        // 3. Updating report fields must NOT delete existing tire_photos
+        $this->postJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$step3->id}/movements/{$truckMovement->id}/report",
+            [
+                'action_key' => 'detail_kendaraan',
+                'fields'     => [
+                    'license_plate' => 'B 9988 TP',
+                    'driver_name'   => 'Pak Budi',
+                ],
+            ]
+        )->assertStatus(200);
+
+        // 4. Retrieval returns both tire_photos
+        $getRes = $this->getJson(
+            "/api/v1/sessions/{$this->session->id}/checkpoints/{$step3->id}/movements/{$truckMovement->id}/report"
+        );
+        $getRes->assertStatus(200);
+        $photos = collect($getRes->json('data.photos'))->where('field_key', 'tire_photos')->values();
+        $this->assertCount(2, $photos);
+    }
 }

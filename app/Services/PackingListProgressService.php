@@ -63,7 +63,14 @@ class PackingListProgressService
         $seenLineNos = [];
 
         DB::transaction(function () use ($session, $document, $rawItems, &$synced, &$deactivated, &$unparseable, &$seenLineNos) {
+            $existingByLineNo = PackingListItem::where('shipping_session_id', $session->id)
+                ->get()
+                ->keyBy('line_no');
+
+            $now = now();
+            $toInsert = [];
             $lineNo = 0;
+
             foreach ($rawItems as $idx => $raw) {
                 if (!is_array($raw)) {
                     $unparseable[] = ['line_index' => $idx, 'reason' => 'non-array item'];
@@ -71,8 +78,12 @@ class PackingListProgressService
                 }
 
                 $name = trim((string) ($raw['descriptionOfGoods'] ?? $raw['name'] ?? $raw['description'] ?? ''));
-                $qtyRaw = $raw['quantityOfGoods'] ?? $raw['quantity'] ?? $raw['quantityOfPackage'] ?? null;
-                $qty = is_numeric($qtyRaw) ? (float) $qtyRaw : 0.0;
+                $marksRaw = trim((string) ($raw['marksNumber'] ?? $raw['marks_number'] ?? $raw['marking_number'] ?? ''));
+                $marksNumber = ($marksRaw !== '' && $marksRaw !== '-' && strtoupper($marksRaw) !== 'N/M')
+                    ? Str::limit($marksRaw, 150, '')
+                    : null;
+
+                [$qty, $unit] = $this->resolveCargoQuantityAndUnit($raw, $session->unit);
 
                 if ($name === '' || $qty <= 0) {
                     $unparseable[] = ['line_index' => $idx, 'reason' => 'missing item_name or non-positive total_quantity'];
@@ -81,50 +92,65 @@ class PackingListProgressService
 
                 $lineNo++;
                 $seenLineNos[] = $lineNo;
-                $unit = trim((string) ($raw['goodsUnitMeasurement'] ?? $raw['unit'] ?? $raw['packageUnitMeasurement'] ?? $session->unit ?? 'UNIT'));
-                if ($unit === '' || $unit === '-') {
-                    $unit = 'UNIT';
-                }
-                $existingItem = PackingListItem::where('shipping_session_id', $session->id)
-                    ->where('line_no', $lineNo)
-                    ->first();
+                $safeName = Str::limit($name, 255, '...');
+                $safeUnit = Str::limit($unit, 50, '');
+
+                /** @var PackingListItem|null $existingItem */
+                $existingItem = $existingByLineNo->get($lineNo);
 
                 if ($existingItem && $existingItem->measure_type_override) {
                     $measureType = $existingItem->measure_type;
                     $keepOverride = true;
                 } else {
-                    $measureType = $this->inferMeasureType($unit, $raw['measure_type'] ?? null);
+                    $measureType = $this->inferMeasureType($safeUnit, $raw['measure_type'] ?? null);
                     $keepOverride = false;
                 }
 
-                PackingListItem::updateOrCreate(
-                    [
-                        'shipping_session_id' => $session->id,
-                        'line_no'             => $lineNo,
-                    ],
-                    [
+                if ($existingItem) {
+                    $existingItem->update([
                         'source_document_id'    => $document->id,
-                        'item_name'             => $name,
+                        'item_name'             => $safeName,
+                        'marks_number'          => $marksNumber,
                         'total_quantity'        => $qty,
-                        'unit'                  => $unit,
+                        'unit'                  => $safeUnit,
                         'measure_type'          => $measureType,
                         'measure_type_override' => $keepOverride,
                         'is_active'             => true,
-                    ]
-                );
+                    ]);
+                } else {
+                    $toInsert[] = [
+                        'id'                    => strtolower((string) Str::ulid()),
+                        'shipping_session_id'   => $session->id,
+                        'source_document_id'    => $document->id,
+                        'line_no'               => $lineNo,
+                        'item_name'             => $safeName,
+                        'marks_number'          => $marksNumber,
+                        'total_quantity'        => $qty,
+                        'unit'                  => $safeUnit,
+                        'measure_type'          => $measureType,
+                        'measure_type_override' => $keepOverride,
+                        'is_active'             => true,
+                        'created_at'            => $now,
+                        'updated_at'            => $now,
+                    ];
+                }
                 $synced++;
             }
 
+            if (!empty($toInsert)) {
+                foreach (array_chunk($toInsert, 200) as $chunk) {
+                    PackingListItem::insert($chunk);
+                }
+            }
+
             if (!empty($seenLineNos)) {
-                $staleItems = PackingListItem::where('shipping_session_id', $session->id)
+                $deactivated = PackingListItem::where('shipping_session_id', $session->id)
                     ->whereNotIn('line_no', $seenLineNos)
                     ->where('is_active', true)
-                    ->get();
-
-                foreach ($staleItems as $stale) {
-                    $stale->update(['is_active' => false]);
-                    $deactivated++;
-                }
+                    ->update([
+                        'is_active'  => false,
+                        'updated_at' => $now,
+                    ]);
             }
 
             $this->refreshSessionCargoType($session);
@@ -135,6 +161,101 @@ class PackingListProgressService
             'deactivated' => $deactivated,
             'unparseable' => $unparseable,
         ];
+    }
+
+    /**
+     * Resolve authoritative tracking quantity & unit from a SubmitBerkas cargoDetail/item row.
+     *
+     * Rules:
+     * 1. Empty string "" is treated as missing (fixes PHP ?? fallback bug).
+     * 2. If packageUnitMeasurement is an explicit COUNT unit (e.g. Unit, Pcs, Box, Pallet)
+     *    and quantityOfPackage > 0, prefer COUNT package tracking so discrete items are NOT
+     *    silently converted into BULK (KGS) just because Gross Weight is present in goodsQuantities[].
+     * 3. Otherwise (BULK/empty package unit or legacy rows), prefer quantityOfGoods -> quantity -> quantityOfPackage.
+     *
+     * @param  array<string, mixed>  $raw
+     * @return array{0: float, 1: string}
+     */
+    public function resolveCargoQuantityAndUnit(array $raw, ?string $fallbackSessionUnit = null): array
+    {
+        $pkgQty = $this->parsePositiveNumeric($raw['quantityOfPackage'] ?? null);
+        $pkgUnit = $this->firstNonEmptyString([$raw['packageUnitMeasurement'] ?? null]);
+
+        if ($pkgQty !== null && ($pkgUnit === null || !$this->isBulkUnitString($pkgUnit))) {
+            $safeSessionUnit = $this->firstNonEmptyString([$fallbackSessionUnit]);
+            $resolvedPkgUnit = $pkgUnit
+                ?? ($safeSessionUnit !== null && !$this->isBulkUnitString($safeSessionUnit) ? $safeSessionUnit : null)
+                ?? 'PKG';
+
+            return [$pkgQty, $resolvedPkgUnit];
+        }
+
+        $goodsQty = $this->parsePositiveNumeric($raw['quantityOfGoods'] ?? null);
+        $goodsUnit = $this->firstNonEmptyString([$raw['goodsUnitMeasurement'] ?? null]);
+        if ($goodsQty !== null) {
+            $resolvedUnit = $goodsUnit
+                ?? $this->firstNonEmptyString([$raw['unit'] ?? null, $pkgUnit, $fallbackSessionUnit])
+                ?? 'UNIT';
+            return [$goodsQty, $resolvedUnit];
+        }
+
+        $genericQty = $this->parsePositiveNumeric($raw['quantity'] ?? null);
+        if ($genericQty !== null) {
+            $resolvedUnit = $this->firstNonEmptyString([$raw['unit'] ?? null, $goodsUnit, $pkgUnit, $fallbackSessionUnit])
+                ?? 'UNIT';
+            return [$genericQty, $resolvedUnit];
+        }
+
+        if ($pkgQty !== null) {
+            $resolvedUnit = $this->firstNonEmptyString([$pkgUnit, $goodsUnit, $raw['unit'] ?? null, $fallbackSessionUnit])
+                ?? 'UNIT';
+            return [$pkgQty, $resolvedUnit];
+        }
+
+        $fallbackUnit = $this->firstNonEmptyString([$goodsUnit, $raw['unit'] ?? null, $pkgUnit, $fallbackSessionUnit]) ?? 'UNIT';
+        return [0.0, $fallbackUnit];
+    }
+
+    private function parsePositiveNumeric(mixed $value): ?float
+    {
+        if ($value === null) {
+            return null;
+        }
+        $str = trim((string) $value);
+        if ($str === '' || !is_numeric($str)) {
+            return null;
+        }
+        $num = (float) $str;
+        return $num > 0 ? $num : null;
+    }
+
+    /**
+     * @param  array<int, mixed>  $candidates
+     */
+    private function firstNonEmptyString(array $candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if ($candidate === null) {
+                continue;
+            }
+            $str = trim((string) $candidate);
+            if ($str !== '' && $str !== '-') {
+                return $str;
+            }
+        }
+        return null;
+    }
+
+    private function isBulkUnitString(string $unit): bool
+    {
+        $upper = strtoupper(trim($unit));
+        if ($upper === '' || $upper === 'BULK') {
+            return true;
+        }
+        $bulkUnits = array_map('strtoupper', (array) config('packing_list.bulk_units', [
+            'TON', 'TONS', 'MT', 'METRIC TON', 'METRIC TONS', 'KG', 'KGS', 'M3', 'CBM', 'LITER', 'L',
+        ]));
+        return in_array($upper, $bulkUnits, true);
     }
 
     /**
@@ -253,6 +374,121 @@ class PackingListProgressService
             return ['log' => null, 'warnings' => []];
         }
 
+        // Multi-item support (Step 3 muat_barang & Step 4 penerimaan_site)
+        if (isset($fieldValues['packing_list_items'])) {
+            $rawMulti = $fieldValues['packing_list_items'];
+            if (is_string($rawMulti)) {
+                $decoded = json_decode($rawMulti, true);
+                $rawMulti = is_array($decoded) ? $decoded : [];
+            }
+            if (is_array($rawMulti) && !empty($rawMulti)) {
+                $effectiveAction = $detectedActionKey ?: ($candidateFields[$sequence]['action'] ?? 'operational');
+                $baseEventId = $clientEventId && trim($clientEventId) !== ''
+                    ? trim($clientEventId)
+                    : sprintf('rpt:%s:%s:%s', $report->id, $effectiveAction, Str::ulid());
+
+                $processedItemIds = [];
+                $allWarnings = [];
+                $lastLog = null;
+                $now = now();
+
+                foreach ($rawMulti as $entry) {
+                    if (!is_array($entry)) {
+                        continue;
+                    }
+                    $entryQtyRaw = $entry['quantity'] ?? null;
+                    if (!is_numeric($entryQtyRaw)) {
+                        throw new BusinessException('Nilai kuantitas harus berupa angka yang valid.', 422);
+                    }
+                    $entryQty = (float) $entryQtyRaw;
+                    if ($entryQty <= 0) {
+                        throw new BusinessException('Kuantitas yang dilaporkan harus lebih besar dari 0.', 422);
+                    }
+
+                    $entryItem = $this->resolvePackingListItem($activeItems, [
+                        'packing_list_item_id' => $entry['packing_list_item_id'] ?? null,
+                        'packing_list_item'    => $entry['item_name'] ?? $entry['packing_list_item'] ?? null,
+                    ]);
+
+                    if ($entryItem->measure_type === PackingListItem::MEASURE_COUNT && abs($entryQty - round($entryQty)) > 0.00001) {
+                        throw new BusinessException(
+                            "Barang \"{$entryItem->item_name}\" bertipe COUNT ({$entryItem->unit}) harus berupa bilangan bulat positif.",
+                            422,
+                            'INVALID_COUNT_QUANTITY'
+                        );
+                    }
+
+                    $processedItemIds[] = (string) $entryItem->id;
+                    $itemEventId = $baseEventId . ':' . $entryItem->id;
+
+                    $existingByEvent = QuantityLog::where('client_event_id', $itemEventId)->first();
+                    if ($existingByEvent) {
+                        $lastLog = $existingByEvent;
+                        $allWarnings = array_merge($allWarnings, $this->evaluateCrossStepWarnings($session, $checkpoint, $entryItem));
+                        continue;
+                    }
+
+                    $previousLogs = QuantityLog::where('report_id', $report->id)
+                        ->whereNull('discharge_session_id')
+                        ->where('packing_list_item_id', $entryItem->id)
+                        ->whereNull('voided_at')
+                        ->get();
+
+                    if ($previousLogs->count() === 1 && abs((float) $previousLogs->first()->quantity - $entryQty) < 0.0005) {
+                        $lastLog = $previousLogs->first();
+                        $allWarnings = array_merge($allWarnings, $this->evaluateCrossStepWarnings($session, $checkpoint, $entryItem));
+                        if ($unitWarn = $this->evaluateMovementUnitMismatchWarning($movement, (string) $entryItem->unit, $entryItem)) {
+                            $allWarnings[] = $unitWarn;
+                        }
+                        continue;
+                    }
+
+                    foreach ($previousLogs as $prev) {
+                        $prev->update([
+                            'voided_at'   => $now,
+                            'void_reason' => 'Superseded by updated multi-item report submission',
+                        ]);
+                    }
+
+                    $lastLog = QuantityLog::create([
+                        'shipping_session_id'   => $session->id,
+                        'session_checkpoint_id' => $checkpoint->id,
+                        'movement_id'           => $movement?->id,
+                        'packing_list_item_id'  => $entryItem->id,
+                        'report_id'             => $report->id,
+                        'action_key'            => $effectiveAction,
+                        'quantity'              => $entryQty,
+                        'unit'                  => $entryItem->unit,
+                        'client_event_id'       => $itemEventId,
+                        'reported_by'           => $reportedBy,
+                        'reported_at'           => $now,
+                    ]);
+
+                    $allWarnings = array_merge($allWarnings, $this->evaluateCrossStepWarnings($session, $checkpoint, $entryItem));
+                    if ($unitWarn = $this->evaluateMovementUnitMismatchWarning($movement, (string) $entryItem->unit, $entryItem)) {
+                        $allWarnings[] = $unitWarn;
+                    }
+                }
+
+                // Void logs for items that were removed from this report's multi-item list
+                if (!empty($processedItemIds)) {
+                    QuantityLog::where('report_id', $report->id)
+                        ->whereNull('discharge_session_id')
+                        ->whereNull('voided_at')
+                        ->whereNotIn('packing_list_item_id', $processedItemIds)
+                        ->update([
+                            'voided_at'   => $now,
+                            'void_reason' => 'Removed from multi-item report submission',
+                        ]);
+                }
+
+                return [
+                    'log'      => $lastLog,
+                    'warnings' => $allWarnings,
+                ];
+            }
+        }
+
         // Resolve target packing_list_item
         $item = $this->resolvePackingListItem($activeItems, $fieldValues);
 
@@ -286,9 +522,9 @@ class PackingListProgressService
             return ['log' => $existingByEvent, 'warnings' => $warnings];
         }
 
-        // Void previous non-void log(s) for same report + action_key + item (immutable correction)
+        // Void previous non-void non-session log(s) for same report + item (immutable correction)
         $previousLogs = QuantityLog::where('report_id', $report->id)
-            ->where('action_key', $effectiveAction)
+            ->whereNull('discharge_session_id')
             ->where('packing_list_item_id', $item->id)
             ->whereNull('voided_at')
             ->get();
@@ -363,15 +599,28 @@ class PackingListProgressService
                 });
         };
 
-        $doneByItem = QuantityLog::where('shipping_session_id', $session->id)
+        $rawDoneLogs = QuantityLog::where('shipping_session_id', $session->id)
             ->where('session_checkpoint_id', $checkpoint->id)
             ->whereNull('voided_at')
             ->whereNotNull('packing_list_item_id')
             ->where($finalizedFilter)
-            ->select('packing_list_item_id', DB::raw('SUM(quantity) as total_done'))
-            ->groupBy('packing_list_item_id')
-            ->pluck('total_done', 'packing_list_item_id')
-            ->map(fn ($v) => (float) $v);
+            ->orderByDesc('reported_at')
+            ->orderByDesc('id')
+            ->get(['id', 'report_id', 'discharge_session_id', 'packing_list_item_id', 'quantity']);
+
+        $seenReportItems = [];
+        $doneByItem = collect();
+        foreach ($rawDoneLogs as $dl) {
+            $itemId = (string) $dl->packing_list_item_id;
+            if ($dl->discharge_session_id === null && $dl->report_id !== null) {
+                $dedupKey = $dl->report_id . ':' . $itemId;
+                if (isset($seenReportItems[$dedupKey])) {
+                    continue;
+                }
+                $seenReportItems[$dedupKey] = true;
+            }
+            $doneByItem[$itemId] = ($doneByItem[$itemId] ?? 0.0) + (float) $dl->quantity;
+        }
 
         // In-progress quantity sums from OPEN (unclosed) discharge sessions.
         // Used to reserve capacity so concurrent PICs cannot over-allocate before sessions close.
@@ -457,6 +706,7 @@ class PackingListProgressService
                 'id'                    => (string) $item->id,
                 'line_no'               => (int) $item->line_no,
                 'item_name'             => $item->item_name,
+                'marks_number'          => $item->marks_number,
                 'measure_type'          => $item->measure_type,
                 'unit'                  => $item->unit,
                 'is_active'             => (bool) $item->is_active,
@@ -561,6 +811,15 @@ class PackingListProgressService
         // Per-movement progress (Decision 5 + Stage 3 unit matching & exceeds_allocated_quantity warnings)
         $movementRows = $this->computeMovementProgress($session, $checkpoint, $sequence, $warnings);
 
+        // Lightweight per-armada cargo manifest for Step 2 (from Step 1 Tongkang) and Step 4 (from Step 3 Truck)
+        $movementManifests = $this->computeMovementManifests(
+            $session,
+            $checkpoint,
+            $prevCheckpoint ?? null,
+            $sequence,
+            $finalizedFilter,
+        );
+
         $stageConfig = config("packing_list.stage_quantity_fields.{$sequence}", []);
 
         return [
@@ -575,8 +834,112 @@ class PackingListProgressService
             'overall'             => $overall,
             'items'               => $itemRows,
             'movements'           => $movementRows,
+            'movement_manifests'  => $movementManifests,
             'warnings'            => $warnings,
         ];
+    }
+
+    /**
+     * Build lightweight per-movement cargo manifest for Step 2 (inherited from Step 1 Tongkang)
+     * and Step 4 (inherited from Step 3 Truck). Returns an empty array for Step 1 & Step 3.
+     *
+     * Used as a soft default filter in mobile pickers to prevent cross-armada human error
+     * without blocking edge cases where an item needs fallback selection.
+     *
+     * @return array<string, array<string, array{loaded_quantity: float, discharged_quantity: float, remaining_quantity: float}>>
+     */
+    private function computeMovementManifests(
+        ShippingSession $session,
+        SessionCheckpoint $currentCheckpoint,
+        ?SessionCheckpoint $prevCheckpoint,
+        int $sequence,
+        callable $finalizedFilter,
+    ): array {
+        if (!in_array($sequence, [2, 4], true) || $prevCheckpoint === null) {
+            return [];
+        }
+
+        // 1. Finalized quantities loaded onto each movement at the paired previous step (Step 1 -> 2, Step 3 -> 4)
+        $prevLogs = QuantityLog::where('shipping_session_id', $session->id)
+            ->where('session_checkpoint_id', $prevCheckpoint->id)
+            ->whereNull('voided_at')
+            ->whereNotNull('movement_id')
+            ->whereNotNull('packing_list_item_id')
+            ->where($finalizedFilter)
+            ->orderByDesc('reported_at')
+            ->orderByDesc('id')
+            ->get(['id', 'movement_id', 'report_id', 'discharge_session_id', 'packing_list_item_id', 'quantity']);
+
+        if ($prevLogs->isEmpty()) {
+            return [];
+        }
+
+        $seenPrev = [];
+        $loadedByMovement = [];
+        foreach ($prevLogs as $log) {
+            $movId = (string) $log->movement_id;
+            $itemId = (string) $log->packing_list_item_id;
+            if ($log->discharge_session_id === null && $log->report_id !== null) {
+                $dedupKey = $log->report_id . ':' . $movId . ':' . $itemId;
+                if (isset($seenPrev[$dedupKey])) {
+                    continue;
+                }
+                $seenPrev[$dedupKey] = true;
+            }
+            $loadedByMovement[$movId][$itemId] = ($loadedByMovement[$movId][$itemId] ?? 0.0) + (float) $log->quantity;
+        }
+
+        if (empty($loadedByMovement)) {
+            return [];
+        }
+
+        // 2. Quantities already discharged/received (finalized OR open session) per movement at current step
+        $currentLogs = QuantityLog::where('shipping_session_id', $session->id)
+            ->where('session_checkpoint_id', $currentCheckpoint->id)
+            ->whereNull('voided_at')
+            ->whereNotNull('movement_id')
+            ->whereNotNull('packing_list_item_id')
+            ->where(static function ($q): void {
+                $q->whereNull('discharge_session_id')
+                    ->orWhereHas('dischargeSession', static function ($sq): void {
+                        $sq->whereIn('status', ['CLOSED', 'OPEN'])->whereNull('voided_at');
+                    });
+            })
+            ->orderByDesc('reported_at')
+            ->orderByDesc('id')
+            ->get(['id', 'movement_id', 'report_id', 'discharge_session_id', 'packing_list_item_id', 'quantity']);
+
+        $seenCurr = [];
+        $usedByMovement = [];
+        foreach ($currentLogs as $log) {
+            $movId = (string) $log->movement_id;
+            $itemId = (string) $log->packing_list_item_id;
+            if ($log->discharge_session_id === null && $log->report_id !== null) {
+                $dedupKey = $log->report_id . ':' . $movId . ':' . $itemId;
+                if (isset($seenCurr[$dedupKey])) {
+                    continue;
+                }
+                $seenCurr[$dedupKey] = true;
+            }
+            $usedByMovement[$movId][$itemId] = ($usedByMovement[$movId][$itemId] ?? 0.0) + (float) $log->quantity;
+        }
+
+        $manifests = [];
+        foreach ($loadedByMovement as $movId => $itemsMap) {
+            foreach ($itemsMap as $itemId => $loadedQty) {
+                if ($loadedQty <= 0) {
+                    continue;
+                }
+                $usedQty = (float) ($usedByMovement[$movId][$itemId] ?? 0.0);
+                $manifests[$movId][$itemId] = [
+                    'loaded_quantity'     => round($loadedQty, 3),
+                    'discharged_quantity' => round($usedQty, 3),
+                    'remaining_quantity'  => round(max(0.0, $loadedQty - $usedQty), 3),
+                ];
+            }
+        }
+
+        return $manifests;
     }
 
     /**
@@ -702,6 +1065,7 @@ class PackingListProgressService
                 'id'                => $id,
                 'line_no'           => (int) $i->line_no,
                 'item_name'         => $i->item_name,
+                'marks_number'      => $i->marks_number,
                 'total_quantity'    => round($planned, 3),
                 'unit'              => $i->unit,
                 'measure_type'      => $i->measure_type,
@@ -809,12 +1173,20 @@ class PackingListProgressService
         $explicitVal = $fieldValues['packing_list_item'] ?? null;
         if (is_string($explicitVal) && trim($explicitVal) !== '') {
             $norm = strtolower(trim($explicitVal));
-            // Match by ID, exact item_name, or label prefix ("item_name (qty unit)")
+            // Match by ID, marks_number, exact item_name, or label prefix ("marks — item_name (qty unit)")
             $found = $activeItems->first(function (PackingListItem $i) use ($norm) {
                 $nameNorm = strtolower(trim($i->item_name));
-                return strtolower((string) $i->id) === $norm
-                    || $nameNorm === $norm
-                    || str_starts_with($norm, $nameNorm . ' (');
+                $marksNorm = strtolower(trim((string) ($i->marks_number ?? '')));
+                if (strtolower((string) $i->id) === $norm || $nameNorm === $norm || str_starts_with($norm, $nameNorm . ' (')) {
+                    return true;
+                }
+                if ($marksNorm !== '') {
+                    return $marksNorm === $norm
+                        || str_starts_with($norm, $marksNorm . ' (')
+                        || str_starts_with($norm, $marksNorm . ' — ')
+                        || str_starts_with($norm, $marksNorm . ' - ');
+                }
+                return false;
             });
             if ($found) {
                 return $found;
@@ -960,11 +1332,25 @@ class PackingListProgressService
         $movements->loadMissing('parentMovement');
 
         // Load all non-void logs per movement with their units for unit-safe aggregation
-        $rawLogs = QuantityLog::where('shipping_session_id', $session->id)
+        $allMovementLogs = QuantityLog::where('shipping_session_id', $session->id)
             ->where('session_checkpoint_id', $checkpoint->id)
             ->whereNull('voided_at')
             ->whereNotNull('movement_id')
-            ->get(['movement_id', 'quantity', 'unit']);
+            ->orderByDesc('reported_at')
+            ->orderByDesc('id')
+            ->get(['id', 'report_id', 'discharge_session_id', 'packing_list_item_id', 'movement_id', 'quantity', 'unit']);
+
+        $seenMovReportItems = [];
+        $rawLogs = $allMovementLogs->filter(function ($log) use (&$seenMovReportItems) {
+            if ($log->discharge_session_id === null && $log->report_id !== null && $log->packing_list_item_id !== null) {
+                $dedupKey = $log->report_id . ':' . $log->packing_list_item_id;
+                if (isset($seenMovReportItems[$dedupKey])) {
+                    return false;
+                }
+                $seenMovReportItems[$dedupKey] = true;
+            }
+            return true;
+        });
 
         // Build per-movement breakdown keyed by normalized unit: [movement_id][norm_unit] => ['unit' => display, 'quantity' => sum]
         $unitsByMovement = [];

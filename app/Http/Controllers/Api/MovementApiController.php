@@ -67,6 +67,7 @@ class MovementApiController extends ApiController
 
         $movements = $this->movementService->resolveMovementsForCheckpoint($session, $checkpoint);
         $movements->loadMissing(['parentMovement', 'sessionCheckpoint.shippingSession']);
+        $movements->each(fn (Movement $m) => $m->setAttribute('target_checkpoint_id', $checkpoint->id));
 
         return $this->success(
             MovementResource::collection($movements),

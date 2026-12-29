@@ -90,14 +90,27 @@ class ReportApiController extends ApiController
             'latitude'     => ['nullable', 'numeric', 'between:-90,90'],
             'longitude'    => ['nullable', 'numeric', 'between:-180,180'],
             'event_at'     => ['nullable', 'date'],
-            'description'  => ['nullable', 'string', 'max:1000'],
-            'photos'       => ['nullable', 'array'],
+            'description'   => ['nullable', 'string', 'max:1000'],
+            'photos'        => ['nullable', 'array'],
+            'ciqp_agencies' => ['nullable', 'array'],
+            'is_draft'      => ['nullable', 'boolean'],
         ]);
 
         $fieldValues = $validated['fields'] ?? [];
+        if (array_key_exists('delivery_note_date', $validated) && !array_key_exists('delivery_note_date', $fieldValues)) {
+            $fieldValues['delivery_note_date'] = $validated['delivery_note_date'];
+        }
+        unset($fieldValues['__action_statuses'], $fieldValues['ciqp_record'], $fieldValues['ciqp_available_photos']);
+        $ciqpAgencies = $validated['ciqp_agencies'] ?? ($fieldValues['ciqp_agencies'] ?? null);
+        if (!is_array($ciqpAgencies)) {
+            $ciqpAgencies = null;
+        }
         $actionKey = $validated['action_key'] ?? null;
 
-        $allKeys = array_keys($fieldValues);
+        $allKeys = array_values(array_diff(
+            array_keys($fieldValues),
+            ['ciqp_agencies', 'ciqp_record', 'ciqp_available_photos', '__action_statuses']
+        ));
         if (!empty($validated['photos']) && is_array($validated['photos'])) {
             foreach ($validated['photos'] as $p) {
                 if (is_array($p) && !empty($p['field_key'])) {
@@ -117,7 +130,11 @@ class ReportApiController extends ApiController
             ->keyBy('field_key');
 
         foreach ($allKeys as $k) {
-            $sf = $snapshotFields->get((string) $k);
+            $keyStr = (string) $k;
+            if (str_starts_with($keyStr, 'foto_equipment_') || str_starts_with($keyStr, 'equipment_')) {
+                continue;
+            }
+            $sf = $snapshotFields->get($keyStr);
             $fScope = $sf['scope'] ?? 'MOVEMENT';
             if ($fScope !== 'CHECKPOINT') {
                 throw new \App\Exceptions\BusinessException(
@@ -180,7 +197,10 @@ class ReportApiController extends ApiController
             isset($validated['longitude']) ? (float) $validated['longitude'] : null,
             !empty($validated['event_at']) ? Carbon::parse($validated['event_at']) : null,
             $validated['description'] ?? null,
-            isset($validated['base_version']) ? (int) $validated['base_version'] : null
+            isset($validated['base_version']) ? (int) $validated['base_version'] : null,
+            $ciqpAgencies,
+            (bool) ($validated['is_draft'] ?? false),
+            $actionKey
         );
 
         $report->loadMissing(['reportValues.templateField', 'photos.templateField', 'createdBy', 'sessionCheckpoint.pics.user']);
@@ -294,13 +314,20 @@ class ReportApiController extends ApiController
             'fields'          => ['nullable', 'array'],
             'latitude'        => ['nullable', 'numeric', 'between:-90,90'],
             'longitude'       => ['nullable', 'numeric', 'between:-180,180'],
-            'event_at'        => ['nullable', 'date'],
-            'moved_quantity'  => ['nullable', 'numeric', 'min:0', 'max:999999999.99', 'decimal:0,2'],
+            'event_at'           => ['nullable', 'date'],
+            'delivery_note_date' => ['nullable', 'date_format:Y-m-d'],
+            'fields.delivery_note_date' => ['nullable', 'date_format:Y-m-d'],
+            'moved_quantity'     => ['nullable', 'numeric', 'min:0', 'max:999999999.99', 'decimal:0,2'],
             'description'     => ['nullable', 'string', 'max:1000'],
             'photos'          => ['nullable', 'array'],
+            'is_draft'        => ['nullable', 'boolean'],
         ]);
 
         $fieldValues = $validated['fields'] ?? [];
+        if (array_key_exists('delivery_note_date', $validated) && !array_key_exists('delivery_note_date', $fieldValues)) {
+            $fieldValues['delivery_note_date'] = $validated['delivery_note_date'];
+        }
+        unset($fieldValues['__action_statuses'], $fieldValues['ciqp_record'], $fieldValues['ciqp_available_photos']);
         $actionKey = $validated['action_key'] ?? null;
 
         $existingReport = \App\Models\Report::where('movement_id', $movement->id)
@@ -364,20 +391,20 @@ class ReportApiController extends ApiController
             'equipment_port', 'jenis_equipment', 'dermaga_pelindo', 'jadwal_sandar_pelindo',
             'waktu_sandar', 'waktu_ukur', 'waktu_timbang',
             'jumlah_referensi_sts', 'jumlah_didischarge_sesi', 'status_discharge',
-            'lokasi_storage', 'status_custom_inspection', 'license_plate', 'packing_list_item', 'packing_list_item_id',
+            'lokasi_storage', 'status_custom_inspection', 'license_plate', 'packing_list_item', 'packing_list_item_id', 'packing_list_items',
             'quantity', 'quantity_moved', 'jumlah_diterima', 'truk_berangkat',
-            'nomor_surat_jalan', 'nomor_dokumen', 'nama_penerima', 'nama_penerima_site',
+            'nomor_surat_jalan', 'delivery_note_date', 'nomor_dokumen', 'nama_penerima', 'nama_penerima_site',
             'kondisi_barang', 'trigger_finance',
         ];
 
         $recognizedPhotoSlots = [
             'foto_surat_jalan_pod', 'foto_surat_jalan_ttd_cap', 'foto_truck_depan', 'foto_truck_samping',
-            'foto_sim_supir', 'foto_stnk', 'foto_stnk_truk', 'foto_lashing_truk', 'foto_truk_berangkat',
+            'foto_sim_supir', 'foto_stnk', 'foto_stnk_truk', 'tire_photos', 'foto_lashing_truk', 'foto_truk_berangkat',
             'foto_surat_jalan', 'foto_equipment', 'foto_equipment_lct', 'foto_ciqp_approval',
             'foto_discharge_equipment', 'foto_kargo_mv', 'foto_sandar_longside', 'foto_progress_bongkar',
             'foto_lashing_tongkang', 'foto_barge_cast_off', 'foto_crane_sling_prep', 'foto_berthing_pelindo',
             'foto_proses_sandar_mv', 'foto_discharge_port', 'foto_cargo_temporary_storage',
-            'foto_custom_inspection', 'foto_truk_depan', 'foto_truk_samping', 'foto_tiket_timbang',
+            'foto_custom_inspection', 'foto_truk_depan', 'foto_truk_samping', 'foto_tiket_timbang', 'foto_muat_barang',
         ];
 
         $checkpoint->loadMissing('checkpoint');
@@ -396,12 +423,18 @@ class ReportApiController extends ApiController
             ];
             $sentLegacyDischargeFields = array_values(array_intersect(array_keys($fieldValues), $legacyDischargeFieldKeys));
             if (!empty($sentLegacyDischargeFields)) {
-                return response()->json([
-                    'success' => false,
-                    'error_code' => 'LEGACY_DISCHARGE_FIELDS_DISABLED',
-                    'message' => 'Gunakan Sesi Bongkar; perbarui aplikasi',
-                    'disabled_fields' => $sentLegacyDischargeFields,
-                ], 422);
+                $otherFields = array_diff(array_keys($fieldValues), $legacyDischargeFieldKeys);
+                if (empty($otherFields)) {
+                    return response()->json([
+                        'success' => false,
+                        'error_code' => 'LEGACY_DISCHARGE_FIELDS_DISABLED',
+                        'message' => 'Gunakan Sesi Bongkar; perbarui aplikasi',
+                        'disabled_fields' => $sentLegacyDischargeFields,
+                    ], 422);
+                }
+                foreach ($sentLegacyDischargeFields as $legacyKey) {
+                    unset($fieldValues[$legacyKey]);
+                }
             }
         }
 
@@ -471,18 +504,21 @@ class ReportApiController extends ApiController
 
         $photosData = [];
 
-        // 1. Support multipart file uploads keyed by field_key
+        // 1. Support multipart file uploads keyed by field_key (single file or array of files)
         if ($request->hasFile('photos')) {
-            foreach ($request->file('photos') as $fieldKey => $uploadedFile) {
-                if ($uploadedFile && $uploadedFile->isValid()) {
-                    $path = $uploadedFile->store('reports/photos', 'public');
-                    $photosData[] = [
-                        'field_key'  => (string) $fieldKey,
-                        'action_key' => $actionKey,
-                        'photo_url'  => Storage::disk('public')->url($path),
-                        'taken_at'   => Carbon::now(),
-                        'sort_order' => 0,
-                    ];
+            foreach ($request->file('photos') as $fieldKey => $uploadedItem) {
+                $files = is_array($uploadedItem) ? $uploadedItem : [$uploadedItem];
+                foreach ($files as $idx => $uploadedFile) {
+                    if ($uploadedFile && $uploadedFile->isValid()) {
+                        $path = $uploadedFile->store('reports/photos', 'public');
+                        $photosData[] = [
+                            'field_key'  => (string) $fieldKey,
+                            'action_key' => $actionKey,
+                            'photo_url'  => Storage::disk('public')->url($path),
+                            'taken_at'   => Carbon::now(),
+                            'sort_order' => (int) $idx,
+                        ];
+                    }
                 }
             }
         }
@@ -586,6 +622,8 @@ class ReportApiController extends ApiController
                 isset($validated['moved_quantity']) ? (float) $validated['moved_quantity'] : null,
                 $validated['description'] ?? null,
                 isset($validated['base_version']) ? (int) $validated['base_version'] : null,
+                (bool) ($validated['is_draft'] ?? false),
+                $actionKey,
             );
 
             $qtyResult = $this->packingListProgressService->recordQuantityFromReport(

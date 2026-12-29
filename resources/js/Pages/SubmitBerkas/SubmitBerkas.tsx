@@ -4,6 +4,7 @@ import axios from 'axios';
 import { CheckCircle2, Lock } from 'lucide-react';
 import DashboardLayout from '@/Layouts/DashboardLayout';
 import PageHeader from '@/Components/PageHeader';
+import { PageScrollJumpWrapper } from '@/Components/ScrollJumpControls';
 import { Button } from '@/Components/ui/button';
 import { WizardProvider } from './context/WizardContext';
 import { useWizard } from './hooks/useWizard';
@@ -200,7 +201,7 @@ function SubmitBerkasHubContent({
   };
 
   return (
-    <div className="space-y-6">
+    <PageScrollJumpWrapper className="space-y-6">
       {/* ── KONDISI 1: FORM WIZARD (Step 1 s/d 6) ── */}
       {isWizardActive && selectedCustomer ? (
         <>
@@ -298,7 +299,7 @@ function SubmitBerkasHubContent({
         onClose={() => setIsCreateCustomerOpen(false)}
         onCustomerCreated={handleCustomerCreated}
       />
-    </div>
+    </PageScrollJumpWrapper>
   );
 }
 

@@ -22,6 +22,7 @@ class PackingListItem extends Model
         'source_document_id',
         'line_no',
         'item_name',
+        'marks_number',
         'total_quantity',
         'unit',
         'measure_type',
@@ -54,5 +55,15 @@ class PackingListItem extends Model
     public function quantityLogs(): HasMany
     {
         return $this->hasMany(QuantityLog::class, 'packing_list_item_id');
+    }
+
+    /**
+     * Primary operational display label for field workers:
+     * prefers Marks Number when present, falls back to item_name (e.g. bulk cargo).
+     */
+    public function displayLabel(): string
+    {
+        $marks = trim((string) ($this->marks_number ?? ''));
+        return $marks !== '' ? $marks : (string) $this->item_name;
     }
 }

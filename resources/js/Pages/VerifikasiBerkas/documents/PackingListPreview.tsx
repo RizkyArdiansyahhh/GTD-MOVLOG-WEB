@@ -1,4 +1,5 @@
-import { Package } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Package, Search, X } from 'lucide-react';
 import type { VerificationDocument } from '../types';
 import {
     PreviewHeader,
@@ -69,6 +70,15 @@ function extractMeasurement(
 }
 
 export default function PackingListPreview({ document }: PackingListPreviewProps) {
+    const [cargoQuery, setCargoQuery] = useState('');
+    const [cargoPage, setCargoPage] = useState(1);
+    const CARGO_PAGE_SIZE = 25;
+
+    useEffect(() => {
+        setCargoQuery('');
+        setCargoPage(1);
+    }, [document.id]);
+
     const data = getDocumentData(document);
     const structured = hasStructuredShape(data);
 
@@ -82,7 +92,45 @@ export default function PackingListPreview({ document }: PackingListPreviewProps
     const consignee = normalizeParty(data.consignee);
     const transport = data.transportDetail ?? null;
 
-    const cargoList = Array.isArray(data.cargoDetail) ? data.cargoDetail : [];
+    const cargoList = useMemo(
+        () => (Array.isArray(data.cargoDetail) ? data.cargoDetail : []),
+        [data.cargoDetail],
+    );
+    const filteredCargoEntries = useMemo(() => {
+        const q = cargoQuery.trim().toLowerCase();
+        const rows: Array<{ item: any; idx: number }> = [];
+        for (let idx = 0; idx < cargoList.length; idx++) {
+            const item = cargoList[idx];
+            if (q) {
+                const haystack = [
+                    item?.marksNumber,
+                    item?.descriptionOfGoods,
+                    item?.description,
+                    item?.type,
+                    item?.brand,
+                    item?.remark,
+                ]
+                    .filter((v) => isPresent(v))
+                    .map((v) => String(v))
+                    .join(' ')
+                    .toLowerCase();
+                if (!haystack.includes(q)) continue;
+            }
+            rows.push({ item, idx });
+        }
+        return rows;
+    }, [cargoList, cargoQuery]);
+
+    const shouldPaginateCargo = filteredCargoEntries.length > CARGO_PAGE_SIZE;
+    const totalCargoPages = Math.max(
+        1,
+        shouldPaginateCargo ? Math.ceil(filteredCargoEntries.length / CARGO_PAGE_SIZE) : 1,
+    );
+    const safeCargoPage = Math.min(cargoPage, totalCargoPages);
+    const cargoStart = shouldPaginateCargo ? (safeCargoPage - 1) * CARGO_PAGE_SIZE : 0;
+    const visibleCargoEntries = shouldPaginateCargo
+        ? filteredCargoEntries.slice(cargoStart, cargoStart + CARGO_PAGE_SIZE)
+        : filteredCargoEntries;
     const hasGoodsQuantities = cargoList.some(
         (item: any) => Array.isArray(item?.goodsQuantities) && item.goodsQuantities.length > 0,
     );
@@ -218,11 +266,53 @@ export default function PackingListPreview({ document }: PackingListPreviewProps
                             </span>
                         }
                     >
+                        {cargoList.length > 10 && (
+                            <div className="mb-3 flex items-center gap-2">
+                                <div className="relative flex-1">
+                                    <Search
+                                        size={14}
+                                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={cargoQuery}
+                                        onChange={(e) => {
+                                            setCargoQuery(e.target.value);
+                                            setCargoPage(1);
+                                        }}
+                                        placeholder="Cari nomor marking atau nama barang..."
+                                        className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-7 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#06283A] focus:bg-white focus:outline-none"
+                                    />
+                                    {cargoQuery && (
+                                        <button
+                                            type="button"
+                                            aria-label="Hapus pencarian"
+                                            onClick={() => {
+                                                setCargoQuery('');
+                                                setCargoPage(1);
+                                            }}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                        >
+                                            <X size={13} />
+                                        </button>
+                                    )}
+                                </div>
+                                {cargoQuery && (
+                                    <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                                        {filteredCargoEntries.length} / {cargoList.length}
+                                    </span>
+                                )}
+                            </div>
+                        )}
                         {cargoList.length === 0 ? (
                             <p className="text-xs text-slate-400 italic">No cargo items recorded.</p>
+                        ) : visibleCargoEntries.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic py-4 text-center">
+                                Tidak ada barang yang cocok dengan &ldquo;{cargoQuery}&rdquo;.
+                            </p>
                         ) : hasGoodsQuantities ? (
                             <div className="space-y-3">
-                                {cargoList.map((item: any, idx: number) => {
+                                {visibleCargoEntries.map(({ item, idx }) => {
                                     const goodsQuantities: GoodsQuantityRow[] = Array.isArray(item?.goodsQuantities)
                                         ? item.goodsQuantities
                                         : [];
@@ -356,7 +446,7 @@ export default function PackingListPreview({ document }: PackingListPreviewProps
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                        {cargoList.map((item: any, idx: number) => {
+                                        {visibleCargoEntries.map(({ item, idx }) => {
                                             const typeVal = isPresent(item?.type) ? String(item.type) : '';
                                             const brandVal = isPresent(item?.brand) ? String(item.brand) : '';
                                             const qtyGoods = item?.quantityOfGoods ?? item?.quantityGoods;
@@ -437,6 +527,34 @@ export default function PackingListPreview({ document }: PackingListPreviewProps
                                         })}
                                     </tbody>
                                 </table>
+                            </div>
+                        )}
+                        {shouldPaginateCargo && (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-[11px] text-slate-600">
+                                <span>
+                                    Menampilkan {cargoStart + 1}–{Math.min(cargoStart + CARGO_PAGE_SIZE, filteredCargoEntries.length)} dari {filteredCargoEntries.length} item
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        disabled={safeCargoPage <= 1}
+                                        onClick={() => setCargoPage((p) => Math.max(1, p - 1))}
+                                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                                    >
+                                        <ChevronLeft size={13} /> Prev
+                                    </button>
+                                    <span className="font-mono px-1">
+                                        {safeCargoPage} / {totalCargoPages}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        disabled={safeCargoPage >= totalCargoPages}
+                                        onClick={() => setCargoPage((p) => Math.min(totalCargoPages, p + 1))}
+                                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                                    >
+                                        Next <ChevronRight size={13} />
+                                    </button>
+                                </div>
                             </div>
                         )}
                     </PreviewSection>

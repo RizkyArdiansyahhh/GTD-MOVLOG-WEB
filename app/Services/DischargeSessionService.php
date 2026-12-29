@@ -1308,6 +1308,7 @@ class DischargeSessionService
                 return [
                     'packing_list_item_id' => $first->packing_list_item_id,
                     'item_name'            => $first->packingListItem?->item_name ?? 'Kargo Umum (Tanpa Packing List)',
+                    'marks_number'         => $first->packingListItem?->marks_number,
                     'unit'                 => $first->unit,
                     'total_quantity'       => round((float) $group->sum('quantity'), 3),
                 ];
@@ -1350,6 +1351,7 @@ class DischargeSessionService
             'id'                   => (string) $log->id,
             'packing_list_item_id' => $log->packing_list_item_id,
             'item_name'            => $log->packingListItem?->item_name ?? 'Kargo Umum (Tanpa Packing List)',
+            'marks_number'         => $log->packingListItem?->marks_number,
             'measure_type'         => $log->packingListItem?->measure_type,
             'quantity'             => round((float) $log->quantity, 3),
             'unit'                 => $log->unit,

@@ -55,9 +55,9 @@ export default function MovementReportModal({
     const [dischargeNotes, setDischargeNotes] = useState('');
     const [isSubmittingDischarge, setIsSubmittingDischarge] = useState(false);
 
-    // Selected files per photo slot
-    const [photoFiles, setPhotoFiles] = useState<Record<string, File>>({});
-    const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+    // Selected files per photo slot (supports multiple images per slot)
+    const [photoFiles, setPhotoFiles] = useState<Record<string, File[]>>({});
+    const [previewUrls, setPreviewUrls] = useState<Record<string, string[]>>({});
     const [expandedPhoto, setExpandedPhoto] = useState<{ url: string; label: string } | null>(null);
 
     // GPS & Event time
@@ -113,6 +113,9 @@ export default function MovementReportModal({
                     initialFields[k] = v;
                 }
             });
+        }
+        if (!initialFields['delivery_note_date'] && (movement.report as any)?.delivery_note_date) {
+            initialFields['delivery_note_date'] = String((movement.report as any).delivery_note_date).slice(0, 10);
         }
         setFieldValues(initialFields);
         setPhotoFiles({});
@@ -178,20 +181,40 @@ export default function MovementReportModal({
         );
     };
 
-    const handleFileChange = (fieldKey: string, file: File | null) => {
-        if (!file) {
-            const newFiles = { ...photoFiles };
-            delete newFiles[fieldKey];
-            setPhotoFiles(newFiles);
-
-            const newPreviews = { ...previewUrls };
-            delete newPreviews[fieldKey];
-            setPreviewUrls(newPreviews);
+    const handleFileChange = (fieldKey: string, fileList: FileList | null) => {
+        if (!fileList || fileList.length === 0) {
             return;
         }
+        const addedFiles = Array.from(fileList);
+        const addedPreviews = addedFiles.map((f) => URL.createObjectURL(f));
+        setPhotoFiles((prev) => ({
+            ...prev,
+            [fieldKey]: [...(prev[fieldKey] || []), ...addedFiles],
+        }));
+        setPreviewUrls((prev) => ({
+            ...prev,
+            [fieldKey]: [...(prev[fieldKey] || []), ...addedPreviews],
+        }));
+    };
 
-        setPhotoFiles((prev) => ({ ...prev, [fieldKey]: file }));
-        setPreviewUrls((prev) => ({ ...prev, [fieldKey]: URL.createObjectURL(file) }));
+    const handleRemovePendingPhoto = (fieldKey: string, index: number) => {
+        setPhotoFiles((prev) => {
+            const list = [...(prev[fieldKey] || [])];
+            list.splice(index, 1);
+            const next = { ...prev };
+            if (list.length > 0) next[fieldKey] = list;
+            else delete next[fieldKey];
+            return next;
+        });
+        setPreviewUrls((prev) => {
+            const list = [...(prev[fieldKey] || [])];
+            const [removed] = list.splice(index, 1);
+            if (removed) URL.revokeObjectURL(removed);
+            const next = { ...prev };
+            if (list.length > 0) next[fieldKey] = list;
+            else delete next[fieldKey];
+            return next;
+        });
     };
 
     const handleSetCurrentTime = () => {
@@ -237,8 +260,14 @@ export default function MovementReportModal({
             }
         });
 
-        Object.entries(photoFiles).forEach(([k, file]) => {
-            formData.append(`photos[${k}]`, file);
+        Object.entries(photoFiles).forEach(([k, files]) => {
+            if (files.length === 1) {
+                formData.append(`photos[${k}]`, files[0]);
+            } else {
+                files.forEach((file) => {
+                    formData.append(`photos[${k}][]`, file);
+                });
+            }
         });
 
         if (latitude) formData.append('latitude', latitude);
@@ -386,13 +415,6 @@ export default function MovementReportModal({
                     sort_order: 1,
                 },
                 {
-                    field_key: 'kapasitas_tongkang',
-                    label: 'Kapasitas Tongkang (Ton)',
-                    field_type: 'number',
-                    required: true,
-                    sort_order: 2,
-                },
-                {
                     field_key: 'status_ciqp',
                     label: 'Status CIQP (Custom, Inspection, Quarantine)',
                     field_type: 'dropdown',
@@ -537,6 +559,13 @@ export default function MovementReportModal({
                     required: true,
                     sort_order: 5,
                 },
+                {
+                    field_key: 'delivery_note_date',
+                    label: 'Tanggal Surat Jalan',
+                    field_type: 'date',
+                    required: false,
+                    sort_order: 6,
+                },
             ];
             fields.push(...standardStep3Fields);
         } else if (stage.stage_order === 4) {
@@ -559,6 +588,17 @@ export default function MovementReportModal({
             ];
             fields.push(...standardStep4Fields);
         }
+    }
+
+    // Ensure legacy Step 3 snapshots also expose Tanggal Surat Jalan (delivery_note_date)
+    if (stage.stage_order === 3 && !fields.some((f) => f.field_key === 'delivery_note_date')) {
+        fields.push({
+            field_key: 'delivery_note_date',
+            label: 'Tanggal Surat Jalan',
+            field_type: 'date',
+            required: false,
+            sort_order: 98,
+        });
     }
 
     // Fallback: If snapshot has no photo slots, provide default slots per step order
@@ -585,9 +625,10 @@ export default function MovementReportModal({
                 { field_key: 'foto_truk_samping', label: 'Foto Truk Samping (Muatan)', field_type: 'photo', required: true, sort_order: 2 },
                 { field_key: 'foto_sim_supir', label: 'Foto SIM Supir', field_type: 'photo', required: true, sort_order: 3 },
                 { field_key: 'foto_stnk_truk', label: 'Foto STNK Truk', field_type: 'photo', required: true, sort_order: 4 },
-                { field_key: 'foto_lashing_truk', label: 'Foto Lashing Truk', field_type: 'photo', required: true, sort_order: 5 },
-                { field_key: 'foto_truk_berangkat', label: 'Foto Truk Berangkat', field_type: 'photo', required: true, sort_order: 6 },
-                { field_key: 'foto_surat_jalan', label: 'Foto Surat Jalan', field_type: 'photo', required: true, sort_order: 7 }
+                { field_key: 'tire_photos', label: 'Foto Ban', field_type: 'photo', required: false, sort_order: 5 },
+                { field_key: 'foto_lashing_truk', label: 'Foto Lashing Truk', field_type: 'photo', required: true, sort_order: 6 },
+                { field_key: 'foto_truk_berangkat', label: 'Foto Truk Berangkat', field_type: 'photo', required: true, sort_order: 7 },
+                { field_key: 'foto_surat_jalan', label: 'Foto Surat Jalan', field_type: 'photo', required: true, sort_order: 8 }
             );
         } else if (stage.stage_order === 4) {
             basePhotoSlots.push(
@@ -626,6 +667,15 @@ export default function MovementReportModal({
     });
 
     const photoSlots = [...basePhotoSlots, ...dynamicPhotoSlots];
+    if (stage.stage_order === 3 && !photoSlots.some((ps) => ps.field_key === 'tire_photos')) {
+        photoSlots.push({
+            field_key: 'tire_photos',
+            label: 'Foto Ban',
+            field_type: 'photo',
+            required: false,
+            sort_order: 98,
+        });
+    }
 
     // Helper map of existing photos grouped by field_key (supports multi-photo gallery)
     const existingPhotosBySlot = new Map<string, Array<{ id?: string | number; photo_url: string; caption?: string | null }>>();
@@ -663,7 +713,7 @@ export default function MovementReportModal({
         if (field.field_key === 'nama_tongkang' || field.options_source === 'barges') {
             selectOptions = barges.map((b) => ({
                 value: b.name,
-                label: `${b.name} (${b.capacity_ton ?? 0} Ton)`,
+                label: b.name,
             }));
         } else if (field.field_key === 'dermaga_pelindo' || field.options_source === 'berths') {
             selectOptions = berths.map((b) => ({
@@ -737,17 +787,7 @@ export default function MovementReportModal({
                         value={val}
                         onChange={(e) => {
                             const selected = e.target.value;
-                            setFieldValues((prev) => {
-                                const next = { ...prev, [field.field_key]: selected };
-                                // Auto-fill barge capacity if barge chosen
-                                if (field.field_key === 'nama_tongkang') {
-                                    const matched = barges.find((b) => b.name === selected);
-                                    if (matched && matched.capacity_ton) {
-                                        next['kapasitas_tongkang'] = matched.capacity_ton;
-                                    }
-                                }
-                                return next;
-                            });
+                            setFieldValues((prev) => ({ ...prev, [field.field_key]: selected }));
                         }}
                         className={`w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all ${
                             isReadOnly ? 'opacity-90 cursor-not-allowed bg-slate-100 font-medium' : ''
@@ -775,6 +815,28 @@ export default function MovementReportModal({
                             isReadOnly ? 'opacity-90 cursor-not-allowed bg-slate-100 font-medium' : ''
                         }`}
                     />
+                ) : field.field_type === 'date' || field.field_key === 'delivery_note_date' ? (
+                    <div className="space-y-1">
+                        <input
+                            disabled={isReadOnly}
+                            type="date"
+                            value={val ? String(val).slice(0, 10) : ''}
+                            onChange={(e) =>
+                                setFieldValues((prev) => ({
+                                    ...prev,
+                                    [field.field_key]: e.target.value,
+                                }))
+                            }
+                            className={`w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-[#06283A] focus:outline-none focus:ring-2 focus:ring-[#F5B800]/20 focus:border-[#F5B800] transition-all ${
+                                isReadOnly ? 'opacity-90 cursor-not-allowed bg-slate-100 font-medium' : ''
+                            }`}
+                        />
+                        {val && /^\d{4}-\d{2}-\d{2}/.test(String(val)) && (
+                            <p className="text-[11px] text-slate-500">
+                                Format tampilan: {String(val).slice(8, 10)}/{String(val).slice(5, 7)}/{String(val).slice(0, 4)}
+                            </p>
+                        )}
+                    </div>
                 ) : (
                     <input
                         disabled={isReadOnly}
@@ -811,8 +873,8 @@ export default function MovementReportModal({
 
     const renderPhotoSlotItem = (slot: TemplatePhotoSlot) => {
         const photosInSlot = existingPhotosBySlot.get(slot.field_key) || [];
-        const previewUrl = previewUrls[slot.field_key];
-        const hasPhoto = photosInSlot.length > 0 || Boolean(previewUrl);
+        const slotPreviews = previewUrls[slot.field_key] || [];
+        const hasPhoto = photosInSlot.length > 0 || slotPreviews.length > 0;
 
         return (
             <div
@@ -865,21 +927,35 @@ export default function MovementReportModal({
                 {hasPhoto ? (
                     <div className="space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
-                            {previewUrl && (
+                            {slotPreviews.map((pUrl, pIdx) => (
                                 <div
+                                    key={`pending-${pIdx}`}
                                     className="relative group cursor-pointer"
-                                    onClick={() => setExpandedPhoto({ url: previewUrl, label: slot.label })}
+                                    onClick={() => setExpandedPhoto({ url: pUrl, label: `${slot.label} (Baru ${pIdx + 1})` })}
                                 >
                                     <img
-                                        src={previewUrl}
+                                        src={pUrl}
                                         alt={slot.label}
                                         className="w-16 h-14 object-cover rounded-lg border-2 border-amber-400 group-hover:opacity-90 transition-opacity"
                                     />
+                                    {!isReadOnly && (
+                                        <button
+                                            type="button"
+                                            onClick={(ev) => {
+                                                ev.stopPropagation();
+                                                handleRemovePendingPhoto(slot.field_key, pIdx);
+                                            }}
+                                            className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center shadow"
+                                            title="Hapus foto"
+                                        >
+                                            ×
+                                        </button>
+                                    )}
                                     <span className="absolute bottom-0 inset-x-0 bg-amber-600/80 text-[8px] text-white text-center font-bold py-0.5 rounded-b-lg">
                                         Baru
                                     </span>
                                 </div>
-                            )}
+                            ))}
                             {photosInSlot.map((p, idx) => (
                                 <div
                                     key={p.id || idx}
@@ -909,6 +985,24 @@ export default function MovementReportModal({
                         <span className="text-[11px] text-slate-400 italic">
                             Belum ada foto diunggah
                         </span>
+                    </div>
+                )}
+                {!isReadOnly && (
+                    <div className="mt-2">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#06283A] hover:bg-slate-50 cursor-pointer">
+                            <Upload size={13} />
+                            <span>{slot.field_key === 'tire_photos' ? 'Pilih Foto Ban (Multiple)' : 'Pilih Foto'}</span>
+                            <input
+                                type="file"
+                                accept="image/jpeg,image/jpg,image/png,image/webp"
+                                multiple={slot.field_key === 'tire_photos'}
+                                className="hidden"
+                                onChange={(e) => {
+                                    handleFileChange(slot.field_key, e.target.files);
+                                    e.target.value = '';
+                                }}
+                            />
+                        </label>
                     </div>
                 )}
             </div>

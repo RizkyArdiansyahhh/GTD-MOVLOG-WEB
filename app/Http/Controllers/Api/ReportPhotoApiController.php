@@ -75,7 +75,9 @@ class ReportPhotoApiController extends ApiController
             ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
             ->first();
 
-        $slotScope = $templateField?->scope ?? $slot['scope'] ?? 'MOVEMENT';
+        $slotScope = str_starts_with($fieldKey, 'foto_equipment_')
+            ? 'CHECKPOINT'
+            : ($templateField?->scope ?? $slot['scope'] ?? 'MOVEMENT');
         if ($slotScope !== 'CHECKPOINT') {
             throw new \App\Exceptions\BusinessException(
                 "Slot foto '{$fieldKey}' bukan slot foto laporan umum (scope: {$slotScope}). Gunakan endpoint armada.",
@@ -245,7 +247,9 @@ class ReportPhotoApiController extends ApiController
                 'foto_sim_supir',
                 'foto_stnk',
                 'foto_stnk_truk',
+                'tire_photos',
                 'foto_lashing_truk',
+                'foto_muat_barang',
                 'foto_truk_berangkat',
                 'foto_surat_jalan',
                 'foto_equipment',
@@ -298,7 +302,9 @@ class ReportPhotoApiController extends ApiController
             ->when($templateId, fn ($q) => $q->where('template_id', $templateId))
             ->first();
 
-        $slotScope = $templateField?->scope ?? $slot['scope'] ?? 'MOVEMENT';
+        $slotScope = str_starts_with($fieldKey, 'foto_equipment_')
+            ? 'CHECKPOINT'
+            : ($templateField?->scope ?? $slot['scope'] ?? 'MOVEMENT');
         $targetMovement = $movement;
 
         if ($slotScope === 'CHECKPOINT') {

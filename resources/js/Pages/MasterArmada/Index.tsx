@@ -353,7 +353,6 @@ export default function Index() {
                                 <TableRow>
                                     <TableHead>Nama Tongkang</TableHead>
                                     <TableHead>Call Sign</TableHead>
-                                    <TableHead>Kapasitas</TableHead>
                                     <TableHead>Status</TableHead>
                                     <TableHead className="text-right">Aksi</TableHead>
                                 </TableRow>
@@ -362,7 +361,7 @@ export default function Index() {
                                 {filteredBarges.length === 0 ? (
                                     <TableRow>
                                         <TableCell
-                                            colSpan={5}
+                                            colSpan={4}
                                             className="py-8 text-center text-zinc-500"
                                         >
                                             Belum ada data tongkang yang sesuai.
@@ -380,9 +379,6 @@ export default function Index() {
                                                 </TableCell>
                                                 <TableCell className="text-zinc-700">
                                                     {barge.call_sign || '-'}
-                                                </TableCell>
-                                                <TableCell className="tabular-nums text-zinc-700">
-                                                    {formatCapacity(barge.capacity_ton)}
                                                 </TableCell>
                                                 <TableCell>
                                                     <span
@@ -433,7 +429,6 @@ export default function Index() {
                                     <TableHead>Plat Nomor</TableHead>
                                     <TableHead>Merek / Model</TableHead>
                                     <TableHead>Vendor</TableHead>
-                                    <TableHead>Kapasitas</TableHead>
                                     <TableHead>Status</TableHead>
                                     <TableHead className="text-right">Aksi</TableHead>
                                 </TableRow>
@@ -442,7 +437,7 @@ export default function Index() {
                                 {filteredTrucks.length === 0 ? (
                                     <TableRow>
                                         <TableCell
-                                            colSpan={6}
+                                            colSpan={5}
                                             className="py-8 text-center text-zinc-500"
                                         >
                                             Belum ada data truk yang sesuai.
@@ -463,9 +458,6 @@ export default function Index() {
                                                 </TableCell>
                                                 <TableCell className="text-zinc-700">
                                                     {truck.vendor_name || '-'}
-                                                </TableCell>
-                                                <TableCell className="tabular-nums text-zinc-700">
-                                                    {formatCapacity(truck.capacity_ton)}
                                                 </TableCell>
                                                 <TableCell>
                                                     <span
@@ -561,47 +553,24 @@ export default function Index() {
                                     )}
                                 </div>
 
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <div>
-                                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                            Call Sign
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={bargeForm.data.call_sign}
-                                            onChange={(e) =>
-                                                bargeForm.setData('call_sign', e.target.value)
-                                            }
-                                            placeholder="Opsional"
-                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#06283A] focus:outline-hidden"
-                                        />
-                                        {bargeForm.errors.call_sign && (
-                                            <p className="mt-1 text-[11px] text-red-600">
-                                                {bargeForm.errors.call_sign}
-                                            </p>
-                                        )}
-                                    </div>
-                                    <div>
-                                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                            Kapasitas (Ton)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0"
-                                            value={bargeForm.data.capacity_ton}
-                                            onChange={(e) =>
-                                                bargeForm.setData('capacity_ton', e.target.value)
-                                            }
-                                            placeholder="0"
-                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#06283A] focus:outline-hidden"
-                                        />
-                                        {bargeForm.errors.capacity_ton && (
-                                            <p className="mt-1 text-[11px] text-red-600">
-                                                {bargeForm.errors.capacity_ton}
-                                            </p>
-                                        )}
-                                    </div>
+                                <div>
+                                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                                        Call Sign
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={bargeForm.data.call_sign}
+                                        onChange={(e) =>
+                                            bargeForm.setData('call_sign', e.target.value)
+                                        }
+                                        placeholder="Opsional"
+                                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#06283A] focus:outline-hidden"
+                                    />
+                                    {bargeForm.errors.call_sign && (
+                                        <p className="mt-1 text-[11px] text-red-600">
+                                            {bargeForm.errors.call_sign}
+                                        </p>
+                                    )}
                                 </div>
 
                                 <div>
@@ -713,37 +682,15 @@ export default function Index() {
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <div>
-                                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                            Kapasitas (Ton)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0"
-                                            value={truckForm.data.capacity_ton}
-                                            onChange={(e) =>
-                                                truckForm.setData('capacity_ton', e.target.value)
-                                            }
-                                            placeholder="Opsional"
-                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#06283A] focus:outline-hidden"
-                                        />
-                                        {truckForm.errors.capacity_ton && (
-                                            <p className="mt-1 text-[11px] text-red-600">
-                                                {truckForm.errors.capacity_ton}
-                                            </p>
-                                        )}
-                                    </div>
-                                    <div>
-                                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                                            Status
-                                        </label>
-                                        <select
-                                            value={truckForm.data.status}
-                                            onChange={(e) =>
-                                                truckForm.setData(
-                                                    'status',
+                                <div>
+                                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                                        Status
+                                    </label>
+                                    <select
+                                        value={truckForm.data.status}
+                                        onChange={(e) =>
+                                            truckForm.setData(
+                                                'status',
                                                     e.target.value as ArmadaStatus
                                                 )
                                             }
@@ -758,7 +705,6 @@ export default function Index() {
                                                 {truckForm.errors.status}
                                             </p>
                                         )}
-                                    </div>
                                 </div>
 
                                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">

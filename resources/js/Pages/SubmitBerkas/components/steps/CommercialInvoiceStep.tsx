@@ -346,7 +346,7 @@ export function CommercialInvoiceStep() {
               cursor: 'pointer',
             }}
           >
-            Isi Data Contoh (Alat Berat)
+            Isi Data Contoh (Kargo Box)
           </button>
           <button
             type="button"

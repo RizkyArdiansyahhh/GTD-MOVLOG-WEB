@@ -197,3 +197,58 @@ body {
 .animate-popover-in {
     animation: popover-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+/* ── Scroll-Position-Aware Jump Controls (Document Pages) ─────── */
+.scroll-jump-container {
+    overflow-y: auto;
+    container-type: scroll-state;
+}
+
+.scroll-jump-sentinel {
+    display: block;
+    width: 100%;
+    height: 1px;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.scroll-jump-btn {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    translate: 0 8px;
+}
+
+.scroll-jump-arrow {
+    display: inline-flex;
+    rotate: 0deg;
+    will-change: rotate;
+}
+
+.scroll-jump-arrow[data-direction="up"] {
+    rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .scroll-jump-btn {
+        transition:
+            visibility 0.24s,
+            opacity 0.24s ease,
+            translate 0.24s ease,
+            background-color 0.18s ease,
+            color 0.18s ease,
+            border-color 0.18s ease;
+    }
+
+    .scroll-jump-arrow {
+        transition: rotate 0.36s cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+}
+
+.scroll-jump-btn[data-visible="true"] {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    translate: 0 0;
+}
+

@@ -50,6 +50,8 @@ export interface ReportFormFieldValue {
 /** Ringkasan report TERBARU milik 1 session_checkpoint (dipakai sebagai "detail step"). */
 export interface CheckpointLatestReport {
     id: string;
+    status?: string | null;
+    actionStatuses?: Record<string, string> | null;
     eventAt: string | null; // ISO timestamp
     description: string | null;
     movedQuantity: number | null;
@@ -142,6 +144,59 @@ export interface MovementItemView {
 }
 
 /** Data 1 session_checkpoint untuk 1 shipment, digabung dengan definisi checkpoint & report terbaru. */
+export interface PbmTripView {
+    id: string;
+    tripNo: number;
+    status: "in_progress" | "completed" | "void" | string;
+    departedAt: string | null;
+    departedLat: number | null;
+    departedLng: number | null;
+    departedByName?: string | null;
+    arrivedAt: string | null;
+    arrivedLat: number | null;
+    arrivedLng: number | null;
+    arrivedByName?: string | null;
+    onboardAt: string | null;
+    onboardLat: number | null;
+    onboardLng: number | null;
+    onboardByName?: string | null;
+    voidReason?: string | null;
+    voidedByName?: string | null;
+}
+
+export interface CiqpAgencyPhotoView {
+    id: string;
+    photo_url: string;
+    caption: string | null;
+    client_event_id: string | null;
+    taken_at: string | null;
+}
+
+export interface CiqpAgencyClearanceView {
+    id: string | null;
+    agency_code: string;
+    label: string;
+    is_required: boolean;
+    status: "PENDING" | "IN_PROGRESS" | "CLEARED" | "REJECTED" | string;
+    document_number: string | null;
+    valid_until: string | null;
+    notes: string | null;
+    cleared_at: string | null;
+    updated_by_name: string | null;
+    updated_at: string | null;
+    photos: CiqpAgencyPhotoView[];
+}
+
+export interface CiqpRecordView {
+    id: string;
+    status: "PENDING" | "IN_PROGRESS" | "CLEARED" | "REJECTED" | string;
+    cleared_at: string | null;
+    notes: string | null;
+    required_count: number;
+    cleared_count: number;
+    agencies: CiqpAgencyClearanceView[];
+}
+
 export interface CheckpointStepView {
     checkpointId: number;
     order: number;
@@ -152,6 +207,8 @@ export interface CheckpointStepView {
     actualFinish: string | null;
     templateSnapshot?: Record<string, any> | null;
     movements?: MovementItemView[];
+    pbmTrips?: PbmTripView[];
+    ciqpRecord?: CiqpRecordView | null;
     packingListProgress?: PackingListProgressData | null;
     latestReport: CheckpointLatestReport | null;
 }

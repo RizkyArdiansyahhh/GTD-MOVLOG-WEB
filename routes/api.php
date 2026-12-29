@@ -64,6 +64,7 @@ Route::prefix('v1')->middleware(\App\Http\Middleware\CheckMinAppVersion::class)-
         // Sessions & Checkpoints (Phase 5D API & Phase 5H Complete)
         Route::get('sessions', [\App\Http\Controllers\Api\SessionApiController::class, 'index'])->name('sessions.index');
         Route::get('sessions/{session}', [\App\Http\Controllers\Api\SessionApiController::class, 'show'])->name('sessions.show');
+        Route::get('sessions/{session}/pic-report/export', [\App\Http\Controllers\Api\SessionApiController::class, 'exportPicReport'])->name('sessions.picReport.export');
         Route::get('sessions/{session}/packing-list-items', [\App\Http\Controllers\Api\SessionApiController::class, 'packingListItems'])->name('sessions.packingListItems');
         Route::get('sessions/{session}/allocation-summary', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'allocationSummary'])->name('sessions.allocationSummary');
         Route::get('sessions/{session}/checkpoints/{checkpoint}/packing-list-progress', [\App\Http\Controllers\Api\PackingListProgressApiController::class, 'progress'])->name('sessions.checkpoints.packingListProgress');
@@ -109,6 +110,12 @@ Route::prefix('v1')->middleware(\App\Http\Middleware\CheckMinAppVersion::class)-
         // Report Photos (Phase 5G Photo API)
         Route::post('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report/photos', [\App\Http\Controllers\Api\ReportPhotoApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.movements.report.photos.store');
         Route::delete('sessions/{session}/checkpoints/{checkpoint}/movements/{movement}/report/photos/{photo}', [\App\Http\Controllers\Api\ReportPhotoApiController::class, 'destroy'])->name('sessions.checkpoints.movements.report.photos.destroy');
+
+        // PBM Trips (Per-Trip Departure/Arrival/Onboard Tracking for Step 1)
+        Route::get('sessions/{session}/checkpoints/{checkpoint}/pbm-trips', [\App\Http\Controllers\Api\PbmTripApiController::class, 'index'])->name('sessions.checkpoints.pbmTrips.index');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/pbm-trips', [\App\Http\Controllers\Api\PbmTripApiController::class, 'store'])->middleware('idempotent')->name('sessions.checkpoints.pbmTrips.store');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/pbm-trips/{trip}/milestone', [\App\Http\Controllers\Api\PbmTripApiController::class, 'recordMilestone'])->middleware('idempotent')->name('sessions.checkpoints.pbmTrips.milestone');
+        Route::post('sessions/{session}/checkpoints/{checkpoint}/pbm-trips/{trip}/void', [\App\Http\Controllers\Api\PbmTripApiController::class, 'void'])->middleware('idempotent')->name('sessions.checkpoints.pbmTrips.void');
     });
 
     // ─── Testing-only foundation test probes ──────────────────────────────
