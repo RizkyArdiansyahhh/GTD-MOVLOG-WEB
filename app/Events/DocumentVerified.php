@@ -21,6 +21,11 @@ class DocumentVerified implements ShouldBroadcastNow
         public string $assignmentNo
     ) {}
 
+    public function broadcastWhen(): bool
+    {
+        return (bool) config('broadcasting.legacy_customer_events_enabled', false);
+    }
+
     public function broadcastOn(): array
     {
         return [

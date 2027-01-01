@@ -13,6 +13,7 @@ import {
     RefreshCw,
     Truck,
     UserCheck,
+    UserMinus,
 } from 'lucide-react';
 import type { CustomerNotificationItem, PageProps } from '@/types';
 import { cn } from '@/lib/utils';
@@ -74,7 +75,17 @@ const CATEGORY_VISUALS: Record<string, NotificationCategoryVisual> = {
         iconClassName: 'text-emerald-600',
         boxClassName: 'bg-emerald-50/70 border-emerald-100/80',
     },
+    session_created: {
+        icon: FileCheck,
+        iconClassName: 'text-emerald-600',
+        boxClassName: 'bg-emerald-50/70 border-emerald-100/80',
+    },
     stage_assigned: {
+        icon: UserCheck,
+        iconClassName: 'text-indigo-600',
+        boxClassName: 'bg-indigo-50/70 border-indigo-100/80',
+    },
+    session_assigned: {
         icon: UserCheck,
         iconClassName: 'text-indigo-600',
         boxClassName: 'bg-indigo-50/70 border-indigo-100/80',
@@ -83,6 +94,21 @@ const CATEGORY_VISUALS: Record<string, NotificationCategoryVisual> = {
         icon: MapPin,
         iconClassName: 'text-amber-600',
         boxClassName: 'bg-amber-50/70 border-amber-100/80',
+    },
+    session_updated: {
+        icon: MapPin,
+        iconClassName: 'text-amber-600',
+        boxClassName: 'bg-amber-50/70 border-amber-100/80',
+    },
+    session_completed: {
+        icon: Truck,
+        iconClassName: 'text-emerald-600',
+        boxClassName: 'bg-emerald-50/70 border-emerald-100/80',
+    },
+    session_unassigned: {
+        icon: UserMinus,
+        iconClassName: 'text-rose-600',
+        boxClassName: 'bg-rose-50/70 border-rose-100/80',
     },
     shipment_stage_updated: {
         icon: MapPin,
@@ -249,7 +275,7 @@ export default function NotificationDropdown({
         }
 
         setOpenState(false);
-        if (item.url) {
+        if (typeof item.url === 'string' && item.url.trim().length > 0) {
             router.visit(item.url);
         }
     };

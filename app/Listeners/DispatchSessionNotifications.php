@@ -12,6 +12,8 @@ use App\Jobs\SendFcmNotificationJob;
 use App\Models\NotificationDelivery;
 use App\Models\SessionCheckpoint;
 use App\Models\SessionCheckpointPic;
+use App\Models\User;
+use App\Services\Notifications\NotificationRealtimeBroadcaster;
 use App\Services\Notifications\NotificationWriterService;
 use App\Services\Notifications\SessionNotificationRecipientResolver;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
@@ -27,6 +29,7 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
     public function __construct(
         private readonly SessionNotificationRecipientResolver $resolver,
         private readonly NotificationWriterService $writer,
+        private readonly NotificationRealtimeBroadcaster $realtimeBroadcaster,
     ) {
         $this->connection = (string) config('notifications.queue_connection', 'redis_notifications');
         $this->queue = (string) config('notifications.queue_name', 'notifications');
@@ -56,15 +59,23 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             return;
         }
 
+        /** @var list<array{user: User, notification_id: string, pipeline_mode: string}> $pendingRealtime */
+        $pendingRealtime = [];
+
         match (true) {
-            $event instanceof SessionCreated   => $this->handleCreated($event),
-            $event instanceof SessionAssigned  => $this->handleAssigned($event),
-            $event instanceof SessionUpdated   => $this->handleUpdated($event),
-            $event instanceof SessionCompleted => $this->handleCompleted($event),
+            $event instanceof SessionCreated   => $this->handleCreated($event, $pendingRealtime),
+            $event instanceof SessionAssigned  => $this->handleAssigned($event, $pendingRealtime),
+            $event instanceof SessionUpdated   => $this->handleUpdated($event, $pendingRealtime),
+            $event instanceof SessionCompleted => $this->handleCompleted($event, $pendingRealtime),
         };
+
+        $this->flushRealtimeBroadcasts($pendingRealtime);
     }
 
-    private function handleCreated(SessionCreated $event): void
+    /**
+     * @param  list<array{user: User, notification_id: string, pipeline_mode: string}>  $pendingRealtime
+     */
+    private function handleCreated(SessionCreated $event, array &$pendingRealtime): void
     {
         $session = $event->session;
         $recipients = $this->resolver->forSessionCreated($session, $event->actorId);
@@ -89,13 +100,40 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             );
 
             $this->dispatchPendingFcmDeliveries($result['notification_id']);
+
+            if ($result['inserted']) {
+                $pendingRealtime[] = [
+                    'user'            => $user,
+                    'notification_id' => $result['notification_id'],
+                    'pipeline_mode'   => $event->pipelineMode,
+                ];
+            }
         }
     }
 
-    private function handleAssigned(SessionAssigned $event): void
+    /**
+     * @param  list<array{user: User, notification_id: string, pipeline_mode: string}>  $pendingRealtime
+     */
+    private function handleAssigned(SessionAssigned $event, array &$pendingRealtime): void
     {
         $session = $event->session;
-        $recipients = $this->resolver->forSessionAssigned($event->addedPicUserIds, $event->actorId);
+        $addedRecipients = $this->resolver->forSessionAssigned(
+            $event->addedPicUserIds,
+            $event->actorId,
+            $event->addedStagesByUser,
+            $event->removedStagesByUser,
+        );
+        $removedRecipients = $this->resolver->forSessionUnassigned(
+            $event->removedPicUserIds,
+            $event->addedPicUserIds,
+            $event->actorId,
+            $event->removedStagesByUser,
+            $event->addedStagesByUser,
+        );
+
+        if ($addedRecipients->isEmpty() && $removedRecipients->isEmpty()) {
+            return;
+        }
 
         $sessionCheckpoints = SessionCheckpoint::query()
             ->with('checkpoint')
@@ -109,15 +147,19 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             ->get()
             ->groupBy('session_checkpoint_id');
 
-        foreach ($recipients as $user) {
-            $userId = (string) $user->id;
-            $assignedStages = $sessionCheckpoints->filter(function (SessionCheckpoint $cp) use ($userId, $pivotByCheckpoint): bool {
+        $stagesHeldByUser = static function (string $userId) use ($sessionCheckpoints, $pivotByCheckpoint) {
+            return $sessionCheckpoints->filter(function (SessionCheckpoint $cp) use ($userId, $pivotByCheckpoint): bool {
                 if ((string) ($cp->pic_user_id ?? '') === $userId) {
                     return true;
                 }
                 $pics = $pivotByCheckpoint->get($cp->id);
                 return $pics !== null && $pics->contains(fn (SessionCheckpointPic $p) => (string) $p->user_id === $userId);
             })->values();
+        };
+
+        foreach ($addedRecipients as $user) {
+            $userId = (string) $user->id;
+            $assignedStages = $stagesHeldByUser($userId);
 
             $checkpointId = null;
             $checkpointSeq = null;
@@ -180,6 +222,109 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             );
 
             $this->dispatchPendingFcmDeliveries($result['notification_id']);
+
+            if ($result['inserted']) {
+                $pendingRealtime[] = [
+                    'user'            => $user,
+                    'notification_id' => $result['notification_id'],
+                    'pipeline_mode'   => $event->pipelineMode,
+                ];
+            }
+        }
+
+        foreach ($removedRecipients as $user) {
+            $userId = (string) $user->id;
+            $remainingStages = $stagesHeldByUser($userId);
+
+            $removedStageName = null;
+            $removedStageCount = null;
+            $removedStageSummary = null;
+
+            if ($remainingStages->isEmpty()) {
+                $title = __('notifications.internal.session_unassigned', [
+                    'assignment_no' => $session->assignment_no,
+                ], 'id');
+            } else {
+                $addedStageIdsForUser = array_values(array_unique(array_filter(array_map(
+                    'strval',
+                    (array) ($event->addedStagesByUser[$userId] ?? [])
+                ))));
+                $removedStageIds = array_values(array_diff(
+                    array_values(array_unique(array_filter(array_map(
+                        'strval',
+                        (array) ($event->removedStagesByUser[$userId] ?? [])
+                    )))),
+                    $addedStageIdsForUser,
+                ));
+                $removedStages = $sessionCheckpoints
+                    ->filter(fn (SessionCheckpoint $cp) => in_array((string) $cp->id, $removedStageIds, true))
+                    ->values();
+                $removedStageCount = $removedStages->count();
+
+                if ($removedStageCount === 1) {
+                    /** @var SessionCheckpoint $singleRemoved */
+                    $singleRemoved = $removedStages->first();
+                    $removedSeq = $singleRemoved->checkpoint?->sequence !== null
+                        ? (int) $singleRemoved->checkpoint->sequence
+                        : 1;
+                    $removedStageName = (string) ($singleRemoved->checkpoint?->name ?? __('notifications.fallback.transit_checkpoint', [], 'id'));
+                    $title = __('notifications.internal.session_unassigned_single_stage', [
+                        'sequence'      => $removedSeq,
+                        'stage_name'    => $removedStageName,
+                        'assignment_no' => $session->assignment_no,
+                    ], 'id');
+                } elseif ($removedStageCount > 1) {
+                    $sequences = $removedStages
+                        ->map(fn (SessionCheckpoint $cp) => (int) ($cp->checkpoint?->sequence ?? 0))
+                        ->filter(fn (int $s) => $s > 0)
+                        ->unique()
+                        ->sort()
+                        ->values()
+                        ->all();
+                    $removedStageSummary = $this->formatStageSummary($sequences, $removedStageCount);
+                    $title = __('notifications.internal.session_unassigned_multi_stage', [
+                        'count'         => $removedStageCount,
+                        'stage_summary' => $removedStageSummary,
+                        'assignment_no' => $session->assignment_no,
+                    ], 'id');
+                } else {
+                    $removedStageCount = null;
+                    $title = __('notifications.internal.session_unassigned_stage_fallback', [
+                        'assignment_no' => $session->assignment_no,
+                    ], 'id');
+                }
+            }
+
+            $result = $this->writer->writeOnce(
+                recipient: $user,
+                eventCode: 'SESSION_UNASSIGNED',
+                shippingSessionId: (string) $session->id,
+                dedupeKey: "SESSION_UNASSIGNED:{$session->id}:{$event->batchUlid}:{$user->id}",
+                data: [
+                    'type'                  => 'session_unassigned',
+                    'event_code'            => 'SESSION_UNASSIGNED',
+                    'title'                 => $title,
+                    'shipment_id'           => (string) $session->id,
+                    'shipping_session_id'   => (string) $session->id,
+                    'session_checkpoint_id' => null,
+                    'checkpoint_sequence'   => null,
+                    'stage_name'            => $removedStageName,
+                    'stage_count'           => $removedStageCount,
+                    'stage_summary'         => $removedStageSummary,
+                    'assignment_no'         => (string) $session->assignment_no,
+                    'url'                   => null,
+                ],
+            );
+
+            $this->dispatchPendingFcmDeliveries($result['notification_id']);
+
+            if ($result['inserted']) {
+                $pendingRealtime[] = [
+                    'user'            => $user,
+                    'notification_id' => $result['notification_id'],
+                    'pipeline_mode'   => $event->pipelineMode,
+                ];
+            }
         }
     }
 
@@ -200,7 +345,10 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
         return 'Tahap ' . implode(', ', $sequences);
     }
 
-    private function handleUpdated(SessionUpdated $event): void
+    /**
+     * @param  list<array{user: User, notification_id: string, pipeline_mode: string}>  $pendingRealtime
+     */
+    private function handleUpdated(SessionUpdated $event, array &$pendingRealtime): void
     {
         $session = $event->session;
         $completedCp = $event->completedCheckpoint;
@@ -221,32 +369,12 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             ? (int) $event->nextCheckpoint->checkpoint->sequence
             : null;
 
-        $nextPicIds = [];
-        if ($event->nextCheckpoint) {
-            $nextPicIds = SessionCheckpointPic::where('session_checkpoint_id', $event->nextCheckpoint->id)
-                ->pluck('user_id')
-                ->map(fn ($id) => (string) $id)
-                ->all();
-            if (!empty($event->nextCheckpoint->pic_user_id)) {
-                $nextPicIds[] = (string) $event->nextCheckpoint->pic_user_id;
-            }
-            $nextPicIds = array_values(array_unique($nextPicIds));
-        }
+        $nextPicTitle = __('notifications.internal.session_updated_pic', [
+            'next_stage'    => $internalNextName,
+            'assignment_no' => $session->assignment_no,
+        ], 'id');
 
-        foreach ($groups['internal'] as $user) {
-            $isNextPic = in_array((string) $user->id, $nextPicIds, true);
-            $title = $isNextPic
-                ? __('notifications.internal.session_updated_pic', [
-                    'completed_stage' => $completedStageNameId,
-                    'assignment_no'   => $session->assignment_no,
-                    'next_stage'      => $internalNextName,
-                ], 'id')
-                : __('notifications.internal.session_updated', [
-                    'completed_stage' => $completedStageNameId,
-                    'assignment_no'   => $session->assignment_no,
-                    'next_stage'      => $internalNextName,
-                ], 'id');
-
+        foreach ($groups['next_pic'] as $user) {
             $result = $this->writer->writeOnce(
                 recipient: $user,
                 eventCode: 'SESSION_UPDATED',
@@ -255,19 +383,67 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
                 data: [
                     'type'                  => 'session_updated',
                     'event_code'            => 'SESSION_UPDATED',
-                    'title'                 => $title,
+                    'title'                 => $nextPicTitle,
                     'shipment_id'           => (string) $session->id,
                     'shipping_session_id'   => (string) $session->id,
                     'session_checkpoint_id' => $nextCheckpointId,
                     'checkpoint_sequence'   => $nextCheckpointSeq,
                     'stage_name'            => $nextStageName !== null ? (string) $nextStageName : null,
-                    'is_next_pic'           => $isNextPic,
+                    'is_next_pic'           => true,
+                    'recipient_role'        => 'next_pic',
                     'assignment_no'         => (string) $session->assignment_no,
                     'url'                   => $monitoringUrl,
                 ],
             );
 
             $this->dispatchPendingFcmDeliveries($result['notification_id']);
+
+            if ($result['inserted']) {
+                $pendingRealtime[] = [
+                    'user'            => $user,
+                    'notification_id' => $result['notification_id'],
+                    'pipeline_mode'   => $event->pipelineMode,
+                ];
+            }
+        }
+
+        $monitorTitle = __('notifications.internal.session_updated', [
+            'completed_stage' => $completedStageNameId,
+            'assignment_no'   => $session->assignment_no,
+            'next_stage'      => $internalNextName,
+        ], 'id');
+
+        foreach ($groups['monitor'] as $user) {
+            $result = $this->writer->writeOnce(
+                recipient: $user,
+                eventCode: 'SESSION_UPDATED',
+                shippingSessionId: (string) $session->id,
+                dedupeKey: "SESSION_UPDATED:{$session->id}:stage_{$seq}:{$user->id}",
+                data: [
+                    'type'                  => 'session_updated',
+                    'event_code'            => 'SESSION_UPDATED',
+                    'title'                 => $monitorTitle,
+                    'shipment_id'           => (string) $session->id,
+                    'shipping_session_id'   => (string) $session->id,
+                    'session_checkpoint_id' => $nextCheckpointId,
+                    'checkpoint_sequence'   => $nextCheckpointSeq,
+                    'stage_name'            => $nextStageName !== null ? (string) $nextStageName : null,
+                    'is_next_pic'           => false,
+                    'recipient_role'        => 'monitor',
+                    'assignment_no'         => (string) $session->assignment_no,
+                    'url'                   => $monitoringUrl,
+                ],
+            );
+
+            $this->dispatchPendingFcmDeliveries($result['notification_id']);
+
+            if ($result['inserted']) {
+                $pendingRealtime[] = [
+                    'user'            => $user,
+                    'notification_id' => $result['notification_id'],
+                    'pipeline_mode'   => $event->pipelineMode,
+                ];
+            }
         }
 
         // Customer: single combined English message matching legacy ShipmentStageUpdated language
@@ -308,7 +484,10 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
         }
     }
 
-    private function handleCompleted(SessionCompleted $event): void
+    /**
+     * @param  list<array{user: User, notification_id: string, pipeline_mode: string}>  $pendingRealtime
+     */
+    private function handleCompleted(SessionCompleted $event, array &$pendingRealtime): void
     {
         $session = $event->session;
         $event->completedCheckpoint->loadMissing('checkpoint');
@@ -346,6 +525,14 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             );
 
             $this->dispatchPendingFcmDeliveries($result['notification_id']);
+
+            if ($result['inserted']) {
+                $pendingRealtime[] = [
+                    'user'            => $user,
+                    'notification_id' => $result['notification_id'],
+                    'pipeline_mode'   => $event->pipelineMode,
+                ];
+            }
         }
 
         // Customer parity with legacy ShipmentCompleted
@@ -373,6 +560,33 @@ class DispatchSessionNotifications implements ShouldQueueAfterCommit
             );
 
             $this->dispatchPendingFcmDeliveries($result['notification_id']);
+        }
+    }
+
+    /**
+     * Flush realtime broadcasts AFTER all notification writes and pending FCM jobs have been
+     * dispatched. Stops after the first failure within a single listener execution so Reverb
+     * downtime only incurs one attempt and one exception report per execution.
+     *
+     * @param  list<array{user: User, notification_id: string, pipeline_mode: string}>  $pendingRealtime
+     */
+    private function flushRealtimeBroadcasts(array $pendingRealtime): void
+    {
+        foreach ($pendingRealtime as $item) {
+            try {
+                $succeeded = $this->realtimeBroadcaster->broadcastCreated(
+                    $item['user'],
+                    $item['notification_id'],
+                    $item['pipeline_mode'],
+                );
+            } catch (\Throwable $e) {
+                report($e);
+                break;
+            }
+
+            if ($succeeded === false) {
+                break;
+            }
         }
     }
 

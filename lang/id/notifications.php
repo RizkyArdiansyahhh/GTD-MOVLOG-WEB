@@ -7,8 +7,15 @@ return [
         'session_assigned_single_stage' => 'Anda ditugaskan pada Tahap :sequence (:stage_name) untuk sesi :assignment_no.',
         'session_assigned_multi_stage'  => 'Anda ditugaskan pada :count tahap (:stage_summary) untuk sesi :assignment_no.',
         'session_updated'               => 'Tahap :completed_stage selesai. Sesi :assignment_no berlanjut ke :next_stage.',
-        'session_updated_pic'           => 'Giliran Anda: Tahap :completed_stage selesai, :next_stage pada sesi :assignment_no siap dikerjakan.',
-        'session_completed'             => 'Sesi :assignment_no telah selesai dan diterima di :destination.',
+        'session_updated_pic'               => 'Tahap :next_stage pada sesi #:assignment_no siap Anda kerjakan.',
+        'session_unassigned'                => 'Penugasan Anda pada sesi #:assignment_no telah dicabut.',
+        'session_unassigned_single_stage'   => 'Penugasan Anda pada Tahap :sequence (:stage_name) sesi #:assignment_no telah dicabut.',
+        'session_unassigned_multi_stage'    => 'Penugasan Anda pada :count tahap (:stage_summary) sesi #:assignment_no telah dicabut.',
+        'session_unassigned_stage_fallback' => 'Penugasan Anda pada salah satu tahap sesi #:assignment_no telah dicabut.',
+        'session_completed'                 => 'Sesi :assignment_no telah selesai dan diterima di :destination.',
+    ],
+    'push' => [
+        'session_unassigned_title' => 'Penugasan Dicabut',
     ],
     'customer' => [
         'session_updated_with_next' => 'Kargo :assignment_no selesai di :checkpoint_name, kini di :next_checkpoint_name.',

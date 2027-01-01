@@ -21,6 +21,11 @@ class ShipmentUpdated implements ShouldBroadcastNow
         public string $message
     ) {}
 
+    public function broadcastWhen(): bool
+    {
+        return (bool) config('broadcasting.legacy_customer_events_enabled', false);
+    }
+
     public function broadcastOn(): array
     {
         return [

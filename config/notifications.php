@@ -33,4 +33,11 @@ return [
     'fcm_enabled' => filter_var(env('FCM_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
     'firebase_credentials' => env('FIREBASE_CREDENTIALS'),
     'android_channel_id' => env('NOTIFICATIONS_ANDROID_CHANNEL_ID', 'gtd_shipping_updates'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Web Realtime Broadcasting (Laravel Reverb)
+    |--------------------------------------------------------------------------
+    */
+    'realtime_enabled' => filter_var(env('NOTIFICATIONS_REALTIME_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
 ];

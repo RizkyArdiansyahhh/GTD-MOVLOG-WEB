@@ -48,13 +48,50 @@ class SessionNotificationRecipientResolver
 
     /**
      * SESSION_ASSIGNED: only newly added PICs from diff, excluding actor.
+     * When stage maps are supplied, excludes users who were only added and removed on the
+     * exact same stage(s) (no-op).
      *
      * @param  list<string>  $addedPicUserIds
+     * @param  array<string, list<string>>  $addedStagesByUser
+     * @param  array<string, list<string>>  $removedStagesByUser
      * @return Collection<int, User>
      */
-    public function forSessionAssigned(array $addedPicUserIds, ?string $actorId = null): Collection
-    {
-        $ids = array_values(array_unique(array_filter(array_map('strval', $addedPicUserIds))));
+    public function forSessionAssigned(
+        array $addedPicUserIds,
+        ?string $actorId = null,
+        array $addedStagesByUser = [],
+        array $removedStagesByUser = [],
+    ): Collection {
+        $hasStageMaps = !empty($addedStagesByUser) || !empty($removedStagesByUser);
+        if ($hasStageMaps) {
+            $candidateIds = array_values(array_unique(array_filter(array_map(
+                'strval',
+                array_merge($addedPicUserIds, array_keys($addedStagesByUser))
+            ))));
+
+            $ids = [];
+            foreach ($candidateIds as $uid) {
+                $addedStages = array_values(array_unique(array_filter(array_map(
+                    'strval',
+                    (array) ($addedStagesByUser[$uid] ?? [])
+                ))));
+                $removedStages = array_values(array_unique(array_filter(array_map(
+                    'strval',
+                    (array) ($removedStagesByUser[$uid] ?? [])
+                ))));
+
+                if (!empty($addedStages)) {
+                    if (!empty(array_diff($addedStages, $removedStages))) {
+                        $ids[] = $uid;
+                    }
+                } elseif (in_array($uid, array_map('strval', $addedPicUserIds), true)) {
+                    $ids[] = $uid;
+                }
+            }
+        } else {
+            $ids = array_values(array_unique(array_filter(array_map('strval', $addedPicUserIds))));
+        }
+
         if (empty($ids)) {
             return collect();
         }
@@ -68,10 +105,84 @@ class SessionNotificationRecipientResolver
     }
 
     /**
-     * SESSION_UPDATED: active monitors (supervisor, staff, super-admin) + active PICs on next checkpoint
+     * SESSION_UNASSIGNED: active removed PICs from diff, excluding actor.
+     * When stage maps (`$removedStagesByUser` / `$addedStagesByUser`) are supplied,
+     * the same-batch exclusion applies ONLY when the PIC is removed and added on the
+     * SAME stage (no-op); removal from a different stage is preserved.
+     * Without stage maps, falls back to excluding anyone in `$addedPicUserIds`.
+     *
+     * @param  list<string>  $removedPicUserIds
+     * @param  list<string>  $addedPicUserIds
+     * @param  array<string, list<string>>  $removedStagesByUser
+     * @param  array<string, list<string>>  $addedStagesByUser
+     * @return Collection<int, User>
+     */
+    public function forSessionUnassigned(
+        array $removedPicUserIds,
+        array $addedPicUserIds = [],
+        ?string $actorId = null,
+        array $removedStagesByUser = [],
+        array $addedStagesByUser = [],
+    ): Collection {
+        $hasStageMaps = !empty($removedStagesByUser) || !empty($addedStagesByUser);
+
+        if ($hasStageMaps) {
+            $candidateIds = array_values(array_unique(array_filter(array_map(
+                'strval',
+                array_merge($removedPicUserIds, array_keys($removedStagesByUser))
+            ))));
+
+            $removedIds = [];
+            foreach ($candidateIds as $uid) {
+                $removedStages = array_values(array_unique(array_filter(array_map(
+                    'strval',
+                    (array) ($removedStagesByUser[$uid] ?? [])
+                ))));
+                $addedStages = array_values(array_unique(array_filter(array_map(
+                    'strval',
+                    (array) ($addedStagesByUser[$uid] ?? [])
+                ))));
+
+                if (!empty($removedStages)) {
+                    if (!empty(array_diff($removedStages, $addedStages))) {
+                        $removedIds[] = $uid;
+                    }
+                } elseif (!in_array($uid, array_map('strval', $addedPicUserIds), true)) {
+                    $removedIds[] = $uid;
+                }
+            }
+        } else {
+            $addedIds = array_values(array_unique(array_filter(array_map('strval', $addedPicUserIds))));
+            $removedIds = array_values(array_diff(
+                array_values(array_unique(array_filter(array_map('strval', $removedPicUserIds)))),
+                $addedIds,
+            ));
+        }
+
+        if (empty($removedIds)) {
+            return collect();
+        }
+
+        $users = User::query()
+            ->where('status', UserStatus::Active->value)
+            ->whereIn('id', $removedIds)
+            ->get();
+
+        return $this->excludeActor($users, $actorId);
+    }
+
+    /**
+     * SESSION_UPDATED: active PICs on next checkpoint (`next_pic`) + active monitors
+     * (`monitor`, disjoint from `next_pic` so overlap receives only the `next_pic` copy)
+     * + `internal` union (preserving exact recipient count & legacy superset parity)
      * + Customer isolated by session.customer_id, excluding actor.
      *
-     * @return array{internal: Collection<int, User>, customer: Collection<int, User>}
+     * @return array{
+     *     next_pic: Collection<int, User>,
+     *     monitor: Collection<int, User>,
+     *     internal: Collection<int, User>,
+     *     customer: Collection<int, User>
+     * }
      */
     public function forSessionUpdated(
         ShippingSession $session,
@@ -89,20 +200,32 @@ class SessionNotificationRecipientResolver
             $picIds = array_values(array_unique(array_filter(array_map('strval', $picIds))));
         }
 
-        $internal = User::query()
-            ->select('users.*')
-            ->distinct()
-            ->where('status', UserStatus::Active->value)
-            ->where(function ($q) use ($picIds) {
-                $q->whereHas('roles', fn ($r) => $r->whereIn('name', UserRole::monitorRoles()));
-                if (!empty($picIds)) {
-                    $q->orWhereIn('id', $picIds);
-                }
-            })
-            ->get();
+        $nextPics = empty($picIds)
+            ? collect()
+            : $this->excludeActor(
+                User::query()
+                    ->where('status', UserStatus::Active->value)
+                    ->whereIn('id', $picIds)
+                    ->get(),
+                $actorId,
+            );
+
+        $nextPicIdSet = $nextPics->pluck('id')->map(fn ($id) => (string) $id)->all();
+
+        $monitors = $this->excludeActor(
+            User::query()
+                ->select('users.*')
+                ->distinct()
+                ->where('status', UserStatus::Active->value)
+                ->whereHas('roles', fn ($r) => $r->whereIn('name', UserRole::monitorRoles()))
+                ->get(),
+            $actorId,
+        )->reject(fn (User $u) => in_array((string) $u->id, $nextPicIdSet, true))->values();
 
         return [
-            'internal' => $this->excludeActor($internal, $actorId),
+            'next_pic' => $nextPics,
+            'monitor'  => $monitors,
+            'internal' => $nextPics->concat($monitors)->unique('id')->values(),
             'customer' => $this->resolveCustomerRecipients($session, $actorId),
         ];
     }

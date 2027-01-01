@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Enums\ShippingSessionStatus;
 use App\Enums\UserRole;
 use App\Models\ShippingSession;
+use App\Services\Notifications\NotificationInboxService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -61,16 +62,18 @@ class HandleInertiaRequests extends Middleware
             ],
             'notifications' => $user ? [
                 'unread_count' => $user->unreadNotifications()->count(),
-                'latest'       => $user->notifications()->take(10)->get()->map(fn ($n) => [
-                    'id'               => (string) $n->id,
-                    'type'             => $n->data['type'] ?? 'general',
-                    'title'            => $n->data['title'] ?? 'Notifikasi Kargo',
-                    'assignment_no'    => $n->data['assignment_no'] ?? null,
-                    'url'              => $n->data['url'] ?? ($user->customer_id ? '/customer/monitoring-barang' : '/monitoring-checkpoint'),
-                    'read_at'          => $n->read_at?->toISOString(),
-                    'created_at'       => $n->created_at?->toISOString(),
-                    'created_at_human' => $n->created_at?->diffForHumans(),
-                ]),
+                'latest'       => $user->customer_id
+                    ? $user->notifications()->take(10)->get()->map(fn ($n) => [
+                        'id'               => (string) $n->id,
+                        'type'             => $n->data['type'] ?? 'general',
+                        'title'            => $n->data['title'] ?? 'Notifikasi Kargo',
+                        'assignment_no'    => $n->data['assignment_no'] ?? null,
+                        'url'              => $n->data['url'] ?? '/customer/monitoring-barang',
+                        'read_at'          => $n->read_at?->toISOString(),
+                        'created_at'       => $n->created_at?->toISOString(),
+                        'created_at_human' => $n->created_at?->diffForHumans(),
+                    ])
+                    : app(NotificationInboxService::class)->latestForWeb($user, 10),
             ] : null,
             'alerts' => fn () => $user && ($user->hasRole(UserRole::SuperAdmin->value) || $user->hasRole(UserRole::Staff->value))
                 ? [

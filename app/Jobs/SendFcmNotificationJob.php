@@ -232,6 +232,12 @@ class SendFcmNotificationJob implements ShouldQueue
                 : ($stageCount > 1
                     ? ['Penugasan Sesi Baru', "{$stageCount} tahap ditugaskan · {$ref}"]
                     : ['Penugasan Baru', "Anda ditugaskan pada {$ref}."]),
+            'SESSION_UNASSIGNED' => [
+                __('notifications.push.session_unassigned_title', [], 'id'),
+                is_string($payloadData['title'] ?? null) && trim($payloadData['title']) !== ''
+                    ? trim($payloadData['title'])
+                    : __('notifications.internal.session_unassigned', ['assignment_no' => $ref], 'id'),
+            ],
             'SESSION_UPDATED' => $isNextPic && $stageName !== ''
                 ? ["Tahap {$stageName} Siap", "Giliran Anda pada {$ref}."]
                 : ($stageName !== ''

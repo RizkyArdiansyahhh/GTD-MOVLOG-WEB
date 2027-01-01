@@ -17,12 +17,14 @@ class NotificationInboxService
      */
     public function formatForWeb(DatabaseNotification $n, string $defaultUrl = '/monitoring-checkpoint'): array
     {
+        $data = is_array($n->data) ? $n->data : [];
+
         return [
             'id'               => (string) $n->id,
-            'type'             => $n->data['type'] ?? 'general',
-            'title'            => $n->data['title'] ?? 'Notifikasi',
-            'assignment_no'    => $n->data['assignment_no'] ?? null,
-            'url'              => $n->data['url'] ?? $defaultUrl,
+            'type'             => $data['type'] ?? 'general',
+            'title'            => $data['title'] ?? 'Notifikasi',
+            'assignment_no'    => $data['assignment_no'] ?? null,
+            'url'              => array_key_exists('url', $data) ? $data['url'] : $defaultUrl,
             'read_at'          => $n->read_at?->toISOString(),
             'created_at'       => $n->created_at?->toISOString(),
             'created_at_human' => $n->created_at?->diffForHumans(),
@@ -47,7 +49,7 @@ class NotificationInboxService
             'shipping_session_id'   => $n->shipping_session_id ?? ($data['shipping_session_id'] ?? ($data['shipment_id'] ?? null)),
             'session_checkpoint_id' => $data['session_checkpoint_id'] ?? null,
             'checkpoint_sequence'   => isset($data['checkpoint_sequence']) ? (int) $data['checkpoint_sequence'] : null,
-            'url'                   => $data['url'] ?? '/monitoring-checkpoint',
+            'url'                   => array_key_exists('url', $data) ? $data['url'] : '/monitoring-checkpoint',
             'read_at'               => $n->read_at?->toISOString(),
             'created_at'            => $n->created_at?->toISOString(),
             'created_at_human'      => $n->created_at?->diffForHumans(),

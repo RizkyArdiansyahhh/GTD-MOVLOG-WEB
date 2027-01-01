@@ -22,6 +22,11 @@ class CheckpointProgressUpdated implements ShouldBroadcastNow
         public int $progressPercent
     ) {}
 
+    public function broadcastWhen(): bool
+    {
+        return (bool) config('broadcasting.legacy_customer_events_enabled', false);
+    }
+
     public function broadcastOn(): array
     {
         return [

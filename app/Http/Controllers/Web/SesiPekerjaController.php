@@ -266,6 +266,7 @@ class SesiPekerjaController extends Controller
         try {
             $beforePicIds = SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
                 ->pluck('user_id')
+                ->when(!empty($stage->pic_user_id), fn ($col) => $col->push($stage->pic_user_id))
                 ->map(fn ($id) => (string) $id)
                 ->unique()
                 ->values()
@@ -301,13 +302,23 @@ class SesiPekerjaController extends Controller
 
             $addedPicIds = array_values(array_diff($afterPicIds, $beforePicIds));
             $removedPicIds = array_values(array_diff($beforePicIds, $afterPicIds));
-            if (!empty($addedPicIds)) {
+            if (!empty($addedPicIds) || !empty($removedPicIds)) {
+                $addedStagesByUser = [];
+                foreach ($addedPicIds as $addedId) {
+                    $addedStagesByUser[$addedId] = [(string) $stage->id];
+                }
+                $removedStagesByUser = [];
+                foreach ($removedPicIds as $removedId) {
+                    $removedStagesByUser[$removedId] = [(string) $stage->id];
+                }
                 app(SessionNotificationDispatcher::class)->dispatchAssigned(
                     $session,
                     (string) Str::ulid(),
                     $addedPicIds,
                     $removedPicIds,
                     $request->user()?->id !== null ? (string) $request->user()->id : null,
+                    $removedStagesByUser,
+                    $addedStagesByUser,
                 );
             }
         } catch (BusinessException $e) {
@@ -338,6 +349,8 @@ class SesiPekerjaController extends Controller
 
         $batchAddedPicIds = [];
         $batchRemovedPicIds = [];
+        $batchAddedStagesByUser = [];
+        $batchRemovedStagesByUser = [];
 
         foreach ($validated['assignments'] as $stageId => $picData) {
             if (empty($picData)) {
@@ -348,6 +361,7 @@ class SesiPekerjaController extends Controller
                 try {
                     $beforePicIds = SessionCheckpointPic::where('session_checkpoint_id', $stage->id)
                         ->pluck('user_id')
+                        ->when(!empty($stage->pic_user_id), fn ($col) => $col->push($stage->pic_user_id))
                         ->map(fn ($id) => (string) $id)
                         ->unique()
                         ->values()
@@ -375,8 +389,16 @@ class SesiPekerjaController extends Controller
                         $afterPicIds = [(string) $picData];
                     }
 
-                    $batchAddedPicIds = array_merge($batchAddedPicIds, array_diff($afterPicIds, $beforePicIds));
-                    $batchRemovedPicIds = array_merge($batchRemovedPicIds, array_diff($beforePicIds, $afterPicIds));
+                    $stageAddedIds = array_values(array_diff($afterPicIds, $beforePicIds));
+                    $stageRemovedIds = array_values(array_diff($beforePicIds, $afterPicIds));
+                    $batchAddedPicIds = array_merge($batchAddedPicIds, $stageAddedIds);
+                    $batchRemovedPicIds = array_merge($batchRemovedPicIds, $stageRemovedIds);
+                    foreach ($stageAddedIds as $addedId) {
+                        $batchAddedStagesByUser[$addedId][] = (string) $stage->id;
+                    }
+                    foreach ($stageRemovedIds as $removedId) {
+                        $batchRemovedStagesByUser[$removedId][] = (string) $stage->id;
+                    }
                 } catch (BusinessException $e) {
                     // Ignore stage that cannot be updated
                 }
@@ -385,13 +407,21 @@ class SesiPekerjaController extends Controller
 
         $batchAddedPicIds = array_values(array_unique($batchAddedPicIds));
         $batchRemovedPicIds = array_values(array_unique($batchRemovedPicIds));
-        if (!empty($batchAddedPicIds)) {
+        foreach ($batchAddedStagesByUser as $userId => $stageIds) {
+            $batchAddedStagesByUser[$userId] = array_values(array_unique($stageIds));
+        }
+        foreach ($batchRemovedStagesByUser as $userId => $stageIds) {
+            $batchRemovedStagesByUser[$userId] = array_values(array_unique($stageIds));
+        }
+        if (!empty($batchAddedPicIds) || !empty($batchRemovedPicIds)) {
             app(SessionNotificationDispatcher::class)->dispatchAssigned(
                 $session,
                 (string) Str::ulid(),
                 $batchAddedPicIds,
                 $batchRemovedPicIds,
                 $request->user()?->id !== null ? (string) $request->user()->id : null,
+                $batchRemovedStagesByUser,
+                $batchAddedStagesByUser,
             );
         }
 

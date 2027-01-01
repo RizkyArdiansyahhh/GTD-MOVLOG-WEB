@@ -31,6 +31,8 @@ class SessionNotificationDispatcher
     /**
      * @param  list<string>  $addedPicUserIds
      * @param  list<string>  $removedPicUserIds
+     * @param  array<string, list<string>>  $removedStagesByUser
+     * @param  array<string, list<string>>  $addedStagesByUser
      */
     public function dispatchAssigned(
         ShippingSession $session,
@@ -38,13 +40,24 @@ class SessionNotificationDispatcher
         array $addedPicUserIds,
         array $removedPicUserIds = [],
         ?string $actorId = null,
+        array $removedStagesByUser = [],
+        array $addedStagesByUser = [],
     ): void {
-        if (!$this->isNewPipeline() || empty($addedPicUserIds)) {
+        if (!$this->isNewPipeline() || (empty($addedPicUserIds) && empty($removedPicUserIds))) {
             return;
         }
 
         $this->safeDispatch(
-            fn () => SessionAssigned::dispatch($session, $batchUlid, $addedPicUserIds, $removedPicUserIds, $actorId, 'new')
+            fn () => SessionAssigned::dispatch(
+                $session,
+                $batchUlid,
+                $addedPicUserIds,
+                $removedPicUserIds,
+                $actorId,
+                'new',
+                $removedStagesByUser,
+                $addedStagesByUser,
+            )
         );
     }
 

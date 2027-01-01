@@ -7,8 +7,11 @@ namespace App\Http\Controllers\Web\Internal;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Services\Notifications\NotificationInboxService;
+use App\Services\Notifications\NotificationRealtimeBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+
+use function Illuminate\Support\defer;
 
 /**
  * Internal notification inbox (bell in Navbar — internal roles).
@@ -21,6 +24,7 @@ class NotificationController extends Controller
 {
     public function __construct(
         private readonly NotificationInboxService $inboxService,
+        private readonly NotificationRealtimeBroadcaster $realtimeBroadcaster,
     ) {}
 
     private function ensureInternalUser(Request $request): void
@@ -52,7 +56,13 @@ class NotificationController extends Controller
     public function markAsRead(Request $request, string $id): JsonResponse
     {
         $this->ensureInternalUser($request);
-        $unreadCount = $this->inboxService->markAsRead($request->user(), $id);
+        $user = $request->user();
+        $unreadCount = $this->inboxService->markAsRead($user, $id);
+        $readAt = now()->toISOString();
+
+        defer(function () use ($user, $id, $unreadCount, $readAt): void {
+            $this->realtimeBroadcaster->broadcastRead($user, false, [$id], $unreadCount, $readAt);
+        });
 
         return response()->json([
             'success'      => true,
@@ -66,7 +76,13 @@ class NotificationController extends Controller
     public function markAllAsRead(Request $request): JsonResponse
     {
         $this->ensureInternalUser($request);
-        $unreadCount = $this->inboxService->markAllAsRead($request->user());
+        $user = $request->user();
+        $unreadCount = $this->inboxService->markAllAsRead($user);
+        $readAt = now()->toISOString();
+
+        defer(function () use ($user, $unreadCount, $readAt): void {
+            $this->realtimeBroadcaster->broadcastRead($user, true, [], $unreadCount, $readAt);
+        });
 
         return response()->json([
             'success'      => true,

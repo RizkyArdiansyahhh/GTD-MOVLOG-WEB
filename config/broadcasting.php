@@ -19,6 +19,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Legacy Customer Broadcast Events Guard
+    |--------------------------------------------------------------------------
+    |
+    | Keeps pre-existing synchronous customer observer broadcast events
+    | (ShipmentUpdated, CheckpointProgressUpdated, DocumentVerified) disabled
+    | unless explicitly opted in.
+    |
+    */
+    'legacy_customer_events_enabled' => filter_var(
+        env('BROADCAST_LEGACY_CUSTOMER_EVENTS', false),
+        FILTER_VALIDATE_BOOLEAN
+    ),
+
+    /*
+    |--------------------------------------------------------------------------
     | Broadcast Connections
     |--------------------------------------------------------------------------
     |
@@ -42,7 +57,8 @@ return [
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
             ],
             'client_options' => [
-                // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                'timeout' => 2.0,
+                'connect_timeout' => 1.0,
             ],
         ],
 

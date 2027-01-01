@@ -29,7 +29,7 @@ export interface CustomerNotificationItem {
     type: string;
     title: string;
     assignment_no?: string | null;
-    url: string;
+    url: string | null;
     read_at: string | null;
     created_at: string;
     created_at_human: string;
